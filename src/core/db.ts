@@ -27,6 +27,14 @@ function safeJsonParse<T>(raw: any, fallback: T): T {
   }
 }
 
+function parseMelbetOdds(raw: any): ScrapedMarketOdds | undefined {
+  const parsed = typeof raw === 'string' ? safeJsonParse<ScrapedMarketOdds | null>(raw, null) : raw;
+  if (parsed && parsed.provider === 'MELBET') {
+    return parsed;
+  }
+  return undefined;
+}
+
 function mapHistoricalMatchRow(r: any): HistoricalMatch {
   return {
     id: String(r.id),
@@ -743,7 +751,7 @@ export class FootballDB {
           h2hMatches: safeJsonParse(row.h2h_matches_json, undefined),
           information: safeJsonParse(row.information_json, undefined),
           statistics: safeJsonParse(row.statistics_json, undefined),
-          marketOdds: safeJsonParse(row.market_odds_json, undefined),
+          marketOdds: parseMelbetOdds(row.market_odds_json),
         };
       }
 
@@ -915,7 +923,7 @@ export class FootballDB {
           h2hMatches: row.h2h_matches_json ? safeJsonParse(row.h2h_matches_json, undefined) : undefined,
           information: row.information_json ? safeJsonParse(row.information_json, undefined) : undefined,
           statistics: row.statistics_json ? safeJsonParse(row.statistics_json, undefined) : undefined,
-          marketOdds: row.market_odds_json ? safeJsonParse(row.market_odds_json, undefined) : undefined,
+          marketOdds: row.market_odds_json ? parseMelbetOdds(row.market_odds_json) : undefined,
         };
         if (skipPredictionBlobs && row.has_prediction) {
           f._hasExistingPrediction = true;
@@ -1352,7 +1360,7 @@ export class FootballDB {
   }
 
   saveMatchOddsCache(fixtureId: string, odds: ScrapedMarketOdds): void {
-    if (!isSqliteEnabled() || !fixtureId || !odds) return;
+    if (!isSqliteEnabled() || !fixtureId || !odds || odds.provider !== 'MELBET') return;
     const cleanId = fixtureId.replace(/^fs_/, '').replace(/^hist_/, '').trim();
     if (!cleanId) return;
     const now = new Date().toISOString();
@@ -1405,7 +1413,7 @@ export class FootballDB {
       const saveTx = sqliteDb.transaction((entries: Array<{ fixtureId: string; odds: ScrapedMarketOdds }>) => {
         for (const item of entries) {
           const cleanId = item.fixtureId.replace(/^fs_/, '').replace(/^hist_/, '').trim();
-          if (!cleanId || !item.odds) continue;
+          if (!cleanId || !item.odds || item.odds.provider !== 'MELBET') continue;
           const serialized = JSON.stringify(item.odds);
           cacheStmt.run(cleanId, serialized, now);
           upStmt.run(serialized, now, cleanId, `fs_${cleanId}`);
@@ -1431,7 +1439,7 @@ export class FootballDB {
         "SELECT odds_json FROM match_odds_cache WHERE fixture_id = ? OR fixture_id = ?"
       ).get(cleanId, fixtureId) as any;
       if (row && row.odds_json) {
-        return safeJsonParse<ScrapedMarketOdds | null>(row.odds_json, null);
+        return parseMelbetOdds(row.odds_json) || null;
       }
     } catch (err: any) {
       console.error('[FootballDB] Error getting match odds cache:', err?.message);
@@ -1445,7 +1453,7 @@ export class FootballDB {
     try {
       const rows = sqliteDb.prepare("SELECT fixture_id, odds_json FROM match_odds_cache LIMIT 100000").all() as any[];
       for (const row of rows) {
-        const parsed = safeJsonParse<ScrapedMarketOdds | null>(row.odds_json, null);
+        const parsed = parseMelbetOdds(row.odds_json);
         if (parsed) {
           oddsMap.set(String(row.fixture_id), parsed);
         }
@@ -1536,51 +1544,6 @@ export class FootballDB {
 
   async getRawFeedAsync(fixtureId: string): Promise<{ rawText: string } | null> {
     return this.getRawFeed(fixtureId);
-  }
-
-  /**
-   * Extracts Flashscore's authoritative JA (homeParticipantId) and JB (awayParticipantId)
-   * from stored raw daily feeds (`f_1_*`) for accurate GraphQL odds alignment.
-   */
-  getFixtureParticipantIds(matchId: string): { homeParticipantId?: string; awayParticipantId?: string } | null {
-    if (!isSqliteEnabled() || !matchId) return null;
-    const cleanId = matchId.replace(/^fs_/, '').replace(/^hist_/, '').replace(/^scraped_/, '').trim();
-    if (!cleanId) return null;
-
-    try {
-      const marker = `AA÷${cleanId}`;
-      const dailyRows = sqliteDb.prepare("SELECT compressed_data FROM raw_feed_data WHERE feed_path LIKE 'f_1_%'").all() as any[];
-      for (const row of dailyRows) {
-        if (!row.compressed_data) continue;
-        const decompressed = decompressBuffer(row.compressed_data);
-        let searchFrom = 0;
-        while (searchFrom < decompressed.length) {
-          const idx = decompressed.indexOf(marker, searchFrom);
-          if (idx === -1) break;
-          const nextChar = decompressed[idx + marker.length];
-          if (nextChar === '¬' || nextChar === '~' || nextChar === undefined) {
-            const secStart = decompressed.lastIndexOf('~', idx);
-            const secEnd = decompressed.indexOf('~', idx);
-            const section = decompressed.slice(secStart === -1 ? 0 : secStart + 1, secEnd === -1 ? undefined : secEnd);
-            const parts = section.split('¬');
-            let homePid: string | undefined;
-            let awayPid: string | undefined;
-            for (const p of parts) {
-              if (p.startsWith('JA÷')) homePid = p.slice(3).trim() || undefined;
-              else if (p.startsWith('JB÷')) awayPid = p.slice(3).trim() || undefined;
-            }
-            if (homePid || awayPid) {
-              return { homeParticipantId: homePid, awayParticipantId: awayPid };
-            }
-          }
-          searchFrom = idx + marker.length;
-        }
-      }
-    } catch (err: any) {
-      console.error('[FootballDB] Error extracting participant IDs from raw feed:', err?.message);
-    }
-
-    return null;
   }
 
   getRawFeedsCount(): number {

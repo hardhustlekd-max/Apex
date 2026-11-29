@@ -22,7 +22,7 @@ export interface MatchDetailViewProps {
   selectedSelections?: BetSelection[];
 }
 
-type DetailTab = 'OVERVIEW' | 'H2H' | 'STATS' | 'TEAMS' | 'STANDINGS' | 'PREDICTIONS' | 'TACTICS';
+type DetailTab = 'PREDICTIONS' | 'OVERVIEW' | 'H2H' | 'STATS' | 'TEAMS' | 'STANDINGS' | 'TACTICS';
 type MarketCategoryFilter =
   | 'ALL'
   | 'MAIN'
@@ -224,23 +224,30 @@ export const MatchDetailDrawer: React.FC<{
   if (!displayFixture) return null;
 
   const drawerNode = (
-    <motion.div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${displayFixture.homeTeam} vs ${displayFixture.awayTeam} details`}
-      initial={{ x: '100%' }}
-      animate={{ x: 0 }}
-      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-      className="fixed inset-0 z-[100] lg:hidden w-full h-full rounded-none bg-theme-card flex flex-col overflow-hidden pointer-events-auto"
-    >
-      <MatchDetailView
-        fixture={displayFixture}
-        onClose={onClose}
-        isPanel={false}
-        onAddSelection={onAddSelection}
-        selectedSelections={selectedSelections}
+    <div className="fixed inset-0 z-[100] lg:hidden flex items-center justify-center sm:p-4 pointer-events-auto">
+      <div
+        className="absolute inset-0 bg-theme-overlay cursor-pointer"
+        onClick={onClose}
+        aria-hidden="true"
       />
-    </motion.div>
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${displayFixture.homeTeam} vs ${displayFixture.awayTeam} details`}
+        initial={{ y: 24, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-2xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-card flex flex-col overflow-hidden pointer-events-auto"
+      >
+        <MatchDetailView
+          fixture={displayFixture}
+          onClose={onClose}
+          isPanel={false}
+          onAddSelection={onAddSelection}
+          selectedSelections={selectedSelections}
+        />
+      </motion.div>
+    </div>
   );
 
   if (typeof document !== 'undefined') {
@@ -281,7 +288,7 @@ const MatchDetailDrawerContent: React.FC<{
 
   const isSel = (marketKey: string) =>
     selectedSelections.some((s) => s.fixtureId === fixture.id && s.marketKey === marketKey);
-  const [activeTab, setActiveTab] = useState<DetailTab>('OVERVIEW');
+  const [activeTab, setActiveTab] = useState<DetailTab>('PREDICTIONS');
   const [statFilterGroup] = useState<StatCategoryGroup>('ALL');
   const [marketCategoryFilter, setMarketCategoryFilter] = useState<MarketCategoryFilter>('ALL');
   const [collapsedMarketSections, setCollapsedMarketSections] = useState<Record<string, boolean>>({});
@@ -291,36 +298,46 @@ const MatchDetailDrawerContent: React.FC<{
   const [, setIsParsing] = useState<boolean>(false);
 
   const getOddsForMarket = useCallback(
-    (marketKey: string, probability: number): { odds: number; isFlashscore: boolean } => {
+    (marketKey: string, probability: number): { odds: number; isMelbet: boolean } => {
       const mOdds = enrichedFixture.marketOdds;
-      if (mOdds) {
-        if (marketKey === 'HOME_WIN' && mOdds.homeOdds && mOdds.homeOdds > 1.0) return { odds: mOdds.homeOdds, isFlashscore: true };
-        if (marketKey === 'DRAW' && mOdds.drawOdds && mOdds.drawOdds > 1.0) return { odds: mOdds.drawOdds, isFlashscore: true };
-        if (marketKey === 'AWAY_WIN' && mOdds.awayOdds && mOdds.awayOdds > 1.0) return { odds: mOdds.awayOdds, isFlashscore: true };
-        if (marketKey === 'DOUBLE_CHANCE_1X' && mOdds.dc1XOdds && mOdds.dc1XOdds > 1.0) return { odds: mOdds.dc1XOdds, isFlashscore: true };
-        if (marketKey === 'DOUBLE_CHANCE_12' && mOdds.dc12Odds && mOdds.dc12Odds > 1.0) return { odds: mOdds.dc12Odds, isFlashscore: true };
-        if (marketKey === 'DOUBLE_CHANCE_X2' && mOdds.dcX2Odds && mOdds.dcX2Odds > 1.0) return { odds: mOdds.dcX2Odds, isFlashscore: true };
-        if (marketKey === 'OVER_15' && mOdds.over15Odds && mOdds.over15Odds > 1.0) return { odds: mOdds.over15Odds, isFlashscore: true };
-        if (marketKey === 'UNDER_15' && mOdds.under15Odds && mOdds.under15Odds > 1.0) return { odds: mOdds.under15Odds, isFlashscore: true };
-        if (marketKey === 'OVER_25' && mOdds.over25Odds && mOdds.over25Odds > 1.0) return { odds: mOdds.over25Odds, isFlashscore: true };
-        if (marketKey === 'UNDER_25' && mOdds.under25Odds && mOdds.under25Odds > 1.0) return { odds: mOdds.under25Odds, isFlashscore: true };
-        if (marketKey === 'OVER_35' && mOdds.over35Odds && mOdds.over35Odds > 1.0) return { odds: mOdds.over35Odds, isFlashscore: true };
-        if (marketKey === 'UNDER_35' && mOdds.under35Odds && mOdds.under35Odds > 1.0) return { odds: mOdds.under35Odds, isFlashscore: true };
-        if (marketKey === 'BTTS_YES' && mOdds.bttsYesOdds && mOdds.bttsYesOdds > 1.0) return { odds: mOdds.bttsYesOdds, isFlashscore: true };
-        if (marketKey === 'BTTS_NO' && mOdds.bttsNoOdds && mOdds.bttsNoOdds > 1.0) return { odds: mOdds.bttsNoOdds, isFlashscore: true };
-        if (marketKey.startsWith('CORRECT_SCORE_') && Array.isArray(mOdds.topCorrectScores)) {
+      if (mOdds && mOdds.provider === 'MELBET') {
+        const mapped = mOdds.marketOddsByKey?.[marketKey as keyof typeof mOdds.marketOddsByKey];
+        if (mapped && mapped > 1.0) return { odds: mapped, isMelbet: true };
+        if (marketKey === 'HOME_WIN' && mOdds.homeOdds && mOdds.homeOdds > 1.0) return { odds: mOdds.homeOdds, isMelbet: true };
+        if (marketKey === 'DRAW' && mOdds.drawOdds && mOdds.drawOdds > 1.0) return { odds: mOdds.drawOdds, isMelbet: true };
+        if (marketKey === 'AWAY_WIN' && mOdds.awayOdds && mOdds.awayOdds > 1.0) return { odds: mOdds.awayOdds, isMelbet: true };
+        if (marketKey === 'DOUBLE_CHANCE_1X' && mOdds.dc1XOdds && mOdds.dc1XOdds > 1.0) return { odds: mOdds.dc1XOdds, isMelbet: true };
+        if (marketKey === 'DOUBLE_CHANCE_12' && mOdds.dc12Odds && mOdds.dc12Odds > 1.0) return { odds: mOdds.dc12Odds, isMelbet: true };
+        if (marketKey === 'DOUBLE_CHANCE_X2' && mOdds.dcX2Odds && mOdds.dcX2Odds > 1.0) return { odds: mOdds.dcX2Odds, isMelbet: true };
+        if (marketKey === 'DNB_HOME' && mOdds.dnbHomeOdds && mOdds.dnbHomeOdds > 1.0) return { odds: mOdds.dnbHomeOdds, isMelbet: true };
+        if (marketKey === 'DNB_AWAY' && mOdds.dnbAwayOdds && mOdds.dnbAwayOdds > 1.0) return { odds: mOdds.dnbAwayOdds, isMelbet: true };
+        if (marketKey === 'OVER_15' && mOdds.over15Odds && mOdds.over15Odds > 1.0) return { odds: mOdds.over15Odds, isMelbet: true };
+        if (marketKey === 'UNDER_15' && mOdds.under15Odds && mOdds.under15Odds > 1.0) return { odds: mOdds.under15Odds, isMelbet: true };
+        if (marketKey === 'OVER_25' && mOdds.over25Odds && mOdds.over25Odds > 1.0) return { odds: mOdds.over25Odds, isMelbet: true };
+        if (marketKey === 'UNDER_25' && mOdds.under25Odds && mOdds.under25Odds > 1.0) return { odds: mOdds.under25Odds, isMelbet: true };
+        if (marketKey === 'OVER_35' && mOdds.over35Odds && mOdds.over35Odds > 1.0) return { odds: mOdds.over35Odds, isMelbet: true };
+        if (marketKey === 'UNDER_35' && mOdds.under35Odds && mOdds.under35Odds > 1.0) return { odds: mOdds.under35Odds, isMelbet: true };
+        if (marketKey === 'OVER_45' && mOdds.over45Odds && mOdds.over45Odds > 1.0) return { odds: mOdds.over45Odds, isMelbet: true };
+        if (marketKey === 'UNDER_45' && mOdds.under45Odds && mOdds.under45Odds > 1.0) return { odds: mOdds.under45Odds, isMelbet: true };
+        if (marketKey === 'BTTS_YES' && mOdds.bttsYesOdds && mOdds.bttsYesOdds > 1.0) return { odds: mOdds.bttsYesOdds, isMelbet: true };
+        if (marketKey === 'BTTS_NO' && mOdds.bttsNoOdds && mOdds.bttsNoOdds > 1.0) return { odds: mOdds.bttsNoOdds, isMelbet: true };
+        if (marketKey.startsWith('CORRECT_SCORE_')) {
           const csMatch = /^CORRECT_SCORE_(\d+)_(\d+)$/.exec(marketKey);
           if (csMatch) {
             const targetColon = `${csMatch[1]}:${csMatch[2]}`;
             const targetDash = `${csMatch[1]}-${csMatch[2]}`;
-            const found = mOdds.topCorrectScores.find((c) => c.score === targetColon || c.score === targetDash);
-            if (found && found.odds > 1.0) return { odds: found.odds, isFlashscore: true };
+            const fullMapVal = mOdds.correctScores?.[targetDash] || mOdds.correctScores?.[targetColon];
+            if (fullMapVal && fullMapVal > 1.0) return { odds: fullMapVal, isMelbet: true };
+            if (Array.isArray(mOdds.topCorrectScores)) {
+              const found = mOdds.topCorrectScores.find((c) => c.score === targetColon || c.score === targetDash);
+              if (found && found.odds > 1.0) return { odds: found.odds, isMelbet: true };
+            }
           }
         }
       }
       const rawFair = probability > 0 ? 1 / probability : 1.5;
       const clampedFair = Math.max(1.02, Math.min(50, rawFair));
-      return { odds: Number(clampedFair.toFixed(2)), isFlashscore: false };
+      return { odds: Number(clampedFair.toFixed(2)), isMelbet: false };
     },
     [enrichedFixture.marketOdds]
   );
@@ -428,7 +445,8 @@ const MatchDetailDrawerContent: React.FC<{
         !fixture.prediction ||
         !fixture.markets?.length ||
         !fixture.prediction?.topCorrectScores?.length ||
-        !fixture.marketOdds
+        !fixture.marketOdds ||
+        fixture.marketOdds.provider !== 'MELBET'
       ) {
         setIsParsing(true);
         try {
@@ -859,49 +877,36 @@ const MatchDetailDrawerContent: React.FC<{
   void _filteredStatItems;
 
   const homeWinPct = pred ? getProbValue(pred.homeWinProb, 1) : 0;
+  const drawPct = pred ? getProbValue(pred.drawProb, 1) : 0;
   const awayWinPct = pred ? getProbValue(pred.awayWinProb, 1) : 0;
   const over25Pct = pred ? getProbValue(pred.over25Prob, 1) : 0;
   const bttsPct = pred ? getProbValue(pred.bttsProb, 1) : 0;
 
   const tabItems = [
+    { id: 'PREDICTIONS' as DetailTab, label: 'Preds' },
     { id: 'OVERVIEW' as DetailTab, label: 'Overview' },
-    { id: 'H2H' as DetailTab, label: 'H2H', count: h2h.matchesCount > 0 ? h2h.matchesCount : undefined },
-    {
-      id: 'TEAMS' as DetailTab,
-      label: 'Teams',
-      count:
-        homeRecentMatchesList.length + awayRecentMatchesList.length > 0
-          ? homeRecentMatchesList.length + awayRecentMatchesList.length
-          : undefined,
-    },
+    { id: 'H2H' as DetailTab, label: 'H2H' },
+    { id: 'TEAMS' as DetailTab, label: 'Teams' },
     { id: 'STANDINGS' as DetailTab, label: 'Table' },
-    {
-      id: 'PREDICTIONS' as DetailTab,
-      label: 'Preds',
-      count: bestMarketsPerGroup.length > 0 ? bestMarketsPerGroup.length : undefined,
-    },
     { id: 'TACTICS' as DetailTab, label: 'Tactics' },
   ];
 
   const panelContainer = (
-    <div
-      className="bg-theme-card text-theme-main flex flex-col overflow-hidden select-none h-full w-full rounded-none font-sans"
-      style={{ scrollbarGutter: 'stable' }}
-    >
+    <div className="bg-theme-card text-theme-main flex flex-col overflow-hidden select-none h-full w-full rounded-none font-sans">
       {/* Flat Minimal Header Band */}
       <div
-        className={`bg-theme-card-elevated border-b border-theme-subdued px-3 sm:px-4 pb-2 shrink-0 ${
-          isPanel ? 'pt-1.5' : 'pt-[calc(env(safe-area-inset-top)+0.375rem)]'
+        className={`bg-theme-card-elevated border-b border-theme-subdued px-3 sm:px-3.5 pb-1.5 shrink-0 ${
+          isPanel ? 'pt-1.5' : 'pt-[calc(env(safe-area-inset-top)+0.25rem)] sm:pt-2'
         }`}
       >
-        <div className={!isPanel ? 'max-w-4xl mx-auto w-full' : ''}>
-        <div className="min-h-[2.25rem] flex items-center justify-between gap-2 min-w-0">
+        <div className={!isPanel ? 'max-w-2xl mx-auto w-full' : ''}>
+        <div className="min-h-[2rem] flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             {onClose && (
               <button
                 type="button"
                 onClick={onClose}
-                className="w-9 h-9 -ml-1.5 rounded-full hover:bg-theme-subtle text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-8 h-8 -ml-1 rounded-full hover:bg-theme-subtle text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 aria-label="Back to matches"
                 title="Back"
               >
@@ -924,7 +929,7 @@ const MatchDetailDrawerContent: React.FC<{
               onClick={() => void handleCopyText(`${fixture.homeTeam} vs ${fixture.awayTeam}`, 'MATCHUP')}
               title={`Copy "${fixture.homeTeam} vs ${fixture.awayTeam}"`}
               aria-label="Copy both team names"
-              className="w-8 h-8 rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="w-7 h-7 rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             >
               {copiedKey === 'MATCHUP' ? (
                 <Check className="w-3.5 h-3.5 text-theme-success stroke-[2.25]" />
@@ -936,11 +941,11 @@ const MatchDetailDrawerContent: React.FC<{
         </div>
 
         {/* Hero Scoreboard (unboxed directly inside header band) */}
-        <div className="mt-1.5 py-1 flex items-center justify-between gap-2.5">
-          <div className="flex flex-col items-center gap-1 min-w-0 flex-1">
-            <TeamAvatar src={fixture.homeBadge} name={fixture.homeTeam} size="md" />
+        <div className="mt-1 py-0.5 flex items-center justify-between gap-2">
+          <div className="flex flex-col items-center gap-0.5 min-w-0 flex-1">
+            <TeamAvatar src={fixture.homeBadge} name={fixture.homeTeam} size="sm" />
             <div className="inline-flex items-center justify-center gap-1 max-w-full min-w-0">
-              <span className="text-base font-semibold text-theme-main truncate tracking-[-0.01em]">
+              <span className="text-sm sm:text-base font-semibold text-theme-main truncate tracking-[-0.01em]">
                 {fixture.homeTeam}
               </span>
               <button
@@ -948,12 +953,12 @@ const MatchDetailDrawerContent: React.FC<{
                 onClick={() => void handleCopyText(fixture.homeTeam, 'HOME')}
                 title={`Copy ${fixture.homeTeam}`}
                 aria-label={`Copy ${fixture.homeTeam}`}
-                className="w-[1.25rem] h-[1.25rem] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1.125rem] h-[1.125rem] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 {copiedKey === 'HOME' ? (
-                  <Check className="w-3.5 h-3.5 text-theme-success stroke-[2.25]" />
+                  <Check className="w-3 h-3 text-theme-success stroke-[2.25]" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5" />
+                  <Copy className="w-3 h-3" />
                 )}
               </button>
             </div>
@@ -965,7 +970,7 @@ const MatchDetailDrawerContent: React.FC<{
           </div>
 
           <div className="flex flex-col items-center shrink-0 px-1.5">
-            <span className={`text-xl leading-none font-bold tabular-nums tracking-[-0.025em] ${
+            <span className={`text-lg sm:text-xl leading-none font-bold tabular-nums tracking-[-0.025em] ${
               (currentFixture.status || fixture.status) === 'LIVE' ? 'text-theme-live' : 'text-theme-main'
             }`}>
               {(currentFixture.score || fixture.score) ? `${(currentFixture.score || fixture.score)!.home} - ${(currentFixture.score || fixture.score)!.away}` : 'VS'}
@@ -986,10 +991,10 @@ const MatchDetailDrawerContent: React.FC<{
             )}
           </div>
 
-          <div className="flex flex-col items-center gap-1 min-w-0 flex-1">
-            <TeamAvatar src={fixture.awayBadge} name={fixture.awayTeam} size="md" />
+          <div className="flex flex-col items-center gap-0.5 min-w-0 flex-1">
+            <TeamAvatar src={fixture.awayBadge} name={fixture.awayTeam} size="sm" />
             <div className="inline-flex items-center justify-center gap-1 max-w-full min-w-0">
-              <span className="text-base font-semibold text-theme-main truncate tracking-[-0.01em]">
+              <span className="text-sm sm:text-base font-semibold text-theme-main truncate tracking-[-0.01em]">
                 {fixture.awayTeam}
               </span>
               <button
@@ -997,12 +1002,12 @@ const MatchDetailDrawerContent: React.FC<{
                 onClick={() => void handleCopyText(fixture.awayTeam, 'AWAY')}
                 title={`Copy ${fixture.awayTeam}`}
                 aria-label={`Copy ${fixture.awayTeam}`}
-                className="w-[1.25rem] h-[1.25rem] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1.125rem] h-[1.125rem] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 {copiedKey === 'AWAY' ? (
-                  <Check className="w-3.5 h-3.5 text-theme-success stroke-[2.25]" />
+                  <Check className="w-3 h-3 text-theme-success stroke-[2.25]" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5" />
+                  <Copy className="w-3 h-3" />
                 )}
               </button>
             </div>
@@ -1014,7 +1019,7 @@ const MatchDetailDrawerContent: React.FC<{
           </div>
         </div>
 
-        <div className="mt-1.5">
+        <div className="mt-1">
           <SegmentedTabs<DetailTab>
             items={tabItems}
             value={activeTab}
@@ -1031,113 +1036,302 @@ const MatchDetailDrawerContent: React.FC<{
       {/* Scrollable Content Body */}
       <div
         className={`overflow-y-auto overscroll-contain flex-1 min-h-0 min-w-0 ${
-          isPanel ? 'p-3' : 'p-3 sm:p-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]'
+          isPanel ? 'p-2.5' : 'p-2.5 sm:p-3.5 pb-[calc(env(safe-area-inset-bottom)+1rem)]'
         }`}
       >
-        <div className={!isPanel ? 'max-w-4xl mx-auto w-full space-y-2.5' : 'space-y-2.5'}>
+        <div className={!isPanel ? 'max-w-2xl mx-auto w-full space-y-2.5' : 'space-y-2.5'}>
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'OVERVIEW' && (
           <div className="space-y-2.5">
             {pred ? (
               <>
-                <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-                  <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center">
-                    <SectionHeader title="Projections" size="sm" className="w-full" />
-                  </div>
-                  <div className="divide-y divide-[var(--border-subdued)] text-sm tabular-nums pb-1">
-                    <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between">
-                      <span className="text-theme-sub font-normal">Expected Goals (xG)</span>
-                      <div className="font-semibold text-theme-main">
-                        <span className="text-theme-primary">{pred?.homeXG ?? '-'}</span>
-                        <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
-                        <span className="text-theme-info">{pred?.awayXG ?? '-'}</span>
-                      </div>
-                    </div>
+                {(() => {
+                  const homeXgNum = Number(pred.homeXG ?? 0);
+                  const awayXgNum = Number(pred.awayXG ?? 0);
+                  const totalXg =
+                    Number.isFinite(homeXgNum) && Number.isFinite(awayXgNum) ? homeXgNum + awayXgNum : 0;
+                  const homeXgShare = totalXg > 0 ? Math.max(8, Math.min(92, (homeXgNum / totalXg) * 100)) : 50;
 
-                    {pred?.teamStrength ? (
-                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between">
-                        <span className="text-theme-sub font-normal">Team Strength Index</span>
-                        <div className="font-semibold text-theme-main">
-                          <span className="text-theme-primary">{pred.teamStrength.homeStrengthRating}</span>
-                          <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
-                          <span className="text-theme-info">{pred.teamStrength.awayStrengthRating}</span>
-                        </div>
-                      </div>
-                    ) : pred?.eloRatings ? (
-                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between">
-                        <span className="text-theme-sub font-normal">Elo Ratings</span>
-                        <div className="font-semibold text-theme-main">
-                          <span className="text-theme-primary">{pred.eloRatings.homeElo}</span>
-                          <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
-                          <span className="text-theme-info">{pred.eloRatings.awayElo}</span>
-                        </div>
-                      </div>
-                    ) : null}
+                  const totalProb = homeWinPct + drawPct + awayWinPct;
+                  const homeBarPct = totalProb > 0 ? (homeWinPct / totalProb) * 100 : 33.3;
+                  const drawBarPct = totalProb > 0 ? (drawPct / totalProb) * 100 : 33.4;
+                  const awayBarPct = totalProb > 0 ? Math.max(0, 100 - homeBarPct - drawBarPct) : 33.3;
 
-                    {pred?.standingsContext && (pred.standingsContext.home || pred.standingsContext.away) && (
-                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-theme-sub font-normal truncate">
-                          League Rank{pred.standingsContext.groupName ? ` · ${pred.standingsContext.groupName}` : ''}
-                        </span>
-                        <div className="font-semibold text-theme-main shrink-0">
-                          <span className="text-theme-primary">
-                            {pred.standingsContext.home
-                              ? `#${pred.standingsContext.home.rank}/${pred.standingsContext.home.totalTeams} (${pred.standingsContext.home.ppg.toFixed(2)})`
-                              : '-'}
-                          </span>
-                          <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
-                          <span className="text-theme-info">
-                            {pred.standingsContext.away
-                              ? `#${pred.standingsContext.away.rank}/${pred.standingsContext.away.totalTeams} (${pred.standingsContext.away.ppg.toFixed(2)})`
-                              : '-'}
-                          </span>
-                        </div>
-                      </div>
-                    )}
+                  const topScores = pred.topCorrectScores ? pred.topCorrectScores.slice(0, 3) : [];
+                  const topScoresGridCls =
+                    topScores.length === 1 ? 'grid-cols-1' : topScores.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
 
-                    {pred?.tacticalContext && (
-                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between">
-                        <span className="text-theme-sub font-normal">Rest Days</span>
-                        <div className="font-semibold text-theme-main">
-                          <span>{pred.tacticalContext.restDaysHome}d</span>
-                          <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
-                          <span>{pred.tacticalContext.restDaysAway}d</span>
-                        </div>
-                      </div>
-                    )}
+                  const homeStrengthVal = pred.teamStrength?.homeStrengthRating ?? null;
+                  const awayStrengthVal = pred.teamStrength?.awayStrengthRating ?? null;
+                  const strengthSum =
+                    homeStrengthVal !== null && awayStrengthVal !== null ? homeStrengthVal + awayStrengthVal : 0;
+                  const homeStrengthShare =
+                    strengthSum > 0 ? Math.max(10, Math.min(90, (homeStrengthVal! / strengthSum) * 100)) : 50;
 
-                    {pred?.volatilityContext && (
-                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-theme-sub font-normal">League Volatility (V_L / T)</span>
-                        <div className="font-semibold text-theme-main shrink-0">
-                          <span className="text-theme-primary">
-                            V_L {pred.volatilityContext.volatilityCoefficient.toFixed(2)}
-                          </span>
-                          <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">·</span>
-                          <span>T {pred.volatilityContext.temperature.toFixed(2)}</span>
-                          {pred.volatilityContext.isFallback && (
-                            <span className="text-theme-dim font-normal text-xs pl-1.5">(Fallback)</span>
-                          )}
-                        </div>
-                      </div>
-                    )}
+                  const homeEloVal = pred.eloRatings?.homeElo ?? null;
+                  const awayEloVal = pred.eloRatings?.awayElo ?? null;
+                  const eloDiff = homeEloVal !== null && awayEloVal !== null ? Math.round(homeEloVal - awayEloVal) : 0;
+                  const eloShare =
+                    homeEloVal !== null && awayEloVal !== null
+                      ? Math.max(15, Math.min(85, 50 + (homeEloVal - awayEloVal) / 16))
+                      : 50;
 
-                    {pred?.monteCarlo && (
-                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-theme-sub font-normal">Monte Carlo xG (P10–P90)</span>
-                        <div className="font-semibold text-theme-main shrink-0">
-                          <span className="text-theme-primary">
-                            {pred.monteCarlo.homeGoalsP10.toFixed(2)}–{pred.monteCarlo.homeGoalsP90.toFixed(2)}
-                          </span>
-                          <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
-                          <span className="text-theme-info">
-                            {pred.monteCarlo.awayGoalsP10.toFixed(2)}–{pred.monteCarlo.awayGoalsP90.toFixed(2)}
-                          </span>
+                  const restDiff = pred.tacticalContext
+                    ? pred.tacticalContext.restDaysHome - pred.tacticalContext.restDaysAway
+                    : 0;
+
+                  return (
+                    <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
+                      <div className="min-h-[2.25rem] px-3 pt-2.5 pb-2 flex items-center border-b border-[var(--border-subdued)]">
+                        <SectionHeader
+                          title="Projections"
+                          icon={<Target className="w-3.5 h-3.5" />}
+                          size="sm"
+                          className="w-full"
+                          action={
+                            totalXg > 0 ? (
+                              <span className="text-xs font-medium tabular-nums text-theme-dim">
+                                Total {totalXg.toFixed(2)} xG
+                              </span>
+                            ) : undefined
+                          }
+                        />
+                      </div>
+
+                      {/* Visual Summary: Expected Goals Duel & 1X2 Probability Distribution */}
+                      <div className="px-3 py-2.5 space-y-3">
+                        <div className="space-y-1.5">
+                          <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                            <div className="flex items-baseline gap-1.5 min-w-0">
+                              <span className="text-base font-bold text-theme-primary tracking-[-0.015em]">
+                                {pred?.homeXG ?? '-'}
+                              </span>
+                              <span className="text-xs font-medium text-theme-dim truncate">Home xG</span>
+                            </div>
+                            <span className="text-2xs font-medium text-theme-dim uppercase tracking-[0.06em] shrink-0">
+                              Expected Goals
+                            </span>
+                            <div className="flex items-baseline gap-1.5 min-w-0 justify-end">
+                              <span className="text-xs font-medium text-theme-dim truncate">Away xG</span>
+                              <span className="text-base font-bold text-theme-info tracking-[-0.015em]">
+                                {pred?.awayXG ?? '-'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-theme-subtle overflow-hidden flex gap-px">
+                            <div
+                              className="h-full bg-theme-primary transition-all duration-300"
+                              style={{ width: `${homeXgShare}%` }}
+                            />
+                            <div
+                              className="h-full bg-[var(--status-info)] transition-all duration-300"
+                              style={{ width: `${100 - homeXgShare}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                            <span className="font-semibold text-theme-primary">
+                              1 · {homeWinPct}%
+                            </span>
+                            <span className="font-semibold text-theme-warning">
+                              X · {drawPct}%
+                            </span>
+                            <span className="font-semibold text-theme-info">
+                              2 · {awayWinPct}%
+                            </span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-theme-subtle overflow-hidden flex gap-0.5">
+                            <div
+                              className="h-full bg-theme-primary transition-all duration-300"
+                              style={{ width: `${homeBarPct}%` }}
+                            />
+                            <div
+                              className="h-full bg-theme-warning transition-all duration-300"
+                              style={{ width: `${drawBarPct}%` }}
+                            />
+                            <div
+                              className="h-full bg-[var(--status-info)] transition-all duration-300"
+                              style={{ width: `${awayBarPct}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-xs text-theme-sub tabular-nums pt-0.5">
+                            <span>
+                              Over 2.5 <span className="font-semibold text-theme-main">{over25Pct}%</span>
+                            </span>
+                            <span>
+                              BTTS <span className="font-semibold text-theme-main">{bttsPct}%</span>
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    )}
-                  </div>
-                </Card>
+
+                      {/* Top Likely Scorelines Strip */}
+                      {topScores.length > 0 && (
+                        <div className="border-t border-[var(--border-subdued)]">
+                          <div className="px-3 pt-2 pb-1 flex items-center justify-between gap-2">
+                            <span className="text-2xs font-semibold uppercase tracking-[0.06em] text-theme-dim">
+                              Top Projected Scores
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('PREDICTIONS')}
+                              className="text-xs font-medium text-theme-primary hover:underline cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded"
+                            >
+                              All Markets
+                            </button>
+                          </div>
+                          <div className={`grid ${topScoresGridCls} divide-x divide-[var(--border-subdued)] border-t border-[var(--border-subdued)]`}>
+                            {topScores.map((cs) => {
+                              const csKey = `CORRECT_SCORE_${cs.homeGoals}_${cs.awayGoals}`;
+                              const { odds: csOdds } = getOddsForMarket(csKey, cs.probability);
+                              const selected = isSel(csKey);
+                              return (
+                                <button
+                                  key={csKey}
+                                  type="button"
+                                  onClick={() => handleAddBet(csKey, `Correct Score ${cs.score}`, csOdds)}
+                                  className={`px-2 py-2 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
+                                    selected
+                                      ? 'bg-theme-primary-subtle text-theme-primary'
+                                      : 'hover:bg-theme-subtle text-theme-main'
+                                  }`}
+                                >
+                                  <span className="text-sm font-bold leading-tight">{cs.score}</span>
+                                  <span className="text-xs text-theme-dim leading-tight">
+                                    {getProbValue(cs.probability, 1)}% · @{csOdds.toFixed(2)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Comparative Model Signals */}
+                      <div className="border-t border-[var(--border-subdued)] divide-y divide-[var(--border-subdued)] text-xs sm:text-sm tabular-nums">
+                        {pred?.teamStrength ? (
+                          <div className="px-3 py-2 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-theme-sub font-normal">Team Strength Index</span>
+                              <div className="font-semibold text-theme-main shrink-0">
+                                <span className="text-theme-primary">{pred.teamStrength.homeStrengthRating}</span>
+                                <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
+                                <span className="text-theme-info">{pred.teamStrength.awayStrengthRating}</span>
+                              </div>
+                            </div>
+                            <div className="h-1 w-full rounded-full bg-theme-subtle overflow-hidden flex gap-px">
+                              <div
+                                className="h-full bg-theme-primary"
+                                style={{ width: `${homeStrengthShare}%` }}
+                              />
+                              <div
+                                className="h-full bg-[var(--status-info)]"
+                                style={{ width: `${100 - homeStrengthShare}%` }}
+                              />
+                            </div>
+                          </div>
+                        ) : pred?.eloRatings ? (
+                          <div className="px-3 py-2 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-theme-sub font-normal">
+                                Elo Ratings{eloDiff !== 0 ? ` · ${eloDiff > 0 ? `+${eloDiff} Home` : `+${Math.abs(eloDiff)} Away`}` : ''}
+                              </span>
+                              <div className="font-semibold text-theme-main shrink-0">
+                                <span className="text-theme-primary">{pred.eloRatings.homeElo}</span>
+                                <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
+                                <span className="text-theme-info">{pred.eloRatings.awayElo}</span>
+                              </div>
+                            </div>
+                            <div className="h-1 w-full rounded-full bg-theme-subtle overflow-hidden flex gap-px">
+                              <div
+                                className="h-full bg-theme-primary"
+                                style={{ width: `${eloShare}%` }}
+                              />
+                              <div
+                                className="h-full bg-[var(--status-info)]"
+                                style={{ width: `${100 - eloShare}%` }}
+                              />
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {pred?.standingsContext && (pred.standingsContext.home || pred.standingsContext.away) && (
+                          <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5">
+                            <span className="text-theme-sub font-normal truncate">
+                              League Rank{pred.standingsContext.groupName ? ` · ${pred.standingsContext.groupName}` : ''}
+                            </span>
+                            <div className="font-semibold text-theme-main shrink-0">
+                              <span className="text-theme-primary">
+                                {pred.standingsContext.home
+                                  ? `#${pred.standingsContext.home.rank}/${pred.standingsContext.home.totalTeams} (${pred.standingsContext.home.ppg.toFixed(2)})`
+                                  : '-'}
+                              </span>
+                              <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
+                              <span className="text-theme-info">
+                                {pred.standingsContext.away
+                                  ? `#${pred.standingsContext.away.rank}/${pred.standingsContext.away.totalTeams} (${pred.standingsContext.away.ppg.toFixed(2)})`
+                                  : '-'}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                        {pred?.tacticalContext && (
+                          <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5">
+                            <span className="text-theme-sub font-normal">Rest Days</span>
+                            <div className="font-semibold text-theme-main shrink-0">
+                              <span className={restDiff > 0 ? 'text-theme-primary' : ''}>
+                                {pred.tacticalContext.restDaysHome}d
+                              </span>
+                              <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
+                              <span className={restDiff < 0 ? 'text-theme-info' : ''}>
+                                {pred.tacticalContext.restDaysAway}d
+                              </span>
+                              {restDiff !== 0 && (
+                                <span className="text-xs font-normal text-theme-dim pl-1.5">
+                                  ({restDiff > 0 ? `+${restDiff}d Home` : `+${Math.abs(restDiff)}d Away`})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {pred?.monteCarlo && (
+                          <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5">
+                            <span className="text-theme-sub font-normal">Monte Carlo xG (P10–P90)</span>
+                            <div className="font-semibold text-theme-main shrink-0">
+                              <span className="text-theme-primary">
+                                {pred.monteCarlo.homeGoalsP10.toFixed(2)}–{pred.monteCarlo.homeGoalsP90.toFixed(2)}
+                              </span>
+                              <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
+                              <span className="text-theme-info">
+                                {pred.monteCarlo.awayGoalsP10.toFixed(2)}–{pred.monteCarlo.awayGoalsP90.toFixed(2)}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                        {pred?.volatilityContext && (
+                          <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5">
+                            <span className="text-theme-sub font-normal">League Volatility (V_L / T)</span>
+                            <div className="font-semibold text-theme-main shrink-0">
+                              <span className="text-theme-primary">
+                                V_L {pred.volatilityContext.volatilityCoefficient.toFixed(2)}
+                              </span>
+                              <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">·</span>
+                              <span>T {pred.volatilityContext.temperature.toFixed(2)}</span>
+                              {pred.volatilityContext.isFallback && (
+                                <span className="text-theme-dim font-normal text-xs pl-1.5">(Fallback)</span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </Card>
+                  );
+                })()}
 
                 <EloTrendChartCard
                   homeTeam={fixture.homeTeam}
@@ -1149,17 +1343,17 @@ const MatchDetailDrawerContent: React.FC<{
                   isLoading={isLoadingH2H}
                 />
 
-                {enrichedFixture.marketOdds && (
+                {enrichedFixture.marketOdds?.provider === 'MELBET' && (
                   <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
                     <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1.5 flex items-center">
                       <SectionHeader
-                        title="Flashscore Market Odds"
+                        title="Melbet Market Odds"
                         size="sm"
                         className="w-full"
                         action={
-                          enrichedFixture.marketOdds.bookmakersCount ? (
+                          enrichedFixture.marketOdds.marketOddsByKey ? (
                             <span className="text-xs font-normal tabular-nums text-theme-dim">
-                              {enrichedFixture.marketOdds.bookmakersCount} bookmakers
+                              {Object.keys(enrichedFixture.marketOdds.marketOddsByKey).length} markets
                             </span>
                           ) : undefined
                         }
@@ -1323,7 +1517,7 @@ const MatchDetailDrawerContent: React.FC<{
                   </button>
                 </div>
 
-                <div className="px-2.5 pb-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className={`px-2.5 pb-2.5 grid gap-2 ${isPanel ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
                   {[
                     {
                       key: 'HOME',
@@ -1515,7 +1709,7 @@ const MatchDetailDrawerContent: React.FC<{
 
         {/* TAB 3: TEAMS & FORM */}
         {activeTab === 'TEAMS' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div className={`grid gap-2.5 ${isPanel ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
             {[
               {
                 teamName: fixture.homeTeam,
@@ -1696,7 +1890,7 @@ const MatchDetailDrawerContent: React.FC<{
               sectionId: 'correct-score',
               sectionTitle: 'Correct Score',
               sectionOrder: 10,
-              columnsClass: 'grid-cols-2 sm:grid-cols-3',
+              columnsClass: isPanel ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3',
               category: 'SPECIALS',
               items: pred.topCorrectScores.slice(0, 6).map((cs) => {
                 const csKey = `CORRECT_SCORE_${cs.homeGoals}_${cs.awayGoals}`;
@@ -1734,6 +1928,14 @@ const MatchDetailDrawerContent: React.FC<{
               ...prev,
               [sectionId]: !prev[sectionId],
             }));
+          };
+
+          const getProbTextClass = (prob: number, selected: boolean) => {
+            if (selected) return 'text-theme-primary-text/90';
+            if (prob >= 0.65) return 'text-theme-success';
+            if (prob >= 0.5) return 'text-theme-info';
+            if (prob >= 0.35) return 'text-theme-warning';
+            return 'text-theme-dim';
           };
 
           return (
@@ -1777,9 +1979,7 @@ const MatchDetailDrawerContent: React.FC<{
                         {authOdds.toFixed(2)}
                       </span>
                       <span
-                        className={`block text-xs font-semibold mt-0.5 ${
-                          isAuthSelected ? 'text-theme-primary-text/90' : 'text-theme-main'
-                        }`}
+                        className={`block text-xs font-semibold mt-0.5 ${getProbTextClass(recommendedPick.probability, isAuthSelected)}`}
                       >
                         {recommendedPick.probabilityFormatted}
                       </span>
@@ -1811,7 +2011,7 @@ const MatchDetailDrawerContent: React.FC<{
                               setComboSubFilter('ALL');
                             }
                           }}
-                          className={`relative min-h-[2.625rem] px-3 text-xs font-bold uppercase tracking-[0.05em] whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
+                          className={`relative min-h-[2.25rem] px-2.5 text-xs font-bold uppercase tracking-[0.05em] whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
                             isActive
                               ? 'text-theme-primary'
                               : 'text-theme-sub hover:text-theme-main'
@@ -1851,7 +2051,7 @@ const MatchDetailDrawerContent: React.FC<{
                             onClick={() => toggleSection(section.sectionId)}
                             aria-expanded={!isCollapsed}
                             aria-controls={`section-body-${section.sectionId}`}
-                            className="w-full min-h-[2.75rem] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-theme-subtle/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent"
+                            className="w-full min-h-[2.25rem] px-3 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-theme-subtle/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-xs font-bold uppercase tracking-[0.04em] text-theme-main truncate">
@@ -1871,7 +2071,7 @@ const MatchDetailDrawerContent: React.FC<{
                                 className="overflow-hidden"
                               >
                                 {isCombosSection && section.items.length > 0 && (
-                                  <div className="px-3.5 pb-2.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                                  <div className="px-3 pb-2 flex items-center gap-1 overflow-x-auto no-scrollbar">
                                     <div className="flex items-center gap-1 p-0.5 bg-theme-card rounded-full">
                                       {COMBO_SUBFILTER_META.map((sub) => {
                                         const subCount =
@@ -1885,7 +2085,7 @@ const MatchDetailDrawerContent: React.FC<{
                                             key={sub.id}
                                             type="button"
                                             onClick={() => setComboSubFilter(sub.id)}
-                                            className={`h-[1.625rem] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                                            className={`h-[1.5rem] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                                               isSubActive
                                                 ? 'bg-theme-primary text-theme-primary-text'
                                                 : 'text-theme-sub hover:text-theme-main'
@@ -1899,10 +2099,9 @@ const MatchDetailDrawerContent: React.FC<{
                                   </div>
                                 )}
 
-                                <div className={`px-3.5 pb-3.5 pt-0.5 grid gap-1.5 ${section.columnsClass}`}>
+                                <div className={`px-3 pb-3 pt-0.5 grid gap-1.5 ${isPanel && isCombosSection ? 'grid-cols-1' : section.columnsClass}`}>
                                   {visibleItems.map((item) => {
                                     const probPct = (item.probability * 100).toFixed(1);
-                                    const isHighProb = item.probability >= 0.65;
                                     return (
                                       <button
                                         key={item.key}
@@ -1911,7 +2110,7 @@ const MatchDetailDrawerContent: React.FC<{
                                         aria-pressed={item.isSelected}
                                         title={item.fullName}
                                         aria-label={`${item.fullName} — ${probPct}% probability, odds ${item.odds.toFixed(2)}${item.isSelected ? ' (Selected)' : ''}`}
-                                        className={`min-h-[2.75rem] px-3 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 text-left active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                                        className={`min-h-[2.375rem] px-2.5 py-1.5 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 text-left active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                                           item.isSelected
                                             ? 'bg-theme-primary text-theme-primary-text'
                                             : 'bg-theme-card hover:bg-theme-subtle text-theme-main'
@@ -1932,13 +2131,7 @@ const MatchDetailDrawerContent: React.FC<{
                                             {item.odds.toFixed(2)}
                                           </span>
                                           <span
-                                            className={`block text-2xs font-semibold mt-0.5 ${
-                                              item.isSelected
-                                                ? 'text-theme-primary-text/90'
-                                                : isHighProb
-                                                ? 'text-theme-main'
-                                                : 'text-theme-sub'
-                                            }`}
+                                            className={`block text-2xs font-semibold mt-0.5 ${getProbTextClass(item.probability, item.isSelected)}`}
                                           >
                                             {probPct}%
                                           </span>
@@ -1986,6 +2179,7 @@ const MatchDetailDrawerContent: React.FC<{
               homeStanding={homeStandingInfo}
               awayStanding={awayStandingInfo}
               isLoadingStandings={isLoadingStandings}
+              compact={isPanel}
             />
           </div>
         )}

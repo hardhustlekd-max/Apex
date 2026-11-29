@@ -275,7 +275,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
             </div>
             <span className="text-sm font-bold text-theme-primary shrink-0">{homeElo}</span>
           </div>
-          <div className="mt-0.5 flex items-center justify-between gap-1 text-2xs text-theme-sub">
+          <div className="mt-0.5 flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5 text-2xs text-theme-sub">
             <span>
               5M:{' '}
               <span
@@ -307,7 +307,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
             </div>
             <span className="text-sm font-bold text-theme-info shrink-0">{awayElo}</span>
           </div>
-          <div className="mt-0.5 flex items-center justify-between gap-1 text-2xs text-theme-sub">
+          <div className="mt-0.5 flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5 text-2xs text-theme-sub">
             <span>
               5M:{' '}
               <span
@@ -527,7 +527,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
                     : 'text-theme-dim hover:text-theme-main hover:bg-theme-subtle/50'
                 }`}
               >
-                {slot === 5 ? 'M5 · Now' : lbl}
+                {slot === 5 ? 'Now' : lbl}
               </button>
             );
           })}

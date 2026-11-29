@@ -18,11 +18,9 @@ export interface HistoricalMatch {
 }
 
 export interface ScrapedMarketOdds {
-  provider: 'FLASHSCORE';
+  provider: 'MELBET';
   fetchedAt: string;
-  bookmakersCount?: number;
-  homeParticipantId?: string;
-  awayParticipantId?: string;
+  melbetGameId?: number;
   homeOdds?: number;
   drawOdds?: number;
   awayOdds?: number;
@@ -34,6 +32,8 @@ export interface ScrapedMarketOdds {
   dcX2Odds?: number;
   dc1XImpliedProb?: number;
   dcX2ImpliedProb?: number;
+  dnbHomeOdds?: number;
+  dnbAwayOdds?: number;
   over15Odds?: number;
   under15Odds?: number;
   over15ImpliedProb?: number;
@@ -44,10 +44,14 @@ export interface ScrapedMarketOdds {
   over35Odds?: number;
   under35Odds?: number;
   over35ImpliedProb?: number;
+  over45Odds?: number;
+  under45Odds?: number;
   bttsYesOdds?: number;
   bttsNoOdds?: number;
   bttsYesImpliedProb?: number;
   bttsNoImpliedProb?: number;
+  marketOddsByKey?: Partial<Record<MarketKey, number>>;
+  correctScores?: Record<string, number>;
   topCorrectScores?: Array<{
     score: string;
     odds: number;

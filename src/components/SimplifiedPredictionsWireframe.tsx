@@ -3,8 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Fixture, LeagueGroupDTO } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
-import { resolveFixtureFormTrend } from '../core/formTrend.js';
-import { FormSparkline, PaginationBar, TeamAvatar } from './ui/index.js';
+import { PaginationBar, TeamAvatar } from './ui/index.js';
 
 interface SimplifiedPredictionsWireframeProps {
   fixtures: Fixture[];
@@ -134,9 +133,6 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
     const under25 = hasPred && probs ? probs.under25 : null;
     const bttsYes = hasPred && probs ? probs.bttsYes : null;
     const bttsNo = hasPred && probs ? probs.bttsNo : null;
-    const formTrend = resolveFixtureFormTrend(fixture);
-    const homeTrend = formTrend?.home;
-    const awayTrend = formTrend?.away;
 
     const pick = (() => {
       if (!hasPred) return null;
@@ -394,7 +390,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             ) : (
               <>
                 <span
-                  className={`w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] h-[1.3125rem] flex items-center justify-center md:justify-end gap-1 md:px-1.5 rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[1.625rem] sm:w-[1.875rem] h-[1.3125rem] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     homeProb && homeProb >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                       : homeProb && homeProb >= 35
@@ -402,15 +398,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       : 'text-theme-sub font-normal'
                   }`}
                 >
-                  <span>{homeProb !== null ? homeProb.toFixed(0) : '-'}</span>
-                  {homeTrend && homeProb !== null && (
-                    <FormSparkline
-                      trend={homeTrend}
-                      teamName={fixture.homeTeam}
-                      size="xs"
-                      className="hidden md:inline-flex"
-                    />
-                  )}
+                  {homeProb !== null ? homeProb.toFixed(0) : '-'}
                 </span>
                 <span
                   className={`w-[1.625rem] sm:w-[1.875rem] h-[1.3125rem] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
@@ -422,7 +410,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                   {drawProb !== null ? drawProb.toFixed(0) : '-'}
                 </span>
                 <span
-                  className={`w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] h-[1.3125rem] flex items-center justify-center md:justify-end gap-1 md:px-1.5 rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[1.625rem] sm:w-[1.875rem] h-[1.3125rem] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     awayProb && awayProb >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                       : awayProb && awayProb >= 35
@@ -430,15 +418,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       : 'text-theme-sub font-normal'
                   }`}
                 >
-                  <span>{awayProb !== null ? awayProb.toFixed(0) : '-'}</span>
-                  {awayTrend && awayProb !== null && (
-                    <FormSparkline
-                      trend={awayTrend}
-                      teamName={fixture.awayTeam}
-                      size="xs"
-                      className="hidden md:inline-flex"
-                    />
-                  )}
+                  {awayProb !== null ? awayProb.toFixed(0) : '-'}
                 </span>
               </>
             )}
@@ -510,7 +490,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       onClick={() =>
                         onSelectSortBy?.(sortBy === 'HOME_DESC' ? 'DEFAULT' : 'HOME_DESC')
                       }
-                      className={`h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      className={`h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         sortBy === 'HOME_DESC' ? 'text-theme-primary font-semibold' : ''
                       }`}
                       title="Sort by Home Win %"
@@ -536,7 +516,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       onClick={() =>
                         onSelectSortBy?.(sortBy === 'AWAY_DESC' ? 'DEFAULT' : 'AWAY_DESC')
                       }
-                      className={`h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      className={`h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         sortBy === 'AWAY_DESC' ? 'text-theme-primary font-semibold' : ''
                       }`}
                       title="Sort by Away Win %"
@@ -657,7 +637,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                             <button
                               type="button"
                               onClick={() => onSelectSortBy?.('HOME_DESC')}
-                              className="h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                              className="h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                               title="Sort by Home Win %"
                               aria-label="Sort by Home Win %"
                             >
@@ -675,7 +655,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                             <button
                               type="button"
                               onClick={() => onSelectSortBy?.('AWAY_DESC')}
-                              className="h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                              className="h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                               title="Sort by Away Win %"
                               aria-label="Sort by Away Win %"
                             >

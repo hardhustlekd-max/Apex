@@ -2095,33 +2095,170 @@ export class ApexEngine {
           }
         : undefined;
 
-    // Coherent Market Odds Calibration: anchor goal rates λ & μ and probabilities when valid bookmaker odds exist
+    // Coherent Market Odds Calibration (Melbet full-market + generic 1X2/Totals/BTTS/TeamGoals):
+    // Anchor goal rates λ & μ and probabilities using multi-line Totals, Clean Sheets, Team Totals, and 1X2.
+    const vigFreeTwoWay = (oA?: number, oB?: number): number | undefined => {
+      if (!oA || !oB || oA <= 1.01 || oB <= 1.01) return undefined;
+      const pA = 1 / oA;
+      const pB = 1 / oB;
+      const sum = pA + pB;
+      return sum > 0 ? pA / sum : undefined;
+    };
+
+    const solvePoissonOverK = (targetOverProb: number, kThreshold: number): number | undefined => {
+      if (!Number.isFinite(targetOverProb) || targetOverProb <= 0.01 || targetOverProb >= 0.99) {
+        return undefined;
+      }
+      const targetUnder = 1 - targetOverProb;
+      let lo = 0.35;
+      let hi = 6.0;
+      for (let iter = 0; iter < 14; iter++) {
+        const mid = (lo + hi) * 0.5;
+        let cdf = 0;
+        let term = Math.exp(-mid);
+        for (let i = 0; i <= kThreshold; i++) {
+          cdf += term;
+          term *= mid / (i + 1);
+        }
+        // cdf decreases monotonically as mid increases
+        if (cdf > targetUnder) lo = mid;
+        else hi = mid;
+      }
+      return (lo + hi) * 0.5;
+    };
+
     let marketOddsWeight = 0;
     let mktHomeProb = 0;
     let mktDrawProb = 0;
     let mktAwayProb = 0;
-    if (
-      marketOdds &&
-      marketOdds.homeImpliedProb !== undefined &&
-      marketOdds.drawImpliedProb !== undefined &&
-      marketOdds.awayImpliedProb !== undefined &&
-      marketOdds.homeImpliedProb > 0 &&
-      marketOdds.awayImpliedProb > 0
-    ) {
-      const mSum = marketOdds.homeImpliedProb + marketOdds.drawImpliedProb + marketOdds.awayImpliedProb;
-      if (mSum > 0) {
-        mktHomeProb = marketOdds.homeImpliedProb / mSum;
-        mktDrawProb = marketOdds.drawImpliedProb / mSum;
-        mktAwayProb = marketOdds.awayImpliedProb / mSum;
-        marketOddsWeight = (marketOdds.bookmakersCount || 0) >= 5 ? 0.55 : 0.45;
-        const mktRatio = Math.max(0.25, Math.min(4.0, Math.pow(Math.max(0.02, mktHomeProb) / Math.max(0.02, mktAwayProb), 1 / 1.45)));
-        const totalGoalsBase = marketOdds.over25ImpliedProb !== undefined && marketOdds.over25ImpliedProb > 0
-          ? Math.max(1.7, Math.min(3.8, 1.55 + marketOdds.over25ImpliedProb * 1.95))
-          : (homeLambda + awayMu);
-        const mktLambda = (totalGoalsBase * mktRatio) / (1 + mktRatio);
-        const mktMu = totalGoalsBase - mktLambda;
-        homeLambda = (1 - marketOddsWeight) * homeLambda + marketOddsWeight * mktLambda;
-        awayMu = (1 - marketOddsWeight) * awayMu + marketOddsWeight * mktMu;
+    let mktOver15Prob: number | undefined;
+    let mktOver25Prob: number | undefined;
+    let mktOver35Prob: number | undefined;
+    let mktBttsYesProb: number | undefined;
+
+    if (marketOdds) {
+      const byKey = marketOdds.marketOddsByKey;
+
+      // Resolve 1X2 implied probabilities directly or via Double Chance / DNB fallback
+      let rawH = marketOdds.homeImpliedProb;
+      let rawD = marketOdds.drawImpliedProb;
+      let rawA = marketOdds.awayImpliedProb;
+
+      if ((rawH === undefined || rawD === undefined || rawA === undefined) && byKey) {
+        if (byKey.HOME_WIN && byKey.DRAW && byKey.AWAY_WIN && byKey.HOME_WIN > 1.01 && byKey.DRAW > 1.01 && byKey.AWAY_WIN > 1.01) {
+          const pH = 1 / byKey.HOME_WIN;
+          const pD = 1 / byKey.DRAW;
+          const pA = 1 / byKey.AWAY_WIN;
+          const tot = pH + pD + pA;
+          rawH = pH / tot;
+          rawD = pD / tot;
+          rawA = pA / tot;
+        } else if (byKey.DOUBLE_CHANCE_1X && byKey.DOUBLE_CHANCE_12 && byKey.DOUBLE_CHANCE_X2) {
+          // 1X + X2 + 12 = 2*(H + D + A) = 2
+          const p1X = 1 / byKey.DOUBLE_CHANCE_1X;
+          const p12 = 1 / byKey.DOUBLE_CHANCE_12;
+          const pX2 = 1 / byKey.DOUBLE_CHANCE_X2;
+          const overroundSum = (p1X + p12 + pX2) * 0.5 || 1;
+          const n1X = p1X / overroundSum;
+          const nX2 = pX2 / overroundSum;
+          rawH = Math.max(0.02, 1 - nX2);
+          rawA = Math.max(0.02, 1 - n1X);
+          rawD = Math.max(0.05, 1 - rawH - rawA);
+        }
+      }
+
+      mktOver15Prob = marketOdds.over15ImpliedProb ?? vigFreeTwoWay(byKey?.OVER_15 ?? marketOdds.over15Odds, byKey?.UNDER_15 ?? marketOdds.under15Odds);
+      mktOver25Prob = marketOdds.over25ImpliedProb ?? vigFreeTwoWay(byKey?.OVER_25 ?? marketOdds.over25Odds, byKey?.UNDER_25 ?? marketOdds.under25Odds);
+      mktOver35Prob = marketOdds.over35ImpliedProb ?? vigFreeTwoWay(byKey?.OVER_35 ?? marketOdds.over35Odds, byKey?.UNDER_35 ?? marketOdds.under35Odds);
+      const mktOver45Prob = vigFreeTwoWay(byKey?.OVER_45 ?? marketOdds.over45Odds, byKey?.UNDER_45 ?? marketOdds.under45Odds);
+      mktBttsYesProb = marketOdds.bttsYesImpliedProb ?? vigFreeTwoWay(byKey?.BTTS_YES ?? marketOdds.bttsYesOdds, byKey?.BTTS_NO ?? marketOdds.bttsNoOdds);
+
+      if (
+        rawH !== undefined &&
+        rawD !== undefined &&
+        rawA !== undefined &&
+        rawH > 0 &&
+        rawA > 0
+      ) {
+        const mSum = rawH + rawD + rawA;
+        if (mSum > 0) {
+          mktHomeProb = rawH / mSum;
+          mktDrawProb = rawD / mSum;
+          mktAwayProb = rawA / mSum;
+
+          const melbetMarketsCount = byKey ? Object.keys(byKey).length : 0;
+          const isRichMelbet =
+            melbetMarketsCount >= 12 || (mktOver25Prob !== undefined && mktBttsYesProb !== undefined);
+          marketOddsWeight = isRichMelbet ? 0.55 : 0.48;
+
+          const mktRatio = Math.max(
+            0.22,
+            Math.min(4.5, Math.pow(Math.max(0.02, mktHomeProb) / Math.max(0.02, mktAwayProb), 1 / 1.45))
+          );
+
+          // Multi-line Poisson solver for market total goals target
+          let totalWeightSum = 0;
+          let totalGoalWeightedSum = 0;
+          const addLineEstimate = (prob: number | undefined, k: number, w: number) => {
+            if (prob === undefined) return;
+            const est = solvePoissonOverK(prob, k);
+            if (est !== undefined && Number.isFinite(est)) {
+              totalGoalWeightedSum += est * w;
+              totalWeightSum += w;
+            }
+          };
+          addLineEstimate(mktOver25Prob, 2, 1.5);
+          addLineEstimate(mktOver15Prob, 1, 1.0);
+          addLineEstimate(mktOver35Prob, 3, 1.0);
+          addLineEstimate(mktOver45Prob, 4, 0.5);
+
+          const totalGoalsBase =
+            totalWeightSum > 0
+              ? Math.max(1.25, Math.min(4.6, totalGoalWeightedSum / totalWeightSum))
+              : homeLambda + awayMu;
+
+          let mktLambda = (totalGoalsBase * mktRatio) / (1 + mktRatio);
+          let mktMu = totalGoalsBase - mktLambda;
+
+          // Refine team expectations using Melbet individual Team Totals / Clean Sheets when available
+          if (byKey) {
+            let teamHomeLambdaEst: number | undefined;
+            let teamAwayMuEst: number | undefined;
+
+            const pAwayCS = byKey.AWAY_CLEAN_SHEET && byKey.AWAY_CLEAN_SHEET > 1.01
+              ? Math.min(0.85, Math.max(0.03, (1 / byKey.AWAY_CLEAN_SHEET) * 0.93))
+              : undefined;
+            const pHomeCS = byKey.HOME_CLEAN_SHEET && byKey.HOME_CLEAN_SHEET > 1.01
+              ? Math.min(0.85, Math.max(0.03, (1 / byKey.HOME_CLEAN_SHEET) * 0.93))
+              : undefined;
+            const pHomeO15 = vigFreeTwoWay(byKey.HOME_OVER_15, byKey.HOME_UNDER_15);
+            const pAwayO15 = vigFreeTwoWay(byKey.AWAY_OVER_15, byKey.AWAY_UNDER_15);
+
+            const homeEstFromCS = pAwayCS !== undefined ? Math.max(0.25, Math.min(3.8, -Math.log(pAwayCS))) : undefined;
+            const homeEstFromO15 = pHomeO15 !== undefined ? solvePoissonOverK(pHomeO15, 1) : undefined;
+            if (homeEstFromCS !== undefined && homeEstFromO15 !== undefined) {
+              teamHomeLambdaEst = (homeEstFromCS + homeEstFromO15) * 0.5;
+            } else {
+              teamHomeLambdaEst = homeEstFromO15 ?? homeEstFromCS;
+            }
+
+            const awayEstFromCS = pHomeCS !== undefined ? Math.max(0.22, Math.min(3.8, -Math.log(pHomeCS))) : undefined;
+            const awayEstFromO15 = pAwayO15 !== undefined ? solvePoissonOverK(pAwayO15, 1) : undefined;
+            if (awayEstFromCS !== undefined && awayEstFromO15 !== undefined) {
+              teamAwayMuEst = (awayEstFromCS + awayEstFromO15) * 0.5;
+            } else {
+              teamAwayMuEst = awayEstFromO15 ?? awayEstFromCS;
+            }
+
+            if (teamHomeLambdaEst !== undefined && teamAwayMuEst !== undefined) {
+              mktLambda = 0.70 * mktLambda + 0.30 * teamHomeLambdaEst;
+              mktMu = 0.70 * mktMu + 0.30 * teamAwayMuEst;
+            }
+          }
+
+          homeLambda = (1 - marketOddsWeight) * homeLambda + marketOddsWeight * mktLambda;
+          awayMu = (1 - marketOddsWeight) * awayMu + marketOddsWeight * mktMu;
+        }
       }
     }
 
@@ -2310,16 +2447,40 @@ export class ApexEngine {
     awayStats.opponentAdjustedXG = awayXGProfile.adjustedXG;
     awayStats.opponentAdjustedXGA = awayXGProfile.adjustedXGA;
 
+    // Calibrate Over/Under and BTTS probabilities gently toward vig-removed Melbet/market lines
+    // while retaining ~75% statistical model independence for +EV edge discovery.
+    const goalProbBlend = marketOddsWeight > 0 ? marketOddsWeight * 0.45 : 0;
+    let calibratedOver15 =
+      goalProbBlend > 0 && mktOver15Prob !== undefined
+        ? (1 - goalProbBlend) * over15ProbRaw + goalProbBlend * mktOver15Prob
+        : over15ProbRaw;
+    let calibratedOver25 =
+      goalProbBlend > 0 && mktOver25Prob !== undefined
+        ? (1 - goalProbBlend) * over25ProbRaw + goalProbBlend * mktOver25Prob
+        : over25ProbRaw;
+    let calibratedOver35 =
+      goalProbBlend > 0 && mktOver35Prob !== undefined
+        ? (1 - goalProbBlend) * over35ProbRaw + goalProbBlend * mktOver35Prob
+        : over35ProbRaw;
+    const calibratedBtts =
+      goalProbBlend > 0 && mktBttsYesProb !== undefined
+        ? (1 - goalProbBlend) * bttsProbRaw + goalProbBlend * mktBttsYesProb
+        : bttsProbRaw;
+
+    // Enforce monotonic threshold invariant: Over 1.5 >= Over 2.5 >= Over 3.5
+    calibratedOver25 = Math.min(calibratedOver15, calibratedOver25);
+    calibratedOver35 = Math.min(calibratedOver25, calibratedOver35);
+
     const prediction: PoissonPrediction = {
       homeXG: Number(homeLambda.toFixed(2)),
       awayXG: Number(awayMu.toFixed(2)),
       homeWinProb: Number(finalHomeWin.toFixed(3)),
       drawProb: Number(finalDraw.toFixed(3)),
       awayWinProb: Number(finalAwayWin.toFixed(3)),
-      over15Prob: Number(over15ProbRaw.toFixed(3)),
-      over25Prob: Number(over25ProbRaw.toFixed(3)),
-      over35Prob: Number(over35ProbRaw.toFixed(3)),
-      bttsProb: Number(bttsProbRaw.toFixed(3)),
+      over15Prob: Number(Math.max(0.01, Math.min(0.99, calibratedOver15)).toFixed(3)),
+      over25Prob: Number(Math.max(0.01, Math.min(0.99, calibratedOver25)).toFixed(3)),
+      over35Prob: Number(Math.max(0.01, Math.min(0.99, calibratedOver35)).toFixed(3)),
+      bttsProb: Number(Math.max(0.01, Math.min(0.99, calibratedBtts)).toFixed(3)),
       topCorrectScores,
       homeAttackStrength: Number(homeAttackPower.toFixed(2)),
       homeDefenseStrength: Number(homeDefensePower.toFixed(2)),
@@ -2386,6 +2547,8 @@ export class ApexEngine {
     const oddsObj = marketOddsOverride || prediction.marketOdds;
     const lookupMarketDecimalOdds = (key: MarketOption['key']): number | undefined => {
       if (!oddsObj) return undefined;
+      const mapped = oddsObj.marketOddsByKey?.[key];
+      if (mapped !== undefined && mapped > 1.01) return mapped;
       switch (key) {
         case 'HOME_WIN': return oddsObj.homeOdds;
         case 'DRAW': return oddsObj.drawOdds;
@@ -2393,12 +2556,16 @@ export class ApexEngine {
         case 'DOUBLE_CHANCE_1X': return oddsObj.dc1XOdds;
         case 'DOUBLE_CHANCE_12': return oddsObj.dc12Odds;
         case 'DOUBLE_CHANCE_X2': return oddsObj.dcX2Odds;
+        case 'DNB_HOME': return oddsObj.dnbHomeOdds;
+        case 'DNB_AWAY': return oddsObj.dnbAwayOdds;
         case 'OVER_15': return oddsObj.over15Odds;
         case 'UNDER_15': return oddsObj.under15Odds;
         case 'OVER_25': return oddsObj.over25Odds;
         case 'UNDER_25': return oddsObj.under25Odds;
         case 'OVER_35': return oddsObj.over35Odds;
         case 'UNDER_35': return oddsObj.under35Odds;
+        case 'OVER_45': return oddsObj.over45Odds;
+        case 'UNDER_45': return oddsObj.under45Odds;
         case 'BTTS_YES': return oddsObj.bttsYesOdds;
         case 'BTTS_NO': return oddsObj.bttsNoOdds;
         default: return undefined;

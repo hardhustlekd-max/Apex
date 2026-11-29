@@ -689,7 +689,7 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
       calculated_at TEXT NOT NULL
     );
 
-    -- SCRAPED MARKET ODDS CACHE: Flashscore bookmaker odds & implied probabilities
+    -- SCRAPED MARKET ODDS CACHE: Melbet all-markets odds & implied probabilities
     CREATE TABLE IF NOT EXISTS match_odds_cache (
       fixture_id TEXT PRIMARY KEY,
       odds_json TEXT NOT NULL,
@@ -882,6 +882,8 @@ export function initSqliteSchema(): void {
         DELETE FROM predictions WHERE lower(league) IN ('mls', 'mls1') OR lower(league) LIKE 'usa_mls%' OR lower(league) LIKE 'usa_msl%' OR lower(league) LIKE 'usa_major_league_soccer%' OR lower(league_name) LIKE '%major league soccer%' OR lower(league_name) LIKE '%usa: mls%' OR lower(league_name) LIKE '%usa: msl%';
         DELETE FROM league_standings WHERE lower(league_code) IN ('mls', 'mls1') OR lower(league_code) LIKE 'usa_mls%' OR lower(league_code) LIKE 'usa_msl%' OR lower(league_code) LIKE 'usa_major_league_soccer%' OR lower(league_name) LIKE '%major league soccer%' OR lower(league_name) LIKE '%usa: mls%' OR lower(league_name) LIKE '%usa: msl%' OR (lower(country) = 'usa' AND (lower(league_name) LIKE '%mls%' OR lower(league_name) LIKE '%msl%')) OR lower(league_url) LIKE '%/football/usa/mls%';
         DELETE FROM flashscore_scraped_matches WHERE lower(league_name) LIKE '%major league soccer%' OR lower(league_name) LIKE '%usa: mls%' OR lower(league_name) LIKE '%usa: msl%' OR (lower(country) = 'usa' AND (lower(league_name) LIKE '%mls%' OR lower(league_name) LIKE '%msl%'));
+        DELETE FROM match_odds_cache WHERE odds_json NOT LIKE '%"provider":"MELBET"%';
+        UPDATE upcoming_fixtures SET market_odds_json = NULL WHERE market_odds_json IS NOT NULL AND market_odds_json NOT LIKE '%"provider":"MELBET"%';
       `);
     } catch {}
 

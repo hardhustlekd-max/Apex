@@ -3,6 +3,7 @@ import { predictionsDb } from '../core/predictionsDb.js';
 import { isSqliteEnabled } from '../core/sqliteClient.js';
 import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { flashscoreScraperService } from './flashscoreScraperService.js';
+import { melbetOddsService } from './melbetOddsService.js';
 import { ServerEngine } from '../core/serverEngine.js';
 import { loggerService } from './loggerService.js';
 import { cleanFixtureId, Fixture } from '../core/types.js';
@@ -571,25 +572,25 @@ export class SyncJobService {
 
       if (this.isTerminated(jobId)) return;
 
-      // Step 7: Scrape and persist Flashscore pre-match market odds & implied probabilities
+      // Step 7: Scrape and persist Melbet pre-match all-markets odds & implied probabilities
       this.updateProgress(jobId, {
         progress: 82,
         stepIndex: 7,
         totalSteps: 8,
-        currentStep: 'Scraping Flashscore bookmaker odds & market-implied probabilities into SQLite...',
+        currentStep: 'Scraping Melbet all-markets odds & implied probabilities into SQLite...',
       });
       await this.runStepWithTimeout(
         jobId,
-        'Market odds prefetch',
-        60_000,
-        () => flashscoreScraperService.prefetchOddsForUpcomingFixtures(upcoming, 200, 10)
+        'Melbet market odds prefetch',
+        90_000,
+        () => melbetOddsService.prefetchOddsForUpcomingFixtures(upcoming, 250, 6)
       ).catch((oddsErr: any) => {
         if (this.isTerminated(jobId)) return 0;
         loggerService.addLog({
           level: 'WARN',
           category: 'SCRAPER',
           source: 'SyncJobService',
-          message: `Full data sync odds prefetch note: ${oddsErr?.message || oddsErr}`,
+          message: `Full data sync Melbet odds prefetch note: ${oddsErr?.message || oddsErr}`,
         });
         return 0;
       });
@@ -772,12 +773,40 @@ export class SyncJobService {
 
       if (this.isTerminated(jobId)) return;
 
-      // Step 3: Recalculate all-market + combo predictions in chunks using pure local DB data
+      // Step 2b: Hydrate fresh Melbet all-markets odds for upcoming matches lacking Melbet coverage before running Poisson
+      if (isScrapingEnabled()) {
+        this.updateProgress(jobId, {
+          progress: 18,
+          stepIndex: 2,
+          totalSteps: 3,
+          upcomingCount: totalCount,
+          currentStep: 'Fetching missing Melbet all-markets odds before running prediction engine...',
+        });
+        await this.runStepWithTimeout(
+          jobId,
+          'Melbet odds hydration',
+          35_000,
+          () => melbetOddsService.prefetchOddsForUpcomingFixtures(upcoming, 120, 6)
+        ).catch((oddsErr: any) => {
+          if (this.isTerminated(jobId)) return 0;
+          loggerService.addLog({
+            level: 'WARN',
+            category: 'SCRAPER',
+            source: 'SyncJobService',
+            message: `Prediction job Melbet odds notice: ${oddsErr?.message || oddsErr}`,
+          });
+          return 0;
+        });
+        if (this.isTerminated(jobId)) return;
+      }
+
+      // Step 3: Recalculate all-market + combo predictions in chunks using DB + Melbet odds data
       const existingCompletedCount = predictionsDb.count('completed');
       this.updateProgress(jobId, {
+        progress: 22,
         stepIndex: 3,
         totalSteps: 3,
-        currentStep: `Calculating all markets & combo bet markets for ${totalCount} matches in chunks...`,
+        currentStep: `Calculating Melbet-calibrated markets & combo predictions for ${totalCount} matches in chunks...`,
       });
 
       const { predictedCount, skippedCount } = await ServerEngine.recalculateUpcomingFromDbInChunks(

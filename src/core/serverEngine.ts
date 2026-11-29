@@ -729,8 +729,14 @@ export class ServerEngine {
             stage: f.stage,
           };
 
-          const cachedOdds = f.marketOdds || cachedOddsMap.get(cleanId) || cachedOddsMap.get(f.id);
-          const fWithOdds = cachedOdds && !f.marketOdds ? { ...f, marketOdds: cachedOdds } : f;
+          const cachedMapOdds = cachedOddsMap.get(cleanId) || cachedOddsMap.get(f.id);
+          const cachedOdds =
+            cachedMapOdds?.provider === 'MELBET'
+              ? cachedMapOdds
+              : f.marketOdds?.provider === 'MELBET'
+              ? f.marketOdds
+              : undefined;
+          const fWithOdds = cachedOdds ? { ...f, marketOdds: cachedOdds } : { ...f, marketOdds: undefined };
 
           const leagueHistoricalContext = getLeagueContext(f.league, f.leagueName);
           const fixtureStandings = this.resolveStandingsForFixture(fWithOdds, standingsLookup);

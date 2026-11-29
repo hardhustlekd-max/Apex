@@ -38,14 +38,14 @@ export function SegmentedTabs<T extends string = string>({
 
   const containerSize =
     size === 'xs'
-      ? 'h-[1.875rem] min-h-[1.875rem]'
+      ? 'h-[1.75rem] min-h-[1.75rem]'
       : size === 'md'
       ? 'h-[2.375rem] min-h-[2.375rem]'
       : 'h-[2.125rem] min-h-[2.125rem]';
 
   const btnHeight =
     size === 'xs'
-      ? 'h-full px-2.5 text-sm'
+      ? 'h-full px-1.5 sm:px-2 text-xs'
       : size === 'md'
       ? 'h-full px-3 sm:px-3.5 text-base'
       : 'h-full px-2.5 sm:px-3 text-sm';
@@ -72,16 +72,18 @@ export function SegmentedTabs<T extends string = string>({
             onClick={() => onChange(item.id)}
             className={`${
               fullWidth ? 'flex-1 min-w-0' : 'shrink-0'
-            } ${btnHeight} ${tabRadiusCls} transition-all duration-150 whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+            } ${btnHeight} ${tabRadiusCls} transition-all duration-150 whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               isActive
                 ? 'bg-theme-primary text-theme-primary-text font-semibold'
                 : 'text-theme-sub hover:text-theme-main font-medium'
             }`}
           >
-            <span className="whitespace-nowrap">{item.label}</span>
+            <span className="whitespace-nowrap truncate">{item.label}</span>
             {item.count !== undefined && (
               <span
-                className={`h-[1.125rem] min-w-[1.125rem] px-1.5 rounded-full inline-flex items-center justify-center text-2xs leading-none tabular-nums font-semibold ${
+                className={`${
+                  size === 'xs' ? 'h-[0.9375rem] min-w-[0.9375rem] px-1 text-[0.5625rem]' : 'h-[1.125rem] min-w-[1.125rem] px-1.5 text-2xs'
+                } rounded-full inline-flex items-center justify-center leading-none tabular-nums font-semibold shrink-0 ${
                   isActive
                     ? 'bg-black/20 text-theme-primary-text'
                     : 'bg-theme-card text-theme-main'

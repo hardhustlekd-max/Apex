@@ -4,8 +4,10 @@ import { isSqliteEnabled } from '../core/sqliteClient.js';
 import { cleanFixtureId, DEFAULT_ENGINE_SETTINGS, Fixture, TeamFormMatch, TeamStatsSummary } from '../core/types.js';
 import { getRelativeDateStr, normalizeDateStr } from '../core/dateUtils.js';
 import { convertHistoricalMatchToFixture, flashscoreScraperService } from './flashscoreScraperService.js';
+import { melbetOddsService } from './melbetOddsService.js';
 import { OnDemandParser } from '../core/onDemandParser.js';
 import { ApexEngine } from '../core/poisson.js';
+import { ServerEngine } from '../core/serverEngine.js';
 import { isSimulationLeague } from '../core/leagueMapper.js';
 import { isZeroFiveGoalsKey } from '../core/marketEvaluator.js';
 import { loggerService } from './loggerService.js';
@@ -184,15 +186,25 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
     }
   }
 
+  if (stored.marketOdds && stored.marketOdds.provider !== 'MELBET') {
+    stored.marketOdds = undefined;
+  }
+
   if (!stored.marketOdds) {
     const cachedOdds = db.getMatchOddsCache(cleanId);
-    if (cachedOdds) {
+    if (cachedOdds && cachedOdds.provider === 'MELBET') {
       stored.marketOdds = cachedOdds;
     } else if (stored.status !== 'FINISHED') {
-      const fetchedOdds = await flashscoreScraperService
+      const fetchedOdds = await melbetOddsService
         .fetchMatchOdds(cleanId, {
-          homeParticipantId: stored.homeParticipantId,
-          awayParticipantId: stored.awayParticipantId,
+          homeTeam: stored.homeTeam,
+          awayTeam: stored.awayTeam,
+          matchDate: stored.matchDate,
+          kickOffTime: stored.kickOffTime,
+          timestamp: stored.timestamp,
+          leagueName: stored.leagueName || stored.league,
+          status: stored.status,
+          forceRefresh: true,
         })
         .catch(() => null);
       if (fetchedOdds) {
@@ -234,6 +246,50 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
     );
   }
 
+  // When newly fetched Melbet odds upgrade a match whose stored prediction wasn't calibrated with Melbet yet,
+  // re-run the unified Poisson engine so probabilities, xG, markets, and EV edges incorporate Melbet directly.
+  const needsMelbetRepredict = Boolean(
+    stored.prediction &&
+      stored.status !== 'FINISHED' &&
+      stored.marketOdds?.provider === 'MELBET' &&
+      stored.prediction?.marketOdds?.provider !== 'MELBET'
+  );
+
+  if (needsMelbetRepredict) {
+    try {
+      const settings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
+      const allMatches = ServerEngine.getUnifiedHistoricalUniverse();
+      const repredicted = ServerEngine.predictFixtureUnified(
+        stored,
+        allMatches,
+        settings,
+        stored.measurements?.h2h || null
+      );
+      if (repredicted.prediction) {
+        repredicted.marketOdds = stored.marketOdds;
+        repredicted.prediction.marketOdds = stored.marketOdds;
+        repredicted.markets = (repredicted.markets || []).filter((m) => !isZeroFiveGoalsKey(m.key));
+        stored = {
+          ...stored,
+          ...repredicted,
+        };
+        try {
+          db.saveUpcomingFixturesSync([stored]);
+          predictionsDb.savePredictionsSync([stored], { quiet: true });
+        } catch {
+          // Non-fatal persistence safeguard
+        }
+      }
+    } catch (repredErr: any) {
+      loggerService.addLog({
+        level: 'WARN',
+        category: 'ENGINE',
+        source: 'MatchDetail',
+        message: `Melbet prediction calibration fallback for ${stored.homeTeam} vs ${stored.awayTeam}: ${repredErr?.message || repredErr}`,
+      });
+    }
+  }
+
   // Ensure comprehensive markets (including 1X2, Over/Under >= 1.5, Combos) and EV edges are populated without any 0.5 markets
   if (stored.prediction) {
     const has1x2Markets = Array.isArray(stored.markets) && stored.markets.some((m) => m.key === 'HOME_WIN');
@@ -243,7 +299,9 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
     const needsEvPopulation = Boolean(
       stored.marketOdds &&
         stored.markets &&
-        !stored.markets.some((m) => m.marketOdds !== undefined)
+        (!stored.markets.some((m) => m.marketOdds !== undefined) ||
+          (stored.marketOdds.provider === 'MELBET' &&
+            stored.prediction?.marketOdds?.provider !== 'MELBET'))
     );
 
     if (!has1x2Markets || !hasComprehensiveMarkets || !hasOverUnderMarkets || hasDisallowedZeroFive || needsEvPopulation) {

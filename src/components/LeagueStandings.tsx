@@ -238,17 +238,23 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
         <table className="w-full text-left border-collapse text-sm">
           <thead>
             <tr className="h-[2rem] bg-theme-card-elevated text-2xs uppercase tracking-[0.06em] font-medium text-theme-sub">
-              <th className="py-1.5 pl-2.5 pr-1 text-center w-8 tabular-nums">#</th>
+              <th className="py-1.5 pl-2.5 pr-1 text-center w-7 tabular-nums">#</th>
               <th className="py-1.5 px-2">Team</th>
               <th className="py-1.5 px-1 text-center w-7 tabular-nums" title="Matches Played">MP</th>
-              <th className="py-1.5 px-1 text-center w-7 tabular-nums" title="Won">W</th>
-              <th className="py-1.5 px-1 text-center w-7 tabular-nums" title="Drawn">D</th>
-              <th className="py-1.5 px-1 text-center w-7 tabular-nums" title="Lost">L</th>
-              <th className="py-1.5 px-1 text-center w-8 tabular-nums" title="Goals For">GF</th>
-              <th className="py-1.5 px-1 text-center w-8 tabular-nums" title="Goals Against">GA</th>
-              <th className="py-1.5 px-1 text-center w-9 tabular-nums" title="Goal Difference">GD</th>
-              <th className="py-1.5 px-2 text-center font-semibold text-theme-main w-10 tabular-nums" title="Points">PTS</th>
-              <th className="py-1.5 pl-1 pr-2.5 text-right w-[6.75rem]" title="Last 5 Matches">Form</th>
+              {!compact && (
+                <>
+                  <th className="py-1.5 px-1 text-center w-7 tabular-nums" title="Won">W</th>
+                  <th className="py-1.5 px-1 text-center w-7 tabular-nums" title="Drawn">D</th>
+                  <th className="py-1.5 px-1 text-center w-7 tabular-nums" title="Lost">L</th>
+                  <th className="py-1.5 px-1 text-center w-8 tabular-nums" title="Goals For">GF</th>
+                  <th className="py-1.5 px-1 text-center w-8 tabular-nums" title="Goals Against">GA</th>
+                </>
+              )}
+              <th className="py-1.5 px-1 text-center w-8 tabular-nums" title="Goal Difference">GD</th>
+              <th className={`py-1.5 ${compact ? 'pl-1 pr-2.5' : 'px-2'} text-center font-semibold text-theme-main w-9 tabular-nums`} title="Points">PTS</th>
+              {!compact && (
+                <th className="py-1.5 pl-1 pr-2.5 text-right w-[6.75rem]" title="Last 5 Matches">Form</th>
+              )}
             </tr>
           </thead>
           <tbody className="font-normal divide-y divide-[var(--border-subdued)]">
@@ -276,7 +282,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
                     </span>
                   </td>
 
-                  <td className="py-1 px-2 min-w-[7.8125rem] max-w-[13.75rem]">
+                  <td className={`py-1 px-2 ${compact ? 'min-w-[5.5rem] max-w-[11rem]' : 'min-w-[7.8125rem] max-w-[13.75rem]'}`}>
                     <div className="flex items-center gap-1.5 min-w-0">
                       <TeamAvatar src={row.badge} name={row.teamName} size="xs" />
                       <span className="truncate text-theme-main font-medium text-sm">
@@ -297,41 +303,47 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
                   </td>
 
                   <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.played}</td>
-                  <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.won}</td>
-                  <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.drawn}</td>
-                  <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.lost}</td>
-                  <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.goalsFor}</td>
-                  <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.goalsAgainst}</td>
+                  {!compact && (
+                    <>
+                      <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.won}</td>
+                      <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.drawn}</td>
+                      <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.lost}</td>
+                      <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.goalsFor}</td>
+                      <td className="py-1 px-1 text-center tabular-nums text-theme-sub">{row.goalsAgainst}</td>
+                    </>
+                  )}
                   <td className="py-1 px-1 text-center tabular-nums text-theme-sub">
                     {formatGD(row.goalDifference)}
                   </td>
-                  <td className="py-1 px-2 text-center tabular-nums font-semibold text-theme-main text-sm">
+                  <td className={`py-1 ${compact ? 'pl-1 pr-2.5' : 'px-2'} text-center tabular-nums font-semibold text-theme-main text-sm`}>
                     {row.points}
                   </td>
 
-                  <td className="py-1 pl-1 pr-2.5 text-right whitespace-nowrap">
-                    {row.form && row.form.length > 0 ? (
-                      <div className="inline-flex items-center justify-end gap-0.5 tabular-nums">
-                        {row.form.slice(0, 5).map((res, idx) => (
-                          <span
-                            key={idx}
-                            aria-label={res === 'W' ? 'Win' : res === 'D' ? 'Draw' : 'Loss'}
-                            className={`w-[1.0625rem] h-[1.0625rem] rounded-full inline-flex items-center justify-center text-2xs leading-none font-bold ${
-                              res === 'W'
-                                ? 'bg-theme-primary text-theme-primary-text'
-                                : res === 'D'
-                                ? 'bg-amber-400 text-slate-950'
-                                : 'bg-theme-live text-white'
-                            }`}
-                          >
-                            {res}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-2xs text-theme-dim tabular-nums">-</span>
-                    )}
-                  </td>
+                  {!compact && (
+                    <td className="py-1 pl-1 pr-2.5 text-right whitespace-nowrap">
+                      {row.form && row.form.length > 0 ? (
+                        <div className="inline-flex items-center justify-end gap-0.5 tabular-nums">
+                          {row.form.slice(0, 5).map((res, idx) => (
+                            <span
+                              key={idx}
+                              aria-label={res === 'W' ? 'Win' : res === 'D' ? 'Draw' : 'Loss'}
+                              className={`w-[1.0625rem] h-[1.0625rem] rounded-full inline-flex items-center justify-center text-2xs leading-none font-bold ${
+                                res === 'W'
+                                  ? 'bg-theme-primary text-theme-primary-text'
+                                  : res === 'D'
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : 'bg-theme-live text-white'
+                              }`}
+                            >
+                              {res}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-2xs text-theme-dim tabular-nums">-</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}

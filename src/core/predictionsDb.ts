@@ -96,15 +96,24 @@ export class PredictionsDB {
   }
 
   private sanitizeFixtureForStorage(f: Fixture): string {
+    const validOdds = f.marketOdds?.provider === 'MELBET' ? f.marketOdds : undefined;
+    const validPredOdds = f.prediction?.marketOdds?.provider === 'MELBET' ? f.prediction.marketOdds : validOdds;
     const lean = {
       ...f,
-      prediction: f.prediction ? { ...f.prediction } : undefined,
+      marketOdds: validOdds,
+      prediction: f.prediction ? { ...f.prediction, marketOdds: validPredOdds } : undefined,
     };
     return JSON.stringify(lean);
   }
 
   private hydrateFixtureFromRow(row: any): Fixture {
     const fixture = JSON.parse(row.full_fixture_json) as Fixture;
+    if (fixture.marketOdds && fixture.marketOdds.provider !== 'MELBET') {
+      fixture.marketOdds = undefined;
+    }
+    if (fixture.prediction?.marketOdds && fixture.prediction.marketOdds.provider !== 'MELBET') {
+      fixture.prediction.marketOdds = undefined;
+    }
     if (row.status) {
       fixture.status = row.status;
     }

@@ -22,6 +22,7 @@ export interface TacticalAnalysisProps {
   homeStanding?: TacticalStandingInfo | null;
   awayStanding?: TacticalStandingInfo | null;
   isLoadingStandings?: boolean;
+  compact?: boolean;
 }
 
 interface TeamTacticalProfile {
@@ -261,6 +262,7 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
   homeStanding,
   awayStanding,
   isLoadingStandings = false,
+  compact = false,
 }) => {
   const pred = fixture.prediction;
   const engineStandings = pred?.standingsContext;
@@ -569,7 +571,7 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
 
         {hasTableData && standingsCtx ? (
           <>
-            <div className="px-2.5 pb-2.5 grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div className={`px-2.5 pb-2.5 grid gap-2 ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
               {[
                 {
                   key: 'HOME',
@@ -727,21 +729,21 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
           </span>
         </div>
 
-        <div className="px-3 pb-3 pt-1 flex items-center justify-between gap-2 text-sm tabular-nums flex-wrap">
+        <div className="px-3 pb-3 pt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-sm tabular-nums">
           <div className="min-w-0">
-            <span className="text-2xs text-theme-sub uppercase block">{fixture.homeTeam}</span>
-            <span className="font-semibold text-theme-main">{homeProfile.styleName}</span>
+            <span className="text-2xs text-theme-sub uppercase block truncate">{fixture.homeTeam}</span>
+            <span className="font-semibold text-theme-main block truncate">{homeProfile.styleName}</span>
           </div>
           <span className="text-xs text-theme-dim font-medium">vs</span>
           <div className="min-w-0 text-right">
-            <span className="text-2xs text-theme-sub uppercase block">{fixture.awayTeam}</span>
-            <span className="font-semibold text-theme-main">{awayProfile.styleName}</span>
+            <span className="text-2xs text-theme-sub uppercase block truncate">{fixture.awayTeam}</span>
+            <span className="font-semibold text-theme-main block truncate">{awayProfile.styleName}</span>
           </div>
         </div>
       </Card>
 
       {/* Side-by-Side Team Tactical Profiles */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+      <div className={`grid gap-2.5 ${compact ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'}`}>
         {[
           {
             key: 'HOME',
@@ -817,7 +819,7 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
         <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center">
           <SectionHeader title="Key Metrics" size="sm" className="w-full" />
         </div>
-        <div className="px-2.5 pb-2.5 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+        <div className={`px-2.5 pb-2.5 grid gap-1.5 ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
           {battlegrounds.map((bg) => (
             <div key={bg.kicker} className="p-2.5 rounded-xl bg-theme-card space-y-1 tabular-nums">
               <span className="text-2xs text-theme-sub uppercase font-medium block tracking-[0.06em]">{bg.kicker}</span>

@@ -731,8 +731,16 @@ class FixturesWorkerService {
             }
             const cleanId = cleanFixtureId(f.id);
             const p = predMap.get(f.id) || predMap.get(cleanId);
-            const resolvedOdds =
-              f.marketOdds || p?.marketOdds || p?.prediction?.marketOdds || oddsMap.get(cleanId) || oddsMap.get(f.id);
+            const cachedMapOdds = oddsMap.get(cleanId) || oddsMap.get(f.id);
+            const fallbackOdds =
+              f.marketOdds?.provider === 'MELBET'
+                ? f.marketOdds
+                : p?.marketOdds?.provider === 'MELBET'
+                ? p.marketOdds
+                : p?.prediction?.marketOdds?.provider === 'MELBET'
+                ? p.prediction.marketOdds
+                : undefined;
+            const resolvedOdds = cachedMapOdds?.provider === 'MELBET' ? cachedMapOdds : fallbackOdds;
             const resolvedTimestamp =
               f.timestamp ||
               p?.timestamp ||
@@ -745,6 +753,7 @@ class FixturesWorkerService {
                 ? {
                     ...f,
                     timestamp: resolvedTimestamp,
+                    marketOdds: resolvedOdds,
                     prediction: p.prediction,
                     markets: p.markets || f.markets,
                     mostLikelyOutcome: p.mostLikelyOutcome || f.mostLikelyOutcome,
@@ -755,6 +764,7 @@ class FixturesWorkerService {
                 : {
                     ...f,
                     timestamp: resolvedTimestamp,
+                    marketOdds: resolvedOdds,
                     prediction: undefined,
                   };
 
@@ -783,9 +793,15 @@ class FixturesWorkerService {
                 (p.matchDate && p.kickOffTime && p.kickOffTime.includes(':')
                   ? Math.floor(new Date(`${p.matchDate}T${p.kickOffTime}:00.000Z`).getTime() / 1000)
                   : undefined);
-              const resolvedOdds =
-                p.marketOdds || p.prediction?.marketOdds || oddsMap.get(cleanId) || oddsMap.get(p.id);
-              const { slimFixture, computed } = buildSlimFixture(p, pTimestamp);
+              const cachedMapOdds = oddsMap.get(cleanId) || oddsMap.get(p.id);
+              const fallbackOdds =
+                p.marketOdds?.provider === 'MELBET'
+                  ? p.marketOdds
+                  : p.prediction?.marketOdds?.provider === 'MELBET'
+                  ? p.prediction.marketOdds
+                  : undefined;
+              const resolvedOdds = cachedMapOdds?.provider === 'MELBET' ? cachedMapOdds : fallbackOdds;
+              const { slimFixture, computed } = buildSlimFixture({ ...p, marketOdds: resolvedOdds }, pTimestamp);
               const rec: WorkerIndexedRecord = {
                 slimFixture,
                 fullMarkets: computed.resolvedMarkets || p.markets,
@@ -804,9 +820,15 @@ class FixturesWorkerService {
               continue;
             }
             const cleanId = cleanFixtureId(p.id);
-            const resolvedOdds =
-              p.marketOdds || p.prediction?.marketOdds || oddsMap.get(cleanId) || oddsMap.get(p.id);
-            const { slimFixture, computed } = buildSlimFixture(p, p.timestamp);
+            const cachedMapOdds = oddsMap.get(cleanId) || oddsMap.get(p.id);
+            const fallbackOdds =
+              p.marketOdds?.provider === 'MELBET'
+                ? p.marketOdds
+                : p.prediction?.marketOdds?.provider === 'MELBET'
+                ? p.prediction.marketOdds
+                : undefined;
+            const resolvedOdds = cachedMapOdds?.provider === 'MELBET' ? cachedMapOdds : fallbackOdds;
+            const { slimFixture, computed } = buildSlimFixture({ ...p, marketOdds: resolvedOdds }, p.timestamp);
             const rec: WorkerIndexedRecord = {
               slimFixture,
               fullMarkets: computed.resolvedMarkets || p.markets,
@@ -1554,7 +1576,8 @@ class FixturesWorkerService {
               m.prediction,
               DEFAULT_ENGINE_SETTINGS,
               m.homeTeam,
-              m.awayTeam
+              m.awayTeam,
+              m.marketOdds || m.prediction.marketOdds
             ).markets;
       const rawMarkets = (rawMarketsSource || []).filter((mk) => !isZeroFiveGoalsKey(mk.key));
       if (rawMarkets.length > 0) {
