@@ -95,9 +95,12 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
         }
         const res = await EngineService.getFeaturedTips(refreshKey > 0);
         if (!isCancelled) {
-          const sanitizedTips = (res.tips || []).filter(
-            (tip) => !/(?:^|_)05(?:_|$)/.test(String(tip.market?.key || '').toUpperCase())
-          );
+          const sanitizedTips = (res.tips || []).filter((tip) => {
+            const key = String(tip.market?.key || '').toUpperCase();
+            if (/(?:^|_)05(?:_|$)/.test(key)) return false;
+            const ev = Number(tip.evEdge ?? tip.market?.evEdge ?? 0);
+            return Number.isFinite(ev) && ev > 0 && tip.hasScrapedOdds && tip.odds > 1.01;
+          });
           setTips(sanitizedTips);
           if (res.comboMarketsByFixture) {
             setComboMarketsByFixture(res.comboMarketsByFixture);
@@ -105,7 +108,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
           hasLoadedRef.current = true;
         }
       } catch (err) {
-        console.error('Error loading featured tips from server:', err);
+        console.error('Error loading featured EV+ tips from server:', err);
       } finally {
         if (!isCancelled) {
           setIsLoading(false);
@@ -130,18 +133,27 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
             .filter(
               (m) =>
                 m.key.startsWith('COMBO_') &&
-                !/(?:^|_)05(?:_|$)/.test(String(m.key).toUpperCase())
+                !/(?:^|_)05(?:_|$)/.test(String(m.key).toUpperCase()) &&
+                m.isPositiveEV === true &&
+                typeof m.evEdge === 'number' &&
+                m.evEdge > 0 &&
+                typeof m.marketOdds === 'number' &&
+                m.marketOdds > 1.01
             )
             .map((m) => ({
               market: m,
-              odds: computeClientFallbackOdds(m.probability),
+              odds: Number((m.marketOdds || computeClientFallbackOdds(m.probability)).toFixed(2)),
               hasScrapedOdds: Boolean(mOdds && m.marketOdds),
+              evEdge: m.evEdge,
+              fairOdds: computeClientFallbackOdds(m.probability),
+              isPositiveEV: true,
+              kellyStakeFraction: m.kellyStakeFraction,
             }))
-            .sort((a, b) => b.market.probability - a.market.probability);
+            .sort((a, b) => (b.evEdge ?? 0) - (a.evEdge ?? 0) || b.market.probability - a.market.probability);
           setComboMarketsByFixture((prev) => ({ ...prev, [fixtureId]: combos }));
         }
       } catch (err) {
-        console.warn('Failed to load match combo options:', err);
+        console.warn('Failed to load match EV+ combo options:', err);
       } finally {
         setLoadingCombosForFixture((prev) => ({ ...prev, [fixtureId]: false }));
       }
@@ -173,7 +185,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
     }
 
     const tabs: SegmentedTabItem<FeaturedMarketCategory>[] = [
-      { id: 'ALL', label: 'All', count: tips.length },
+      { id: 'ALL', label: 'All EV+', count: tips.length },
     ];
 
     for (const meta of MARKET_CATEGORY_META) {
@@ -216,25 +228,31 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
     return Number(uniqueMatchComboTips.reduce((acc, tip) => acc * tip.odds, 1.0).toFixed(2));
   }, [uniqueMatchComboTips]);
 
+  const avgEvPercent = useMemo(() => {
+    if (filteredTips.length === 0) return 0;
+    const avg = filteredTips.reduce((acc, tip) => acc + (tip.evEdge ?? tip.market.evEdge ?? 0), 0) / filteredTips.length;
+    return avg * 100;
+  }, [filteredTips]);
+
   if (isLoading) {
-    return <LoadingState variant="spinner" minHeight="min-h-[7.75rem]" label="Loading tips..." />;
+    return <LoadingState variant="spinner" minHeight="min-h-[7.75rem]" label="Scanning EV+ edges..." />;
   }
 
   if (tips.length === 0) {
     return (
       <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2">
+        <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
           <SectionHeader
-            title="Today's Featured Tips"
+            title="Featured EV+ Tips"
             icon={<Award className="w-4 h-4" />}
             size="md"
           />
-          <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-theme-primary/15 text-theme-primary">
-            Highest Model Accuracy
+          <span className="text-xs font-medium text-theme-sub">
+            Positive Expected Value · Melbet Odds
           </span>
         </div>
         <div className="py-8 px-4 text-center text-sm text-theme-sub">
-          No featured tips available from the highest model accuracy leagues today.
+          No EV+ bet predictions currently exceed the value threshold against live Melbet odds.
         </div>
       </Card>
     );
@@ -250,7 +268,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
           onChange={setMarketFilter}
           variant="card"
           size="md"
-          ariaLabel="Filter featured tips by market"
+          ariaLabel="Filter featured EV+ tips by market"
           className="max-w-full"
         />
       </div>
@@ -259,12 +277,12 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
         <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             <SectionHeader
-              title="Today's Featured Tips"
+              title="Featured EV+ Tips"
               icon={<Award className="w-4 h-4" />}
               size="md"
             />
-            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-semibold bg-theme-primary/15 text-theme-primary">
-              Highest Model Accuracy Leagues
+            <span className="hidden sm:inline text-xs font-medium text-theme-sub">
+              Melbet Odds · Avg +{avgEvPercent.toFixed(1)}% EV
             </span>
           </div>
           <div className="flex items-center gap-2.5 text-sm tabular-nums flex-wrap">
@@ -273,7 +291,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
               <span className="font-bold text-theme-primary">{filteredTotalOdds.toFixed(2)}x</span>
               <span aria-hidden="true" className="text-theme-dim">·</span>
               <span className="text-xs text-theme-sub font-medium">
-                {filteredTips.length} {filteredTips.length === 1 ? 'tip' : 'tips'}
+                {filteredTips.length} {filteredTips.length === 1 ? 'EV+ bet' : 'EV+ bets'}
                 {uniqueMatchComboTips.length !== filteredTips.length
                   ? ` (${uniqueMatchComboTips.length} matches)`
                   : ''}
@@ -303,7 +321,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                       }))
                     )
                   }
-                  className={`h-[1.875rem] px-3 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[1.875rem] px-3 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
                     allInSlip
                       ? 'bg-theme-primary text-theme-primary-text'
                       : 'bg-theme-primary/15 text-theme-primary hover:bg-theme-primary hover:text-theme-primary-text'
@@ -318,13 +336,18 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
 
         <div className="divide-y divide-[var(--border-subdued)]">
           {filteredTips.map((tipItem) => {
-            const { fixture, market, odds, hasScrapedOdds } = tipItem;
+            const { fixture, market, odds } = tipItem;
             const tipKey = `${fixture.id}_${market.key}`;
             const accordionId = `tip-combos-${tipKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
             const { timeStr } = formatMatchDateTime(fixture.matchDate, fixture.kickOffTime, fixture.timestamp);
-            const probPercent = (market.probability * 100).toFixed(0);
+            const probPercent = (market.probability * 100).toFixed(1);
+            const evPercent = ((tipItem.evEdge ?? market.evEdge ?? 0) * 100).toFixed(1);
+            const fairOdds = tipItem.fairOdds ?? computeClientFallbackOdds(market.probability);
+            const kellyPct = ((tipItem.kellyStakeFraction ?? market.kellyStakeFraction ?? 0) * 100).toFixed(1);
             const isExpanded = Boolean(expandedTipKeys[tipKey]);
-            const comboOptions = tipItem.comboMarkets ?? comboMarketsByFixture[fixture.id] ?? [];
+            const comboOptions = (tipItem.comboMarkets ?? comboMarketsByFixture[fixture.id] ?? []).filter(
+              (c) => (c.evEdge ?? c.market.evEdge ?? 0) > 0
+            );
             const isLoadingCombos = Boolean(loadingCombosForFixture[fixture.id]);
             const activeComboSubFilter = comboSubFilters[tipKey] ?? 'ALL';
             const filteredComboOptions =
@@ -359,14 +382,10 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                         <>
                           <span aria-hidden="true">·</span>
                           <span
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-semibold tabular-nums ${
-                              tipItem.isHighestAccuracyLeague
-                                ? 'bg-theme-primary/15 text-theme-primary'
-                                : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            }`}
+                            className="tabular-nums font-medium text-theme-sub"
                             title={`Historical prediction model accuracy for ${fixture.leagueName}: ${tipItem.leagueAccuracy}% (${tipItem.leagueWonMatches ?? 0} won / ${tipItem.leagueSettledMatches ?? 0} settled)`}
                           >
-                            {tipItem.leagueAccuracy.toFixed(0)}% Model Acc{tipItem.leagueSettledMatches ? ` (${tipItem.leagueSettledMatches})` : ''}
+                            {tipItem.leagueAccuracy.toFixed(0)}% League Acc{tipItem.leagueSettledMatches ? ` (${tipItem.leagueSettledMatches})` : ''}
                           </span>
                         </>
                       )}
@@ -379,13 +398,25 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                         {market.name}
                       </span>
                       <span aria-hidden="true" className="text-theme-dim">·</span>
-                      <span className={hasScrapedOdds ? 'text-theme-primary font-semibold' : 'text-theme-sub font-medium'}>
-                        {hasScrapedOdds ? `FS ${odds.toFixed(2)}` : `Odds ${odds.toFixed(2)}`}
+                      <span className="text-theme-primary font-semibold">
+                        Melbet @{odds.toFixed(2)}
                       </span>
+                      <span aria-hidden="true" className="text-theme-dim">·</span>
+                      <span className="text-xs text-theme-sub font-medium">
+                        Fair @{fairOdds.toFixed(2)}
+                      </span>
+                      {Number(kellyPct) > 0 && (
+                        <>
+                          <span aria-hidden="true" className="text-theme-dim">·</span>
+                          <span className="text-xs text-theme-sub font-medium">
+                            Kelly {kellyPct}%
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 flex-wrap">
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 flex-wrap">
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -395,14 +426,14 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                         }}
                         aria-expanded={isExpanded}
                         aria-controls={accordionId}
-                        className={`h-[1.875rem] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                        className={`h-[1.875rem] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
                           isExpanded
                             ? 'bg-theme-primary/15 text-theme-primary'
                             : 'bg-theme-subtle text-theme-sub hover:text-theme-main hover:bg-theme-card-elevated'
                         }`}
-                        title="Expand match combo bet options"
+                        title="Expand EV+ combo bet options"
                       >
-                        <span>Combos{comboOptions.length > 0 ? ` (${comboOptions.length})` : ''}</span>
+                        <span>EV+ Combos{comboOptions.length > 0 ? ` (${comboOptions.length})` : ''}</span>
                       </button>
 
                       {onAddSelection && (
@@ -424,7 +455,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                               score: fixture.score,
                             });
                           }}
-                          className={`h-[1.875rem] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          className={`h-[1.875rem] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
                             isTipSelected
                               ? 'bg-theme-primary text-theme-primary-text'
                               : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/10 hover:text-theme-primary'
@@ -437,19 +468,21 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
                       <div className="text-right">
-                        <div className="text-lg font-bold text-theme-main tabular-nums leading-none tracking-[-0.015em]">
-                          {probPercent}%
+                        <div className="text-lg font-bold text-theme-success leading-none tracking-[-0.015em]">
+                          +{evPercent}% EV
                         </div>
-                        <div className="text-2xs font-medium text-theme-sub mt-0.5">Conf.</div>
+                        <div className="text-2xs font-medium text-theme-sub mt-0.5">
+                          {probPercent}% Model
+                        </div>
                       </div>
                       <ChevronRight className="w-4 h-4 text-theme-sub group-hover:text-theme-primary transition-colors duration-150" />
                     </div>
                   </div>
                 </div>
 
-                {/* Expandable Combo Bet Options Accordion */}
+                {/* Expandable EV+ Combo Bet Options Accordion */}
                 <AnimatePresence initial={false}>
                   {isExpanded && (
                     <motion.div
@@ -463,11 +496,11 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                       <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2 text-xs">
                           <span className="font-semibold text-theme-main">
-                            Combo Bet Options
+                            EV+ Combo Bet Options
                           </span>
                           <span aria-hidden="true" className="text-theme-dim">·</span>
                           <span className="text-theme-sub tabular-nums">
-                            {comboOptions.length} markets
+                            {comboOptions.length} EV+ markets
                           </span>
                         </div>
 
@@ -506,20 +539,20 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
 
                       {isLoadingCombos ? (
                         <div className="py-5 px-4 text-center text-xs text-theme-sub">
-                          Loading combos...
+                          Loading EV+ combos...
                         </div>
                       ) : filteredComboOptions.length === 0 ? (
                         <div className="py-5 px-4 text-center text-xs text-theme-sub">
-                          No combo options
+                          No EV+ combo markets for this match
                         </div>
                       ) : (
                         <div className="px-3 pb-3 pt-1 grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-[22.5rem] overflow-y-auto overscroll-contain">
                           {filteredComboOptions.map((combo) => {
                             const comboProbPct = (combo.market.probability * 100).toFixed(1);
+                            const comboEvPct = ((combo.evEdge ?? combo.market.evEdge ?? 0) * 100).toFixed(1);
                             const isComboSelected = selectedSelections.some(
                               (s) => s.fixtureId === fixture.id && s.marketKey === combo.market.key
                             );
-                            const isHighProb = combo.market.probability >= 0.65;
 
                             return (
                               <div
@@ -530,13 +563,17 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                                   <div className="text-xs font-semibold text-theme-main truncate" title={combo.market.name}>
                                     {combo.market.name}
                                   </div>
-                                  <div className="flex items-center gap-1.5 mt-0.5 text-2xs tabular-nums">
-                                    <span className={isHighProb ? 'font-bold text-theme-primary' : 'font-semibold text-theme-sub'}>
-                                      {comboProbPct}% prob
+                                  <div className="flex items-center gap-1.5 mt-0.5 text-2xs tabular-nums flex-wrap">
+                                    <span className="font-bold text-theme-success">
+                                      +{comboEvPct}% EV
+                                    </span>
+                                    <span aria-hidden="true" className="text-theme-dim">·</span>
+                                    <span className="font-semibold text-theme-primary">
+                                      @{combo.odds.toFixed(2)}
                                     </span>
                                     <span aria-hidden="true" className="text-theme-dim">·</span>
                                     <span className="font-medium text-theme-sub">
-                                      Odds {combo.odds.toFixed(2)}
+                                      {comboProbPct}% Model
                                     </span>
                                   </div>
                                 </div>
@@ -559,7 +596,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                                         score: fixture.score,
                                       })
                                     }
-                                    className={`h-[1.625rem] px-2.5 rounded-full text-2xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                                    className={`h-[1.625rem] px-2.5 rounded-full text-2xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
                                       isComboSelected
                                         ? 'bg-theme-primary text-theme-primary-text'
                                         : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15 hover:text-theme-primary'

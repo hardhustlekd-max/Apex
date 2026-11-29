@@ -624,6 +624,10 @@ export interface FeaturedTipComboOptionDTO {
   market: MarketOption;
   odds: number;
   hasScrapedOdds: boolean;
+  evEdge?: number;
+  fairOdds?: number;
+  isPositiveEV?: boolean;
+  kellyStakeFraction?: number;
 }
 
 export interface FeaturedTipDTO {
@@ -631,6 +635,11 @@ export interface FeaturedTipDTO {
   market: MarketOption;
   odds: number;
   hasScrapedOdds: boolean;
+  evEdge: number;
+  fairOdds: number;
+  impliedProb: number;
+  kellyStakeFraction: number;
+  minEvRequired?: number;
   comboMarkets?: FeaturedTipComboOptionDTO[];
   leagueAccuracy?: number;
   leagueSettledMatches?: number;
@@ -642,8 +651,12 @@ export interface FeaturedTipsResponse {
   success: boolean;
   sqliteBlocked?: boolean;
   sqliteGate?: SqliteGateState;
+  evOnly?: boolean;
   count: number;
   totalOdds: number;
+  avgEvEdge?: number;
+  maxEvEdge?: number;
+  minEvThreshold?: number;
   tips: FeaturedTipDTO[];
   comboMarketsByFixture?: Record<string, FeaturedTipComboOptionDTO[]>;
   highestAccuracyThreshold?: number;

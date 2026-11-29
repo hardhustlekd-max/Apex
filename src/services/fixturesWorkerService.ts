@@ -77,11 +77,17 @@ function format1(val: number): string {
   return `${round1(val).toFixed(1)}%`;
 }
 
-export function extractFlashscoreOddsServer(
+export function extractMelbetOddsServer(
   marketKey: string,
   marketOdds?: ScrapedMarketOdds
 ): number | null {
-  if (!marketOdds) return null;
+  if (!marketOdds || marketOdds.provider !== 'MELBET') return null;
+
+  const mapped = marketOdds.marketOddsByKey?.[marketKey as keyof typeof marketOdds.marketOddsByKey];
+  if (mapped !== undefined && Number.isFinite(mapped) && mapped > 1.01 && mapped <= 100) {
+    return Number(mapped.toFixed(2));
+  }
+
   let odd: number | undefined;
   switch (marketKey) {
     case 'HOME_WIN':
@@ -100,18 +106,19 @@ export function extractFlashscoreOddsServer(
       odd = marketOdds.bttsNoOdds;
       break;
     case 'DOUBLE_CHANCE_1X':
-      odd =
-        marketOdds.dc1XOdds ??
-        (marketOdds.homeOdds && marketOdds.drawOdds
-          ? Number((1 / (1 / marketOdds.homeOdds + 1 / marketOdds.drawOdds)).toFixed(2))
-          : undefined);
+      odd = marketOdds.dc1XOdds;
+      break;
+    case 'DOUBLE_CHANCE_12':
+      odd = marketOdds.dc12Odds;
       break;
     case 'DOUBLE_CHANCE_X2':
-      odd =
-        marketOdds.dcX2Odds ??
-        (marketOdds.awayOdds && marketOdds.drawOdds
-          ? Number((1 / (1 / marketOdds.awayOdds + 1 / marketOdds.drawOdds)).toFixed(2))
-          : undefined);
+      odd = marketOdds.dcX2Odds;
+      break;
+    case 'DNB_HOME':
+      odd = marketOdds.dnbHomeOdds;
+      break;
+    case 'DNB_AWAY':
+      odd = marketOdds.dnbAwayOdds;
       break;
     case 'OVER_15':
       odd = marketOdds.over15Odds;
@@ -131,13 +138,29 @@ export function extractFlashscoreOddsServer(
     case 'UNDER_35':
       odd = marketOdds.under35Odds;
       break;
+    case 'OVER_45':
+      odd = marketOdds.over45Odds;
+      break;
+    case 'UNDER_45':
+      odd = marketOdds.under45Odds;
+      break;
     default:
       odd = undefined;
   }
-  if (odd !== undefined && odd !== null && !isNaN(odd) && odd > 1.0) {
+  if (odd !== undefined && odd !== null && Number.isFinite(odd) && odd > 1.01 && odd <= 100) {
     return Number(odd.toFixed(2));
   }
   return null;
+}
+
+function getFeaturedMarketCategory(key: MarketOption['key']): string {
+  if (key === 'HOME_WIN' || key === 'DRAW' || key === 'AWAY_WIN') return '1X2';
+  if (key.startsWith('DOUBLE_CHANCE_') || key.startsWith('DNB_')) return 'DOUBLE_CHANCE';
+  if (key.startsWith('OVER_') || key.startsWith('UNDER_')) return 'OVER_UNDER';
+  if (key.startsWith('BTTS_')) return 'BTTS';
+  if (key.startsWith('COMBO_') || key === 'HOME_WIN_TO_NIL' || key === 'AWAY_WIN_TO_NIL') return 'COMBOS';
+  if (key.startsWith('HOME_') || key.startsWith('AWAY_')) return 'TEAM_GOALS';
+  return 'SPECIALS';
 }
 
 const WORKER_TRIVIAL_EXTREME_KEYS = new Set<MarketOption['key']>([
@@ -424,6 +447,11 @@ function computePrecomputedFields(
     over35Prob: pred.over35Prob,
     bttsProb: pred.bttsProb,
     mostLikelyOutcome: calcMostLikely,
+    volatilityContext: pred.volatilityContext
+      ? {
+          volatilityCoefficient: pred.volatilityContext.volatilityCoefficient,
+        }
+      : undefined,
   } as Fixture['prediction'];
 
   return {
@@ -1307,9 +1335,12 @@ class FixturesWorkerService {
       };
     }
 
-    // Retrieve authoritative league model accuracy statistics from historical prediction results
-    const leagueAccMap = predictionsDb.getLeagueModelAccuracies();
+    const settings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
+    const minEvBase = settings.minEvBase ?? 0.03;
+    const kellyBase = settings.kellyBaseFraction ?? 0.25;
+    const excludeVolatile = settings.excludeVolatileLeagues !== false;
 
+    const leagueAccMap = predictionsDb.getLeagueModelAccuracies();
     const lookupLeagueAccuracy = (league?: string, leagueName?: string): LeagueModelAccuracyRecord | null => {
       const keys = [
         cleanStr(leagueName || ''),
@@ -1325,27 +1356,117 @@ class FixturesWorkerService {
       return null;
     };
 
-    const excludeVolatile = db.getSettings()?.excludeVolatileLeagues !== false;
+    interface CandidateEvEntry {
+      record: WorkerIndexedRecord;
+      market: MarketOption;
+      odds: number;
+      evEdge: number;
+      fairOdds: number;
+      impliedProb: number;
+      kellyStakeFraction: number;
+      minEvRequired: number;
+      kellyScale: number;
+      leagueAccuracy?: number;
+      leagueSettledMatches?: number;
+      leagueWonMatches?: number;
+    }
 
-    // Resolve target date: prioritize calendar TODAY, fallback to closest date with active predictions
+    const collectEvCandidatesForDateFilter = (dateFilter: ReturnType<typeof resolveDateFilter>): CandidateEvEntry[] => {
+      const entries: CandidateEvEntry[] = [];
+
+      for (const rec of this.records) {
+        const f = rec.slimFixture;
+        if (!f.hasPrediction || !rec.fullMarkets || rec.fullMarkets.length === 0) continue;
+        if (!rec.marketOdds || rec.marketOdds.provider !== 'MELBET') continue;
+        if (isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)) continue;
+        if (excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) continue;
+        if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') continue;
+        if (!matchesResolvedDateFilter(f, dateFilter)) continue;
+
+        const vL = Math.max(
+          0.75,
+          Math.min(1.35, f.prediction?.volatilityContext?.volatilityCoefficient ?? 1.0)
+        );
+        const minEvRequired = Number((minEvBase * vL).toFixed(4));
+        const kellyScale = Number((kellyBase / vL).toFixed(4));
+        const accStat = lookupLeagueAccuracy(f.league, f.leagueName);
+
+        const bestByCategory = new Map<string, CandidateEvEntry>();
+
+        for (const market of rec.fullMarkets) {
+          if (isZeroFiveGoalsKey(market.key) || WORKER_TRIVIAL_EXTREME_KEYS.has(market.key)) continue;
+
+          const prob = Number(market.probability ?? 0);
+          if (!Number.isFinite(prob) || prob < 0.22 || prob >= 0.995) continue;
+
+          const melbetOdd = extractMelbetOddsServer(market.key, rec.marketOdds);
+          if (melbetOdd === null || melbetOdd <= 1.01) continue;
+
+          const evEdge = Number((prob * melbetOdd - 1).toFixed(4));
+          // Strictly enforce positive EV above the volatility-scaled EV+ threshold
+          if (!Number.isFinite(evEdge) || evEdge <= 0 || evEdge < minEvRequired || evEdge > 1.0) {
+            continue;
+          }
+
+          const b = melbetOdd - 1;
+          const fullKelly = b > 0 ? Math.max(0, (prob * b - (1 - prob)) / b) : 0;
+          const kellyStakeFraction = Number(Math.min(0.25, fullKelly * kellyScale).toFixed(4));
+          const fairOdds = Number(Math.max(1.01, Math.min(100, 1 / prob)).toFixed(2));
+          const impliedProb = Number((1 / melbetOdd).toFixed(4));
+
+          const enrichedMarket: MarketOption = {
+            ...market,
+            marketOdds: melbetOdd,
+            evEdge,
+            minEvThreshold: minEvRequired,
+            isPositiveEV: true,
+            kellyStakeFraction,
+          };
+
+          const candidate: CandidateEvEntry = {
+            record: rec,
+            market: enrichedMarket,
+            odds: melbetOdd,
+            evEdge,
+            fairOdds,
+            impliedProb,
+            kellyStakeFraction,
+            minEvRequired,
+            kellyScale,
+            leagueAccuracy: accStat && accStat.settled > 0 ? accStat.accuracy : undefined,
+            leagueSettledMatches: accStat && accStat.settled > 0 ? accStat.settled : undefined,
+            leagueWonMatches: accStat && accStat.settled > 0 ? accStat.won : undefined,
+          };
+
+          const cat = getFeaturedMarketCategory(market.key);
+          const existingCatBest = bestByCategory.get(cat);
+          if (!existingCatBest || candidate.evEdge > existingCatBest.evEdge) {
+            bestByCategory.set(cat, candidate);
+          }
+        }
+
+        // Keep up to top 3 diverse EV+ market tips per match so one match doesn't crowd out the slate
+        const topForMatch = Array.from(bestByCategory.values())
+          .sort((a, b) => b.evEdge - a.evEdge || b.market.probability - a.market.probability)
+          .slice(0, 3);
+        entries.push(...topForMatch);
+      }
+
+      return entries;
+    };
+
+    // Prioritize TODAY if it yields EV+ bet predictions; otherwise scan nearest upcoming matchday with EV+ bets
     const todayResolved = resolveDateFilter('TODAY');
-    const hasTodayMatches = this.records.some(
-      (r) =>
-        r.slimFixture.hasPrediction &&
-        matchesResolvedDateFilter(r.slimFixture, todayResolved) &&
-        r.slimFixture.status !== 'FINISHED' &&
-        r.slimFixture.status !== 'CANCELLED' &&
-        r.slimFixture.status !== 'POSTPONED'
-    );
+    let qualifyingEntries = collectEvCandidatesForDateFilter(todayResolved);
 
-    let targetDateFilter = todayResolved;
-    if (!hasTodayMatches) {
+    if (qualifyingEntries.length === 0) {
       const availableDates = Array.from(
         new Set(
           this.records
             .filter(
               (r) =>
                 r.slimFixture.hasPrediction &&
+                r.marketOdds?.provider === 'MELBET' &&
                 r.slimFixture.status !== 'FINISHED' &&
                 r.slimFixture.status !== 'CANCELLED' &&
                 r.slimFixture.status !== 'POSTPONED'
@@ -1355,132 +1476,104 @@ class FixturesWorkerService {
         )
       ).sort();
 
-      if (availableDates.length > 0) {
-        targetDateFilter = resolveDateFilter(availableDates[0]);
-      }
-    }
-
-    // Pass 1: Collect high-confidence candidate tips (>= 75% probability, excluding trivial 0.5 lines)
-    interface CandidateTipEntry {
-      record: WorkerIndexedRecord;
-      market: MarketOption;
-      odds: number;
-      hasScrapedOdds: boolean;
-      leagueAccuracy: number;
-      leagueSettledMatches: number;
-      leagueWonMatches: number;
-    }
-
-    const candidateEntries: CandidateTipEntry[] = [];
-
-    for (const rec of this.records) {
-      const f = rec.slimFixture;
-      if (!f.hasPrediction || !rec.fullMarkets || rec.fullMarkets.length === 0) continue;
-      if (isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)) continue;
-      if (excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) continue;
-
-      if (!matchesResolvedDateFilter(f, targetDateFilter)) continue;
-      if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') continue;
-
-      // STRICT REQUIREMENT: League must have settled prediction history
-      const accStat = lookupLeagueAccuracy(f.league, f.leagueName);
-      if (!accStat || accStat.settled === 0) {
-        // Exclude leagues with no prediction history
-        continue;
-      }
-
-      for (const market of rec.fullMarkets) {
-        if (isZeroFiveGoalsKey(market.key)) continue;
-        if (market.probability >= 0.75) {
-          const fsOdd = extractFlashscoreOddsServer(market.key, rec.marketOdds);
-          if (fsOdd === null || fsOdd <= 1.0) {
-            continue;
-          }
-          const odds = fsOdd;
-          const hasScrapedOdds = true;
-
-          candidateEntries.push({
-            record: rec,
-            market,
-            odds,
-            hasScrapedOdds,
-            leagueAccuracy: accStat.accuracy,
-            leagueSettledMatches: accStat.settled,
-            leagueWonMatches: accStat.won,
-          });
+      for (const dateStr of availableDates) {
+        const nextEntries = collectEvCandidatesForDateFilter(resolveDateFilter(dateStr));
+        if (nextEntries.length > 0) {
+          qualifyingEntries = nextEntries;
+          break;
         }
       }
     }
 
-    // Determine the highest league accuracy among available candidate leagues
     let maxLeagueAccuracy = 0;
-    for (const entry of candidateEntries) {
-      if (entry.leagueAccuracy > maxLeagueAccuracy) {
-        maxLeagueAccuracy = entry.leagueAccuracy;
+    for (const entry of qualifyingEntries) {
+      if ((entry.leagueAccuracy ?? 0) > maxLeagueAccuracy) {
+        maxLeagueAccuracy = entry.leagueAccuracy ?? 0;
       }
     }
 
-    // Highest leagues tier threshold:
-    // If top accuracy is >= 75%, threshold is within 15% (or 75%, whichever is higher).
-    // If top accuracy is < 75%, threshold is strictly the top accuracy (with a minimum floor of 50%).
-    const accuracyThreshold = maxLeagueAccuracy >= 75 ? Math.max(75, maxLeagueAccuracy - 15) : maxLeagueAccuracy;
-
-    // Filter strictly to highest leagues by model accuracy (minimum 50% floor)
-    const qualifyingEntries = candidateEntries.filter(
-      (entry) => entry.leagueAccuracy >= accuracyThreshold && entry.leagueAccuracy >= 50
-    );
-
-    // Build final tips array
     const tips: FeaturedTipDTO[] = qualifyingEntries.map((entry) => ({
       fixture: entry.record.slimFixture,
       market: entry.market,
       odds: entry.odds,
-      hasScrapedOdds: entry.hasScrapedOdds,
+      hasScrapedOdds: true,
+      evEdge: entry.evEdge,
+      fairOdds: entry.fairOdds,
+      impliedProb: entry.impliedProb,
+      kellyStakeFraction: entry.kellyStakeFraction,
+      minEvRequired: entry.minEvRequired,
       leagueAccuracy: entry.leagueAccuracy,
       leagueSettledMatches: entry.leagueSettledMatches,
       leagueWonMatches: entry.leagueWonMatches,
-      isHighestAccuracyLeague: entry.leagueAccuracy === maxLeagueAccuracy,
+      isHighestAccuracyLeague:
+        entry.leagueAccuracy !== undefined && maxLeagueAccuracy > 0 && entry.leagueAccuracy === maxLeagueAccuracy,
     }));
 
-    // Sort tips strictly by:
-    // 1. Highest league accuracy descending
-    // 2. Highest settled matches descending
-    // 3. Highest tip probability descending
+    // Rank strictly by highest positive EV% edge first, then probability, then historical model accuracy
     tips.sort((a, b) => {
-      const accDiff = (b.leagueAccuracy ?? 0) - (a.leagueAccuracy ?? 0);
-      if (accDiff !== 0) return accDiff;
-      const settledDiff = (b.leagueSettledMatches ?? 0) - (a.leagueSettledMatches ?? 0);
-      if (settledDiff !== 0) return settledDiff;
-      return b.market.probability - a.market.probability;
+      const evDiff = b.evEdge - a.evEdge;
+      if (Math.abs(evDiff) > 0.0001) return evDiff;
+      const probDiff = b.market.probability - a.market.probability;
+      if (Math.abs(probDiff) > 0.0001) return probDiff;
+      return (b.leagueAccuracy ?? 0) - (a.leagueAccuracy ?? 0);
     });
 
-    // Populate combos exclusively for qualifying fixtures
+    // Populate EV+ combo markets strictly for qualifying fixtures
     const qualifyingFixtureIds = new Set(tips.map((t) => t.fixture.id));
-    const comboMarketsByFixture: Record<string, Array<{ market: MarketOption; odds: number; hasScrapedOdds: boolean }>> = {};
+    const comboMarketsByFixture: Record<string, Array<{
+      market: MarketOption;
+      odds: number;
+      hasScrapedOdds: boolean;
+      evEdge: number;
+      fairOdds: number;
+      isPositiveEV: boolean;
+      kellyStakeFraction: number;
+    }>> = {};
 
     for (const entry of qualifyingEntries) {
       const f = entry.record.slimFixture;
       if (qualifyingFixtureIds.has(f.id) && !comboMarketsByFixture[f.id]) {
-        comboMarketsByFixture[f.id] = (entry.record.fullMarkets || [])
-          .filter((m) => m.key.startsWith('COMBO_') && !isZeroFiveGoalsKey(m.key))
-          .map((m) => {
-            const fsOdd = extractFlashscoreOddsServer(m.key, entry.record.marketOdds);
-            const hasScrapedOdds = fsOdd !== null;
-            const odds = fsOdd ?? (m.probability > 0 ? Number(Math.max(1.02, Math.min(50, 1 / m.probability)).toFixed(2)) : 1.5);
-            return {
-              market: m,
-              odds,
-              hasScrapedOdds,
-            };
-          })
-          .sort((a, b) => b.market.probability - a.market.probability);
+        const evCombos: typeof comboMarketsByFixture[string] = [];
+        for (const m of entry.record.fullMarkets || []) {
+          if (!m.key.startsWith('COMBO_') || isZeroFiveGoalsKey(m.key)) continue;
+          const prob = Number(m.probability ?? 0);
+          if (!Number.isFinite(prob) || prob < 0.22 || prob >= 0.995) continue;
+          const melbetOdd = extractMelbetOddsServer(m.key, entry.record.marketOdds);
+          if (melbetOdd === null || melbetOdd <= 1.01) continue;
+          const evEdge = Number((prob * melbetOdd - 1).toFixed(4));
+          if (!Number.isFinite(evEdge) || evEdge <= 0 || evEdge < entry.minEvRequired || evEdge > 1.0) continue;
+
+          const b = melbetOdd - 1;
+          const fullKelly = b > 0 ? Math.max(0, (prob * b - (1 - prob)) / b) : 0;
+          const kellyStakeFraction = Number(Math.min(0.25, fullKelly * entry.kellyScale).toFixed(4));
+          const fairOdds = Number(Math.max(1.01, Math.min(100, 1 / prob)).toFixed(2));
+
+          evCombos.push({
+            market: {
+              ...m,
+              marketOdds: melbetOdd,
+              evEdge,
+              minEvThreshold: entry.minEvRequired,
+              isPositiveEV: true,
+              kellyStakeFraction,
+            },
+            odds: melbetOdd,
+            hasScrapedOdds: true,
+            evEdge,
+            fairOdds,
+            isPositiveEV: true,
+            kellyStakeFraction,
+          });
+        }
+        evCombos.sort((a, b) => b.evEdge - a.evEdge || b.market.probability - a.market.probability);
+        comboMarketsByFixture[f.id] = evCombos;
       }
     }
 
-    const seenComboFixtures = new Set<string>();
+    const seenUniqueFixtures = new Set<string>();
     const uniqueMatchTips = tips.filter((t) => {
-      if (seenComboFixtures.has(t.fixture.id)) return false;
-      seenComboFixtures.add(t.fixture.id);
+      if (seenUniqueFixtures.has(t.fixture.id)) return false;
+      seenUniqueFixtures.add(t.fixture.id);
       return true;
     });
 
@@ -1489,14 +1582,23 @@ class FixturesWorkerService {
         ? 1.0
         : Number(uniqueMatchTips.reduce((acc, tip) => acc * tip.odds, 1.0).toFixed(2));
 
+    const maxEvEdge = tips.length > 0 ? Number(tips[0].evEdge.toFixed(4)) : 0;
+    const avgEvEdge =
+      tips.length > 0
+        ? Number((tips.reduce((acc, tip) => acc + tip.evEdge, 0) / tips.length).toFixed(4))
+        : 0;
+
     const payloadObj: FeaturedTipsResponse = {
       success: true,
+      evOnly: true,
       count: tips.length,
       totalOdds,
+      avgEvEdge,
+      maxEvEdge,
+      minEvThreshold: minEvBase,
       tips,
       comboMarketsByFixture,
-      highestAccuracyThreshold: accuracyThreshold,
-      maxLeagueAccuracy,
+      maxLeagueAccuracy: maxLeagueAccuracy > 0 ? maxLeagueAccuracy : undefined,
     };
 
     const jsonPayload = JSON.stringify(payloadObj);
