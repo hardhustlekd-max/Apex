@@ -891,11 +891,11 @@ const MatchDetailDrawerContent: React.FC<{
       {/* Flat Minimal Header Band */}
       <div
         className={`bg-theme-card-elevated border-b border-theme-subdued px-3 sm:px-4 pb-2 shrink-0 ${
-          isPanel ? 'pt-1.5' : 'pt-[calc(env(safe-area-inset-top)+6px)]'
+          isPanel ? 'pt-1.5' : 'pt-[calc(env(safe-area-inset-top)+0.375rem)]'
         }`}
       >
         <div className={!isPanel ? 'max-w-4xl mx-auto w-full' : ''}>
-        <div className="min-h-[36px] flex items-center justify-between gap-2 min-w-0">
+        <div className="min-h-[2.25rem] flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             {onClose && (
               <button
@@ -948,7 +948,7 @@ const MatchDetailDrawerContent: React.FC<{
                 onClick={() => void handleCopyText(fixture.homeTeam, 'HOME')}
                 title={`Copy ${fixture.homeTeam}`}
                 aria-label={`Copy ${fixture.homeTeam}`}
-                className="w-[20px] h-[20px] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1.25rem] h-[1.25rem] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 {copiedKey === 'HOME' ? (
                   <Check className="w-3.5 h-3.5 text-theme-success stroke-[2.25]" />
@@ -971,12 +971,12 @@ const MatchDetailDrawerContent: React.FC<{
               {(currentFixture.score || fixture.score) ? `${(currentFixture.score || fixture.score)!.home} - ${(currentFixture.score || fixture.score)!.away}` : 'VS'}
             </span>
             {(currentFixture.status || fixture.status) === 'LIVE' ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-theme-danger mt-1 tabular-nums whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-rose-500/15 text-theme-danger mt-1 tabular-nums whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-theme-live animate-pulse" />
                 <span>{(currentFixture.minute ?? fixture.minute) ? `${currentFixture.minute ?? fixture.minute}'` : 'LIVE'}</span>
               </span>
             ) : (currentFixture.status || fixture.status) === 'FINISHED' ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/12 text-theme-success mt-1 tabular-nums whitespace-nowrap">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/12 text-theme-success mt-1 tabular-nums whitespace-nowrap">
                 FT
               </span>
             ) : (
@@ -997,7 +997,7 @@ const MatchDetailDrawerContent: React.FC<{
                 onClick={() => void handleCopyText(fixture.awayTeam, 'AWAY')}
                 title={`Copy ${fixture.awayTeam}`}
                 aria-label={`Copy ${fixture.awayTeam}`}
-                className="w-[20px] h-[20px] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1.25rem] h-[1.25rem] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 {copiedKey === 'AWAY' ? (
                   <Check className="w-3.5 h-3.5 text-theme-success stroke-[2.25]" />
@@ -1031,7 +1031,7 @@ const MatchDetailDrawerContent: React.FC<{
       {/* Scrollable Content Body */}
       <div
         className={`overflow-y-auto overscroll-contain flex-1 min-h-0 min-w-0 ${
-          isPanel ? 'p-3' : 'p-3 sm:p-4 pb-[calc(env(safe-area-inset-bottom)+20px)]'
+          isPanel ? 'p-3' : 'p-3 sm:p-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]'
         }`}
       >
         <div className={!isPanel ? 'max-w-4xl mx-auto w-full space-y-2.5' : 'space-y-2.5'}>
@@ -1041,11 +1041,11 @@ const MatchDetailDrawerContent: React.FC<{
             {pred ? (
               <>
                 <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-                  <div className="min-h-[34px] px-3 pt-2.5 pb-1 flex items-center">
+                  <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center">
                     <SectionHeader title="Projections" size="sm" className="w-full" />
                   </div>
                   <div className="divide-y divide-[var(--border-subdued)] text-sm tabular-nums pb-1">
-                    <div className="min-h-[32px] px-3 py-1.5 flex items-center justify-between">
+                    <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between">
                       <span className="text-theme-sub font-normal">Expected Goals (xG)</span>
                       <div className="font-semibold text-theme-main">
                         <span className="text-theme-primary">{pred?.homeXG ?? '-'}</span>
@@ -1055,7 +1055,7 @@ const MatchDetailDrawerContent: React.FC<{
                     </div>
 
                     {pred?.teamStrength ? (
-                      <div className="min-h-[32px] px-3 py-1.5 flex items-center justify-between">
+                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between">
                         <span className="text-theme-sub font-normal">Team Strength Index</span>
                         <div className="font-semibold text-theme-main">
                           <span className="text-theme-primary">{pred.teamStrength.homeStrengthRating}</span>
@@ -1064,7 +1064,7 @@ const MatchDetailDrawerContent: React.FC<{
                         </div>
                       </div>
                     ) : pred?.eloRatings ? (
-                      <div className="min-h-[32px] px-3 py-1.5 flex items-center justify-between">
+                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between">
                         <span className="text-theme-sub font-normal">Elo Ratings</span>
                         <div className="font-semibold text-theme-main">
                           <span className="text-theme-primary">{pred.eloRatings.homeElo}</span>
@@ -1075,7 +1075,7 @@ const MatchDetailDrawerContent: React.FC<{
                     ) : null}
 
                     {pred?.standingsContext && (pred.standingsContext.home || pred.standingsContext.away) && (
-                      <div className="min-h-[32px] px-3 py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between gap-2">
                         <span className="text-theme-sub font-normal truncate">
                           League Rank{pred.standingsContext.groupName ? ` · ${pred.standingsContext.groupName}` : ''}
                         </span>
@@ -1096,7 +1096,7 @@ const MatchDetailDrawerContent: React.FC<{
                     )}
 
                     {pred?.tacticalContext && (
-                      <div className="min-h-[32px] px-3 py-1.5 flex items-center justify-between">
+                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between">
                         <span className="text-theme-sub font-normal">Rest Days</span>
                         <div className="font-semibold text-theme-main">
                           <span>{pred.tacticalContext.restDaysHome}d</span>
@@ -1107,7 +1107,7 @@ const MatchDetailDrawerContent: React.FC<{
                     )}
 
                     {pred?.volatilityContext && (
-                      <div className="min-h-[32px] px-3 py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between gap-2">
                         <span className="text-theme-sub font-normal">League Volatility (V_L / T)</span>
                         <div className="font-semibold text-theme-main shrink-0">
                           <span className="text-theme-primary">
@@ -1123,7 +1123,7 @@ const MatchDetailDrawerContent: React.FC<{
                     )}
 
                     {pred?.monteCarlo && (
-                      <div className="min-h-[32px] px-3 py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between gap-2">
                         <span className="text-theme-sub font-normal">Monte Carlo xG (P10–P90)</span>
                         <div className="font-semibold text-theme-main shrink-0">
                           <span className="text-theme-primary">
@@ -1151,7 +1151,7 @@ const MatchDetailDrawerContent: React.FC<{
 
                 {enrichedFixture.marketOdds && (
                   <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-                    <div className="min-h-[34px] px-3 pt-2.5 pb-1.5 flex items-center">
+                    <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1.5 flex items-center">
                       <SectionHeader
                         title="Flashscore Market Odds"
                         size="sm"
@@ -1171,7 +1171,7 @@ const MatchDetailDrawerContent: React.FC<{
                           role="button"
                           tabIndex={0}
                           onClick={() => handleAddBet('HOME_WIN', `Home Win (${fixture.homeTeam})`, enrichedFixture.marketOdds?.homeOdds)}
-                          className={`min-h-[58px] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
+                          className={`min-h-[3.625rem] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
                             isSel('HOME_WIN')
                               ? 'bg-theme-primary-subtle ring-1 ring-[var(--accent-default)] cursor-pointer'
                               : 'bg-theme-card hover:bg-theme-subtle cursor-pointer'
@@ -1191,7 +1191,7 @@ const MatchDetailDrawerContent: React.FC<{
                           role="button"
                           tabIndex={0}
                           onClick={() => handleAddBet('DRAW', 'Draw (X)', enrichedFixture.marketOdds?.drawOdds)}
-                          className={`min-h-[58px] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
+                          className={`min-h-[3.625rem] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
                             isSel('DRAW')
                               ? 'bg-theme-primary-subtle ring-1 ring-[var(--accent-default)] cursor-pointer'
                               : 'bg-theme-card hover:bg-theme-subtle cursor-pointer'
@@ -1211,7 +1211,7 @@ const MatchDetailDrawerContent: React.FC<{
                           role="button"
                           tabIndex={0}
                           onClick={() => handleAddBet('AWAY_WIN', `Away Win (${fixture.awayTeam})`, enrichedFixture.marketOdds?.awayOdds)}
-                          className={`min-h-[58px] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
+                          className={`min-h-[3.625rem] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
                             isSel('AWAY_WIN')
                               ? 'bg-theme-primary-subtle ring-1 ring-[var(--accent-default)] cursor-pointer'
                               : 'bg-theme-card hover:bg-theme-subtle cursor-pointer'
@@ -1240,7 +1240,7 @@ const MatchDetailDrawerContent: React.FC<{
                               type="button"
                               disabled={!dc.val || dc.val <= 1}
                               onClick={() => dc.val && handleAddBet(dc.key, dc.name, dc.val)}
-                              className={`min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-1.5 transition-colors ${
+                              className={`min-h-[2.125rem] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-1.5 transition-colors ${
                                 !dc.val || dc.val <= 1
                                   ? 'bg-theme-card opacity-40 cursor-not-allowed'
                                   : isSel(dc.key)
@@ -1271,7 +1271,7 @@ const MatchDetailDrawerContent: React.FC<{
                                 key={item.key}
                                 type="button"
                                 onClick={() => item.val && handleAddBet(item.key, item.name, item.val)}
-                                className={`min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+                                className={`min-h-[2.125rem] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
                                   isSel(item.key)
                                     ? 'bg-theme-primary-subtle text-theme-primary'
                                     : 'bg-theme-card hover:bg-theme-subtle'
@@ -1301,14 +1301,14 @@ const MatchDetailDrawerContent: React.FC<{
               <EmptyState
                 icon={<Target className="w-5 h-5" />}
                 title="No projections found"
-                minHeight="min-h-[140px]"
+                minHeight="min-h-[8.75rem]"
                 className="bg-theme-card-elevated"
               />
             ) : null}
 
             {(homeStandingInfo || awayStandingInfo) && standingsTable && (
               <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-                <div className="min-h-[34px] px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+                <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
                   <SectionHeader
                     title="League Standings"
                     icon={<Trophy className="w-3.5 h-3.5" />}
@@ -1378,7 +1378,7 @@ const MatchDetailDrawerContent: React.FC<{
                                 {side.info.entry.form.slice(0, 5).map((r, idx) => (
                                   <span
                                     key={idx}
-                                    className={`w-[16px] h-[16px] rounded-full inline-flex items-center justify-center text-2xs leading-none font-bold ${
+                                    className={`w-[1rem] h-[1rem] rounded-full inline-flex items-center justify-center text-2xs leading-none font-bold ${
                                       r === 'W'
                                         ? side.winBgClass
                                         : r === 'D'
@@ -1406,7 +1406,7 @@ const MatchDetailDrawerContent: React.FC<{
         {activeTab === 'H2H' && (
           <div className="space-y-2.5">
             <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-              <div className="min-h-[34px] px-3 pt-2.5 pb-1.5 flex items-center">
+              <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1.5 flex items-center">
                 <SectionHeader
                   title="Head to Head"
                   icon={<History className="w-3.5 h-3.5" />}
@@ -1434,14 +1434,14 @@ const MatchDetailDrawerContent: React.FC<{
 
               {!isLoadingH2H && (
                 <div className="px-3 pb-2.5 pt-0.5 space-y-1 text-sm tabular-nums">
-                  <div className="min-h-[28px] flex items-center justify-between">
+                  <div className="min-h-[1.75rem] flex items-center justify-between">
                     <span className="text-theme-sub font-normal">Goal Average</span>
                     <span className="font-semibold text-theme-main">
                       {h2h.homeGoalsAvg} vs {h2h.awayGoalsAvg}
                     </span>
                   </div>
 
-                  <div className="min-h-[28px] flex items-center justify-between">
+                  <div className="min-h-[1.75rem] flex items-center justify-between">
                     <span className="text-theme-sub font-normal">H2H Factor</span>
                     <span className="font-semibold text-theme-primary">
                       x{h2h.h2hMultiplierHome} vs x{h2h.h2hMultiplierAway}
@@ -1452,7 +1452,7 @@ const MatchDetailDrawerContent: React.FC<{
             </Card>
 
             <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-              <div className="min-h-[34px] px-3 pt-2.5 pb-1 flex items-center">
+              <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center">
                 <SectionHeader title="Past Meetings" size="sm" className="w-full" />
               </div>
 
@@ -1475,7 +1475,7 @@ const MatchDetailDrawerContent: React.FC<{
                     return (
                       <div
                         key={idx}
-                        className="min-h-[34px] px-3 py-1.5 flex items-center justify-between gap-2 min-w-0"
+                        className="min-h-[2.125rem] px-3 py-1.5 flex items-center justify-between gap-2 min-w-0"
                       >
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
                           <span className="text-xs font-normal text-theme-sub shrink-0">{enc.date}</span>
@@ -1491,7 +1491,7 @@ const MatchDetailDrawerContent: React.FC<{
 
                         <div className="shrink-0">
                           <span
-                            className={`min-w-[38px] h-[21px] inline-flex items-center justify-center px-2 rounded-full text-xs font-bold leading-none ${
+                            className={`min-w-[2.375rem] h-[1.3125rem] inline-flex items-center justify-center px-2 rounded-full text-xs font-bold leading-none ${
                               isHomeWinner
                                 ? 'bg-theme-primary-subtle text-theme-primary'
                                 : isAwayWinner
@@ -1545,7 +1545,7 @@ const MatchDetailDrawerContent: React.FC<{
               },
             ].map((side) => (
               <Card key={side.sideLabel} surface="elevated" padding="none" radius="2xl" className="overflow-hidden min-w-0">
-                <div className="min-h-[34px] px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+                <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
                   <span className="font-semibold text-base text-theme-main truncate block tracking-[-0.01em]">{side.teamName}</span>
                   <span className="text-2xs text-theme-sub uppercase tracking-[0.06em] font-medium shrink-0">{side.sideLabel}</span>
                 </div>
@@ -1562,7 +1562,7 @@ const MatchDetailDrawerContent: React.FC<{
                       {side.recentForm.slice(0, 10).map((r, i) => (
                         <span
                           key={i}
-                          className={`w-[19px] h-[19px] rounded-full text-2xs leading-none font-bold flex items-center justify-center shrink-0 ${
+                          className={`w-[1.1875rem] h-[1.1875rem] rounded-full text-2xs leading-none font-bold flex items-center justify-center shrink-0 ${
                             r === 'W'
                               ? side.winBgClass
                               : r === 'D'
@@ -1583,7 +1583,7 @@ const MatchDetailDrawerContent: React.FC<{
                 </div>
 
                 {(side.recentMatches.length > 0 || side.hasStats) && (
-                  <div className="min-h-[30px] px-3 py-1 flex items-center justify-between tabular-nums text-sm">
+                  <div className="min-h-[1.875rem] px-3 py-1 flex items-center justify-between tabular-nums text-sm">
                     <span className="text-theme-sub font-normal">Total Goals</span>
                     <span className="font-semibold text-theme-main">
                       {side.goalsScored} scored · {side.goalsConceded} conceded
@@ -1593,16 +1593,16 @@ const MatchDetailDrawerContent: React.FC<{
 
                 {side.recentMatches.length > 0 && (
                   <div className="pt-1 pb-1">
-                    <div className="min-h-[30px] px-3 py-1 flex items-center">
+                    <div className="min-h-[1.875rem] px-3 py-1 flex items-center">
                       <SectionHeader title="Recent Matches" size="sm" className="w-full" />
                     </div>
                     <div className="divide-y divide-[var(--border-subdued)] tabular-nums text-sm">
                       {side.recentMatches.slice(0, 8).map((m, idx) => (
-                        <div key={idx} className="min-h-[32px] px-3 py-1.5 flex items-center justify-between gap-2">
+                        <div key={idx} className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0 flex-1">
                             <span className="text-xs font-normal text-theme-dim shrink-0">{m.date}</span>
                             <span
-                              className={`w-[14px] text-center text-2xs font-semibold shrink-0 ${
+                              className={`w-[0.875rem] text-center text-2xs font-semibold shrink-0 ${
                                 m.isHome ? 'text-theme-main' : 'text-theme-sub'
                               }`}
                             >
@@ -1616,7 +1616,7 @@ const MatchDetailDrawerContent: React.FC<{
                               {m.goalsFor}-{m.goalsAgainst}
                             </span>
                             <span
-                              className={`w-[18px] h-[18px] rounded-full flex items-center justify-center text-2xs leading-none font-bold shrink-0 ${
+                              className={`w-[1.125rem] h-[1.125rem] rounded-full flex items-center justify-center text-2xs leading-none font-bold shrink-0 ${
                                 m.result === 'W'
                                   ? side.winBgClass
                                   : m.result === 'D'
@@ -1811,7 +1811,7 @@ const MatchDetailDrawerContent: React.FC<{
                               setComboSubFilter('ALL');
                             }
                           }}
-                          className={`relative min-h-[42px] px-3 text-xs font-bold uppercase tracking-[0.05em] whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
+                          className={`relative min-h-[2.625rem] px-3 text-xs font-bold uppercase tracking-[0.05em] whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
                             isActive
                               ? 'text-theme-primary'
                               : 'text-theme-sub hover:text-theme-main'
@@ -1851,7 +1851,7 @@ const MatchDetailDrawerContent: React.FC<{
                             onClick={() => toggleSection(section.sectionId)}
                             aria-expanded={!isCollapsed}
                             aria-controls={`section-body-${section.sectionId}`}
-                            className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-theme-subtle/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent"
+                            className="w-full min-h-[2.75rem] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-theme-subtle/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-xs font-bold uppercase tracking-[0.04em] text-theme-main truncate">
@@ -1885,7 +1885,7 @@ const MatchDetailDrawerContent: React.FC<{
                                             key={sub.id}
                                             type="button"
                                             onClick={() => setComboSubFilter(sub.id)}
-                                            className={`h-[26px] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                                            className={`h-[1.625rem] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                                               isSubActive
                                                 ? 'bg-theme-primary text-theme-primary-text'
                                                 : 'text-theme-sub hover:text-theme-main'
@@ -1911,7 +1911,7 @@ const MatchDetailDrawerContent: React.FC<{
                                         aria-pressed={item.isSelected}
                                         title={item.fullName}
                                         aria-label={`${item.fullName} — ${probPct}% probability, odds ${item.odds.toFixed(2)}${item.isSelected ? ' (Selected)' : ''}`}
-                                        className={`min-h-[44px] px-3 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 text-left active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                                        className={`min-h-[2.75rem] px-3 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 text-left active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                                           item.isSelected
                                             ? 'bg-theme-primary text-theme-primary-text'
                                             : 'bg-theme-card hover:bg-theme-subtle text-theme-main'

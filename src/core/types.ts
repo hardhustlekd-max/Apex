@@ -454,6 +454,14 @@ export interface PoissonPrediction {
   bestValueBet?: ValueBetRecommendation;
 }
 
+export interface TeamFormTrendSummary {
+  results: ('W' | 'D' | 'L')[];
+  points: number[];
+  direction: 'UP' | 'DOWN' | 'FLAT';
+  slope: number;
+  label: 'Improving' | 'Declining' | 'Steady';
+}
+
 export interface Fixture {
   id: string;
   providerId: string;
@@ -554,6 +562,10 @@ export interface Fixture {
     tipProb1X2?: number;
     tipProbCombo?: number;
     tipProbDoubleChance?: number;
+  };
+  formTrend?: {
+    home?: TeamFormTrendSummary;
+    away?: TeamFormTrendSummary;
   };
   popularityScore?: number;
 }

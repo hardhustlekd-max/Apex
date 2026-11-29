@@ -82,7 +82,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
               onSelectLeague('ALL');
               onClose();
             }}
-            className={`w-full min-h-[34px] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-theme-subtle ${
+            className={`w-full min-h-[2.125rem] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-theme-subtle ${
               selectedLeague === 'ALL'
                 ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
                 : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
@@ -111,7 +111,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
                     onSelectLeague(league.code);
                     onClose();
                   }}
-                  className={`w-full min-h-[34px] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-theme-subtle ${
+                  className={`w-full min-h-[2.125rem] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-theme-subtle ${
                     isSelected
                       ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
                       : 'hover:bg-theme-subtle/70 font-medium text-theme-main'

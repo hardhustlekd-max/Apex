@@ -417,7 +417,7 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
         }
         role={onSelectDetail ? 'button' : undefined}
         tabIndex={onSelectDetail ? 0 : undefined}
-        className={`min-h-[44px] px-3 py-2 hover:bg-theme-card-elevated transition-colors duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm ${
+        className={`min-h-[2.75rem] px-3 py-2 hover:bg-theme-card-elevated transition-colors duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm ${
           onSelectDetail
             ? 'cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent'
             : ''
@@ -492,7 +492,7 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
                 onToggleExpand();
               }}
               aria-expanded={isExpanded}
-              className="h-[28px] min-h-[28px] px-2.5 rounded-full bg-theme-subtle hover:bg-theme-card-elevated text-xs font-medium text-theme-main inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="h-[1.75rem] min-h-[1.75rem] px-2.5 rounded-full bg-theme-subtle hover:bg-theme-card-elevated text-xs font-medium text-theme-main inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               title="Inspect all markets and combo predictions for this match"
             >
               <span>Markets ({totalMarketsCount})</span>
@@ -516,7 +516,7 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
                     key={cat.id}
                     type="button"
                     onClick={() => setDrawerCategory(cat.id)}
-                    className={`h-[26px] px-2.5 rounded-full text-2xs font-medium whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    className={`h-[1.625rem] px-2.5 rounded-full text-2xs font-medium whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                       isCatActive
                         ? 'bg-theme-primary text-theme-primary-text font-semibold'
                         : 'bg-theme-card text-theme-sub hover:text-theme-main'
@@ -535,7 +535,7 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-[260px] overflow-y-auto pr-0.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-[16.25rem] overflow-y-auto pr-0.5">
             {visibleMarkets.map((m) => {
               const isSelectedPick = normalizeMarketKey(String(m.key)) === normalizeMarketKey(row.pickKey);
               const marketOutcome = row.hasPendingScore ? 'PENDING' : m.outcome;
@@ -1037,7 +1037,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
   };
 
   if (isLoading && !importedEvaluation) {
-    return <LoadingState label="Loading historical predictions..." minHeight="min-h-[180px]" />;
+    return <LoadingState label="Loading historical predictions..." minHeight="min-h-[11.25rem]" />;
   }
 
   return (
@@ -1063,7 +1063,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
           <button
             type="button"
             onClick={() => setImportError(null)}
-            className="w-[24px] h-[24px] inline-flex items-center justify-center rounded-full text-theme-danger hover:bg-rose-500/15 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="w-[1.5rem] h-[1.5rem] inline-flex items-center justify-center rounded-full text-theme-danger hover:bg-rose-500/15 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             aria-label="Dismiss error"
           >
             <X className="w-3.5 h-3.5" />
@@ -1384,7 +1384,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
       {/* Imported File Info Strip (when evaluating uploaded JSON) */}
       {importedEvaluation && (
         <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-          <div className="min-h-[38px] px-3 py-1.5 bg-theme-card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="min-h-[2.375rem] px-3 py-1.5 bg-theme-card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <FileSpreadsheet className="w-4 h-4 text-theme-primary shrink-0" />
               <div className="min-w-0">
@@ -1504,13 +1504,13 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
         <EmptyState
           icon={<BarChart3 className="w-5 h-5" />}
           title="No prediction history found"
-          minHeight="min-h-[156px]"
+          minHeight="min-h-[9.75rem]"
         />
       ) : filteredRows.length === 0 ? (
         <EmptyState
           icon={<Filter className="w-5 h-5" />}
           title="No matching predictions found"
-          minHeight="min-h-[156px]"
+          minHeight="min-h-[9.75rem]"
         />
       ) : (
         <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">

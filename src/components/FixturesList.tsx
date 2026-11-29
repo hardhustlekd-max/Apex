@@ -467,7 +467,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
               onClick={() => handleSelectDateFilter(cd.filterKey)}
               aria-pressed={isSelected || isInRange}
               title={cd.fullLabel}
-              className={`w-full max-w-[40px] h-[38px] flex flex-col items-center justify-center transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-xl bg-transparent hover:bg-theme-card/50`}
+              className={`w-full max-w-[2.5rem] h-[2.375rem] flex flex-col items-center justify-center transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-xl bg-transparent hover:bg-theme-card/50`}
             >
               <span
                 className={`text-base font-semibold tabular-nums leading-none tracking-[-0.01em] ${
@@ -550,7 +550,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                     ? `Prioritize top 3 markets: ${popularMarkets.map((p) => p.shortLabel).join(', ')}`
                     : undefined
                 }
-                className={`h-[28px] px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.75rem] px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   isTabActive
                     ? 'bg-theme-primary text-theme-primary-text font-semibold'
                     : 'text-theme-sub hover:text-theme-main font-medium'
@@ -574,7 +574,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                 type="button"
                 onClick={() => setMarketChoiceFilter(pm.key)}
                 title={`Filter strictly by #${idx + 1} ${pm.label}`}
-                className="h-[22px] px-2 rounded-full bg-theme-card hover:bg-theme-card-elevated text-theme-main text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="h-[1.375rem] px-2 rounded-full bg-theme-card hover:bg-theme-card-elevated text-theme-main text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 <span className="text-theme-primary font-bold">#{idx + 1}</span>
                 <span>{pm.shortLabel}</span>
@@ -595,12 +595,12 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           </span>
 
           {selectedLeague !== 'ALL' && (
-            <span className="h-[22px] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
-              <span className="truncate max-w-[115px] font-medium">{selectedLeagueLabel}</span>
+            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
+              <span className="truncate max-w-[7.25rem] font-medium">{selectedLeagueLabel}</span>
               <button
                 type="button"
                 onClick={() => onSelectLeague('ALL')}
-                className="w-[16px] h-[16px] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 title="Remove league filter"
                 aria-label="Remove league filter"
               >
@@ -610,12 +610,12 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           )}
 
           {canonicalDateFilter !== 'TODAY' && (
-            <span className="h-[22px] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
+            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
               <span className="font-medium">{dateFilterLabel}</span>
               <button
                 type="button"
                 onClick={() => handleSelectDateFilter('TODAY')}
-                className="w-[16px] h-[16px] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 title="Reset date filter"
                 aria-label="Reset date filter"
               >
@@ -625,12 +625,12 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           )}
 
           {marketChoiceFilter !== 'MOST_LIKELY' && (
-            <span className="h-[22px] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
-              <span className="font-medium truncate max-w-[180px]">{marketFilterLabel}</span>
+            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
+              <span className="font-medium truncate max-w-[11.25rem]">{marketFilterLabel}</span>
               <button
                 type="button"
                 onClick={() => setMarketChoiceFilter('MOST_LIKELY')}
-                className="w-[16px] h-[16px] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 title="Reset to Most Likely"
                 aria-label="Reset market filter"
               >
@@ -640,12 +640,12 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           )}
 
           {searchQuery.trim().length > 0 && (
-            <span className="h-[22px] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
-              <span className="truncate max-w-[100px] font-medium">&quot;{searchQuery}&quot;</span>
+            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
+              <span className="truncate max-w-[6.25rem] font-medium">&quot;{searchQuery}&quot;</span>
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="w-[16px] h-[16px] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 title="Clear search"
                 aria-label="Clear search"
               >
@@ -655,12 +655,12 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           )}
 
           {sortBy && sortBy !== 'DEFAULT' && (
-            <span className="h-[22px] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
+            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
               <span className="font-medium">{sortOptionObj?.label?.split('(')[0] || sortBy}</span>
               <button
                 type="button"
                 onClick={() => onSelectSortBy?.('DEFAULT')}
-                className="w-[16px] h-[16px] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 title="Reset sort"
                 aria-label="Reset sort"
               >
@@ -672,7 +672,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           <button
             type="button"
             onClick={handleResetAllFilters}
-            className="ml-auto h-[22px] inline-flex items-center text-xs font-medium text-theme-primary hover:underline px-2.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="ml-auto h-[1.375rem] inline-flex items-center text-xs font-medium text-theme-primary hover:underline px-2.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
           >
             Clear
           </button>
@@ -686,7 +686,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
         <EmptyState
           icon={<Calendar className="w-5 h-5" />}
           title={emptyTitle}
-          minHeight="min-h-[156px]"
+          minHeight="min-h-[9.75rem]"
         />
       ) : viewMode === 'CARDS' ? (
         <div className="space-y-2.5">
@@ -711,7 +711,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                   onClick={() => toggleLeagueExpand(group.headerKey)}
                   aria-expanded={isExpanded}
                   aria-controls={panelId}
-                  className={`w-full min-h-[34px] flex items-center justify-between gap-2 px-3 py-1.5 transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`w-full min-h-[2.125rem] flex items-center justify-between gap-2 px-3 py-1.5 transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     isCollapsed ? 'bg-theme-card hover:bg-theme-card-elevated' : 'bg-theme-card-elevated'
                   }`}
                 >
@@ -731,7 +731,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="h-[20px] min-w-[22px] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center">
+                    <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center">
                       {totalGroupMatches}
                     </span>
                     <span className="text-2xs font-normal text-theme-sub hidden sm:inline">

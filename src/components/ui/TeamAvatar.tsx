@@ -8,10 +8,10 @@ export interface TeamAvatarProps {
 }
 
 const SIZE_MAP = {
-  xs: 'w-[16px] h-[16px] text-2xs leading-none',
-  sm: 'w-[20px] h-[20px] text-2xs leading-none',
-  md: 'w-[24px] h-[24px] text-xs leading-none',
-  lg: 'w-[32px] h-[32px] text-sm leading-none',
+  xs: 'w-[1rem] h-[1rem] text-2xs leading-none',
+  sm: 'w-[1.25rem] h-[1.25rem] text-2xs leading-none',
+  md: 'w-[1.5rem] h-[1.5rem] text-xs leading-none',
+  lg: 'w-[2rem] h-[2rem] text-sm leading-none',
 };
 
 export const TeamAvatar: React.FC<TeamAvatarProps> = ({

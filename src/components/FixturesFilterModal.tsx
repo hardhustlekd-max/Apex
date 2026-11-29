@@ -99,7 +99,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
           <button
             type="button"
             onClick={onResetFilters}
-            className="h-[30px] inline-flex items-center text-xs font-medium text-theme-danger hover:bg-rose-500/10 cursor-pointer px-2.5 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="h-[1.875rem] inline-flex items-center text-xs font-medium text-theme-danger hover:bg-rose-500/10 cursor-pointer px-2.5 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
           >
             Reset All
           </button>
@@ -126,7 +126,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
             setIsLeagueModalOpen(true);
             onClose();
           }}
-          className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-theme-subtle hover:bg-theme-card-elevated text-theme-main text-sm font-medium flex items-center justify-between transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+          className="w-full min-h-[2.5rem] px-3.5 py-2 rounded-xl bg-theme-subtle hover:bg-theme-card-elevated text-theme-main text-sm font-medium flex items-center justify-between transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
         >
           <span className="truncate">
             {selectedLeague === 'ALL' ? 'All Leagues & Competitions' : leagueOptions.find((l) => l.code === selectedLeague)?.name || selectedLeague}

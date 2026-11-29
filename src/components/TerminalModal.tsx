@@ -133,7 +133,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
             type="button"
             onClick={fetchLogs}
             disabled={isLoading}
-            className="w-[30px] h-[30px] rounded-full hover:bg-theme-subtle hover:text-theme-primary text-theme-sub transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle hover:text-theme-primary text-theme-sub transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             title="Refresh"
             aria-label="Refresh logs"
           >
@@ -142,7 +142,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
           <button
             type="button"
             onClick={handleClear}
-            className="w-[30px] h-[30px] rounded-full hover:bg-rose-500/15 hover:text-theme-danger text-theme-sub transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-rose-500/15 hover:text-theme-danger text-theme-sub transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             title="Clear Terminal"
             aria-label="Clear terminal logs"
           >
@@ -165,7 +165,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
         <div
           role="tablist"
           aria-label="Log category filter"
-          className="flex items-center gap-0.5 h-[30px] min-h-[30px] p-[3px] rounded-full bg-theme-card overflow-x-auto no-scrollbar max-w-full"
+          className="flex items-center gap-0.5 h-[1.875rem] min-h-[1.875rem] p-[0.1875rem] rounded-full bg-theme-card overflow-x-auto no-scrollbar max-w-full"
         >
           {['ALL', 'DATABASE', 'DATA_FETCH', 'PREDICTION', 'SCRAPER', 'ENGINE'].map((cat) => (
             <button
@@ -228,7 +228,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
       </div>
 
       {/* Quick summary stats banner */}
-      <div className="min-h-[30px] px-3 py-1 bg-theme-card-elevated text-xs flex items-center justify-between text-theme-sub shrink-0">
+      <div className="min-h-[1.875rem] px-3 py-1 bg-theme-card-elevated text-xs flex items-center justify-between text-theme-sub shrink-0">
         <div className="flex items-center gap-2.5 tabular-nums flex-wrap font-normal">
           <span>
             Total <strong className="text-theme-main font-semibold">{stats.total}</strong>
@@ -243,7 +243,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
             Errors <strong className={`font-semibold ${stats.errors > 0 ? 'text-theme-danger' : 'text-theme-sub'}`}>{stats.errors}</strong>
           </span>
         </div>
-        <label className="h-[24px] inline-flex items-center gap-1.5 cursor-pointer text-theme-sub hover:text-theme-main select-none font-medium">
+        <label className="h-[1.5rem] inline-flex items-center gap-1.5 cursor-pointer text-theme-sub hover:text-theme-main select-none font-medium">
           <input
             type="checkbox"
             checked={autoScroll}
@@ -258,7 +258,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
       <div
         ref={scrollRef}
         data-theme="dark"
-        className="dark flex-1 overflow-y-auto divide-y divide-white/[0.06] bg-[#060a10] select-text min-h-[195px] max-h-[46vh]"
+        className="dark flex-1 overflow-y-auto divide-y divide-white/[0.06] bg-[#060a10] select-text min-h-[12.1875rem] max-h-[46vh]"
       >
         {filteredLogs.length === 0 ? (
           <div className="py-10 text-center text-zinc-500 text-sm">

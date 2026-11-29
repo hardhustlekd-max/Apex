@@ -19,7 +19,7 @@ export const Input: React.FC<InputProps> = ({
   value,
   ...props
 }) => {
-  const heightCls = inputSize === 'sm' ? 'h-[30px] min-h-[30px] text-sm' : 'h-[34px] min-h-[34px] text-base';
+  const heightCls = inputSize === 'sm' ? 'h-[1.875rem] min-h-[1.875rem] text-sm' : 'h-[2.125rem] min-h-[2.125rem] text-base';
   const bgCls = surface === 'card' ? 'bg-theme-card border border-theme-subdued' : 'bg-theme-subtle border border-transparent';
   const padLeft = leftIcon ? (inputSize === 'sm' ? 'pl-7' : 'pl-8') : 'pl-2.5';
   const padRight = onClear && value ? 'pr-7' : 'pr-2.5';
@@ -44,7 +44,7 @@ export const Input: React.FC<InputProps> = ({
         <button
           type="button"
           onClick={onClear}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-[20px] h-[20px] text-theme-sub hover:text-theme-main hover:bg-theme-card/70 rounded-lg cursor-pointer flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-[1.25rem] h-[1.25rem] text-theme-sub hover:text-theme-main hover:bg-theme-card/70 rounded-lg cursor-pointer flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
           aria-label="Clear input"
         >
           <X className="w-3.5 h-3.5" />

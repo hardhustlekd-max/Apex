@@ -24,7 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   setSearchQuery,
 }) => {
   return (
-    <header className="sticky top-0 z-30 h-[42px] bg-theme-card border-b border-theme-subdued transition-colors font-sans">
+    <header className="sticky top-0 z-30 h-[2.625rem] bg-theme-card border-b border-theme-subdued transition-colors font-sans">
       <div className="w-full max-w-7xl h-full mx-auto px-3 sm:px-4 flex items-center justify-between gap-2">
         {/* Zone 1: Brand Title */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">
@@ -35,7 +35,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Zone 2: Search Input in Top Navbar */}
-        <div className="flex-1 max-w-[260px] sm:max-w-[340px] mx-2">
+        <div className="flex-1 max-w-[16.25rem] sm:max-w-[21.25rem] mx-2">
           <div className="relative flex items-center">
             <Search className="absolute left-2.5 w-3.5 h-3.5 text-theme-sub pointer-events-none" />
             <input
@@ -43,7 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
               placeholder="Search team (e.g. Arsenal)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery?.(e.target.value)}
-              className="w-full h-[30px] pl-8 pr-7 bg-theme-subtle rounded-xl text-xs text-theme-main placeholder:text-theme-dim focus:outline-none focus:ring-2 focus:ring-theme-accent transition-colors"
+              className="w-full h-[1.875rem] pl-8 pr-7 bg-theme-subtle rounded-xl text-xs text-theme-main placeholder:text-theme-dim focus:outline-none focus:ring-2 focus:ring-theme-accent transition-colors"
             />
             {searchQuery && searchQuery.length > 0 && (
               <button
@@ -61,14 +61,14 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Zone 3: Primary Action (Settings) */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-xs font-medium text-theme-sub hidden md:inline truncate max-w-[120px]">
+          <span className="text-xs font-medium text-theme-sub hidden md:inline truncate max-w-[7.5rem]">
             {TAB_TITLES[activeTab]}
           </span>
           <button
             id="open-settings-modal-btn"
             type="button"
             onClick={onOpenSettings}
-            className="w-[30px] h-[30px] rounded-full hover:bg-theme-subtle flex items-center justify-center text-theme-sub hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors cursor-pointer active:scale-95"
+            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle flex items-center justify-center text-theme-sub hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors cursor-pointer active:scale-95"
             title="Settings"
             aria-label="Settings"
           >

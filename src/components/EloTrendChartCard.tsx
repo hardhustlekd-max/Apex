@@ -173,7 +173,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
   if (isLoading && !hasData) {
     return (
       <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[34px] px-3 pt-2.5 pb-1 flex items-center">
+        <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center">
           <SectionHeader
             title="Elo Rating Trend"
             icon={<TrendingUp className="w-3.5 h-3.5" />}
@@ -186,7 +186,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
             <div className="h-10 rounded-lg bg-theme-subtle" />
             <div className="h-10 rounded-lg bg-theme-subtle" />
           </div>
-          <div className="h-[148px] w-full rounded-xl bg-theme-subtle" />
+          <div className="h-[9.25rem] w-full rounded-xl bg-theme-subtle" />
         </div>
       </Card>
     );
@@ -195,7 +195,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
   if (!hasData) {
     return (
       <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[34px] px-3 pt-2.5 pb-1 flex items-center justify-between gap-2">
+        <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center justify-between gap-2">
           <SectionHeader
             title="Elo Rating Trend"
             icon={<TrendingUp className="w-3.5 h-3.5" />}
@@ -218,7 +218,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
   return (
     <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
       {/* Header Row */}
-      <div className="min-h-[36px] px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+      <div className="min-h-[2.25rem] px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <SectionHeader
             title="Elo Rating Trend"
@@ -249,7 +249,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
                 type="button"
                 onClick={() => setFocus(item.id)}
                 aria-pressed={active}
-                className={`h-[24px] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.5rem] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   active
                     ? 'bg-theme-primary text-theme-primary-text'
                     : 'text-theme-sub hover:text-theme-main'
@@ -357,7 +357,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
                   x={chartGeometry.padLeft - 6}
                   y={y + 3.5}
                   textAnchor="end"
-                  className="fill-[var(--text-muted)] text-[10px] tabular-nums"
+                  className="fill-[var(--text-muted)] text-2xs tabular-nums"
                 >
                   {tick}
                 </text>
@@ -477,7 +477,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
                 x={x}
                 y={chartGeometry.height - 5}
                 textAnchor="middle"
-                className={`text-[10px] font-semibold tabular-nums ${
+                className={`text-2xs font-semibold tabular-nums ${
                   isActive ? 'fill-[var(--text-primary)]' : 'fill-[var(--text-muted)]'
                 }`}
               >
@@ -521,7 +521,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setActiveSlot(slot)}
-                className={`min-h-[28px] rounded-lg text-2xs font-semibold tabular-nums whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`min-h-[1.75rem] rounded-lg text-2xs font-semibold tabular-nums whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   isActive
                     ? 'bg-theme-subtle text-theme-main'
                     : 'text-theme-dim hover:text-theme-main hover:bg-theme-subtle/50'

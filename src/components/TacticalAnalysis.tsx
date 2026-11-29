@@ -552,7 +552,7 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
   return (
     <div className="space-y-2.5 font-sans">
       <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[34px] px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+        <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
           <SectionHeader
             title="League Standings Influence"
             icon={<Trophy className="w-3.5 h-3.5" />}
@@ -663,7 +663,7 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
                             {side.snap.form.slice(0, 5).map((r, idx) => (
                               <span
                                 key={idx}
-                                className={`w-[17px] h-[17px] rounded-full text-2xs leading-none font-bold flex items-center justify-center ${
+                                className={`w-[1.0625rem] h-[1.0625rem] rounded-full text-2xs leading-none font-bold flex items-center justify-center ${
                                   r === 'W'
                                     ? side.winBgClass
                                     : r === 'D'
@@ -716,7 +716,7 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
 
       {/* Matchup Style Summary */}
       <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[34px] px-3 pt-2.5 pb-1 flex items-center justify-between gap-2">
+        <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center justify-between gap-2">
           <SectionHeader
             title="Matchup Profile"
             icon={<Compass className="w-3.5 h-3.5" />}
@@ -759,7 +759,7 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
           },
         ].map((side) => (
           <Card key={side.key} surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-            <div className="min-h-[34px] px-3 pt-2.5 pb-1 flex items-center justify-between gap-2">
+            <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <TeamAvatar src={side.badge} name={side.teamName} size="sm" />
                 <div className="min-w-0">
@@ -814,7 +814,7 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
 
       {/* Key Matchup Battlegrounds */}
       <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[34px] px-3 pt-2.5 pb-1 flex items-center">
+        <div className="min-h-[2.125rem] px-3 pt-2.5 pb-1 flex items-center">
           <SectionHeader title="Key Metrics" size="sm" className="w-full" />
         </div>
         <div className="px-2.5 pb-2.5 grid grid-cols-1 sm:grid-cols-3 gap-1.5">

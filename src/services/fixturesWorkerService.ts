@@ -16,6 +16,7 @@ import {
   StandingsCatalogItem,
 } from '../core/types.js';
 import { ApexEngine } from '../core/poisson.js';
+import { computeTeamFormTrend } from '../core/formTrend.js';
 import { matchesResolvedDateFilter, resolveDateFilter } from '../core/dateUtils.js';
 import { cleanStr, getLeagueAliases, isSimulationLeague, matchesLeague } from '../core/leagueMapper.js';
 import { GLOBAL_LEAGUES_DATASET } from '../core/globalLeaguesDataset.js';
@@ -244,17 +245,36 @@ function computePrecomputedFields(
   comboPick?: Fixture['comboPick'];
   dcPick?: Fixture['dcPick'];
   probs?: Fixture['probs'];
+  formTrend?: Fixture['formTrend'];
   popularityScore: number;
   slimPrediction?: Fixture['prediction'];
   resolvedMarkets?: MarketOption[];
   hasPrediction: boolean;
 } {
   const popularityScore = getLeaguePopularityScore(f.league, f.leagueName, f.stage);
+  const h2hMeas = f.measurements?.h2h || f.prediction?.measurements?.h2h;
+  const homeTrend = computeTeamFormTrend(
+    f.homeStats?.recentMatches || h2hMeas?.homeRecentMatches,
+    f.homeStats?.recentForm
+  );
+  const awayTrend = computeTeamFormTrend(
+    f.awayStats?.recentMatches || h2hMeas?.awayRecentMatches,
+    f.awayStats?.recentForm
+  );
+  const formTrend: Fixture['formTrend'] =
+    homeTrend || awayTrend
+      ? {
+          ...(homeTrend ? { home: homeTrend } : {}),
+          ...(awayTrend ? { away: awayTrend } : {}),
+        }
+      : undefined;
+
   const pred = f.prediction;
 
   if (!pred) {
     return {
       popularityScore,
+      formTrend,
       hasPrediction: false,
     };
   }
@@ -412,6 +432,7 @@ function computePrecomputedFields(
     comboPick,
     dcPick,
     probs,
+    formTrend,
     popularityScore,
     slimPrediction,
     resolvedMarkets,
@@ -449,6 +470,7 @@ function buildSlimFixture(
     comboPick: computed.comboPick,
     dcPick: computed.dcPick,
     probs: computed.probs,
+    ...(computed.formTrend ? { formTrend: computed.formTrend } : {}),
     popularityScore: computed.popularityScore,
   };
 
@@ -726,6 +748,9 @@ class FixturesWorkerService {
                     prediction: p.prediction,
                     markets: p.markets || f.markets,
                     mostLikelyOutcome: p.mostLikelyOutcome || f.mostLikelyOutcome,
+                    homeStats: p.homeStats || f.homeStats,
+                    awayStats: p.awayStats || f.awayStats,
+                    measurements: p.measurements || f.measurements,
                   }
                 : {
                     ...f,

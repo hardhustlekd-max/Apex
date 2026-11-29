@@ -180,7 +180,7 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1 p-[3px] bg-theme-subtle rounded-full w-fit">
+      <div className="flex items-center gap-1 p-[0.1875rem] bg-theme-subtle rounded-full w-fit">
         {(['ALL', 'PENDING', 'WON', 'LOST'] as const).map((st) => (
           <button
             key={st}
@@ -314,7 +314,7 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                         e.stopPropagation();
                         void handleDeleteBet(bet.id);
                       }}
-                      className="w-[28px] h-[28px] rounded-full text-theme-dim hover:text-theme-danger hover:bg-theme-subtle flex items-center justify-center transition-colors cursor-pointer"
+                      className="w-[1.75rem] h-[1.75rem] rounded-full text-theme-dim hover:text-theme-danger hover:bg-theme-subtle flex items-center justify-center transition-colors cursor-pointer"
                       title="Delete bet slip"
                       aria-label="Delete bet slip"
                     >

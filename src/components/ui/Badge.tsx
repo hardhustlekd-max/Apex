@@ -30,8 +30,8 @@ const VARIANT_STYLES: Record<BadgeVariant, string> = {
 };
 
 const SIZE_STYLES: Record<'xs' | 'sm', string> = {
-  xs: 'h-[18px] px-1.5 text-2xs leading-none',
-  sm: 'h-[21px] px-2 text-xs leading-none',
+  xs: 'h-[1.125rem] px-1.5 text-2xs leading-none',
+  sm: 'h-[1.3125rem] px-2 text-xs leading-none',
 };
 
 export const Badge: React.FC<BadgeProps> = ({

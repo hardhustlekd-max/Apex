@@ -3,7 +3,8 @@ import { ChevronRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Fixture, LeagueGroupDTO } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
-import { PaginationBar, TeamAvatar } from './ui/index.js';
+import { resolveFixtureFormTrend } from '../core/formTrend.js';
+import { FormSparkline, PaginationBar, TeamAvatar } from './ui/index.js';
 
 interface SimplifiedPredictionsWireframeProps {
   fixtures: Fixture[];
@@ -133,6 +134,9 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
     const under25 = hasPred && probs ? probs.under25 : null;
     const bttsYes = hasPred && probs ? probs.bttsYes : null;
     const bttsNo = hasPred && probs ? probs.bttsNo : null;
+    const formTrend = resolveFixtureFormTrend(fixture);
+    const homeTrend = formTrend?.home;
+    const awayTrend = formTrend?.away;
 
     const pick = (() => {
       if (!hasPred) return null;
@@ -231,7 +235,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             onSelectDetail(fixture);
           }
         }}
-        className={`group grid grid-cols-12 items-center min-h-[38px] px-2.5 py-1 border-b border-theme-subdued last:border-b-0 transition-all duration-150 cursor-pointer gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+        className={`group flex items-center justify-between min-h-[2.375rem] px-2.5 py-1 border-b border-theme-subdued last:border-b-0 transition-all duration-150 cursor-pointer gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
           isSelected
             ? 'bg-theme-primary-subtle'
             : isLive
@@ -240,7 +244,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
         }`}
       >
         {/* Match Info Column */}
-        <div className="col-span-6 sm:col-span-6 flex flex-col justify-center min-w-0 pr-1">
+        <div className="flex-1 flex flex-col justify-center min-w-0 pr-1">
           {/* Home Team */}
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -256,8 +260,8 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
               <span
                 className={`tabular-nums text-sm shrink-0 font-bold ${
                   isLive
-                    ? 'min-w-[20px] h-[18px] inline-flex items-center justify-center px-1.5 rounded-full bg-theme-live text-white text-xs leading-none'
-                    : 'min-w-[14px] text-right text-theme-main'
+                    ? 'min-w-[1.25rem] h-[1.125rem] inline-flex items-center justify-center px-1.5 rounded-full bg-theme-live text-white text-xs leading-none'
+                    : 'min-w-[0.875rem] text-right text-theme-main'
                 }`}
               >
                 {fixture.score.home}
@@ -280,8 +284,8 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
               <span
                 className={`tabular-nums text-sm shrink-0 font-bold ${
                   isLive
-                    ? 'min-w-[20px] h-[18px] inline-flex items-center justify-center px-1.5 rounded-full bg-theme-live text-white text-xs leading-none'
-                    : 'min-w-[14px] text-right text-theme-main'
+                    ? 'min-w-[1.25rem] h-[1.125rem] inline-flex items-center justify-center px-1.5 rounded-full bg-theme-live text-white text-xs leading-none'
+                    : 'min-w-[0.875rem] text-right text-theme-main'
                 }`}
               >
                 {fixture.score.away}
@@ -292,7 +296,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
           {/* Subtext info: Kickoff time, Status, League */}
           <div className="flex items-center gap-1.5 mt-0.5 text-xs font-normal tabular-nums whitespace-nowrap min-w-0 truncate">
             {isLive ? (
-              <span className="h-[16px] inline-flex items-center gap-1 px-2 rounded-full bg-theme-live text-white font-bold text-2xs leading-none animate-pulse shrink-0">
+              <span className="h-[1rem] inline-flex items-center gap-1 px-2 rounded-full bg-theme-live text-white font-bold text-2xs leading-none animate-pulse shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-white" />
                 <span>LIVE {fixture.minute ? `${fixture.minute}'` : ''}</span>
               </span>
@@ -300,7 +304,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             {showLeagueInRow && (
               <>
                 <span
-                  className="text-theme-sub truncate max-w-[90px] font-normal"
+                  className="text-theme-sub truncate max-w-[5.625rem] font-normal"
                   title={fixture.leagueName || fixture.league}
                 >
                   {fixture.leagueName || fixture.league}
@@ -317,10 +321,10 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
         </div>
 
         {/* Prediction Data Columns */}
-        <div className="col-span-6 sm:col-span-6 flex items-center justify-end gap-1.5 sm:gap-2.5 shrink-0">
+        <div className="flex items-center justify-end gap-1 sm:gap-2.5 shrink-0">
           {/* Section 1: Highest Probability Pick */}
           <div
-            className="w-[66px] sm:w-[100px] flex items-center justify-center shrink-0"
+            className="w-[3.75rem] sm:w-[6.25rem] flex items-center justify-center shrink-0"
             title={
               pick
                 ? `Model Pick: ${pick.label} (${pick.probabilityFormatted})`
@@ -329,10 +333,10 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
           >
             {pick && hasPred ? (
               <div className="flex items-center justify-center gap-1 tabular-nums">
-                <span className="min-w-[32px] max-w-[66px] sm:max-w-[74px] truncate px-1.5 h-[21px] flex items-center justify-center rounded-full bg-theme-model-pick text-theme-model-pick-text text-2xs leading-none font-bold whitespace-nowrap shrink-0 tabular-nums">
+                <span className="min-w-[2rem] max-w-[3.75rem] sm:max-w-[4.625rem] truncate px-1.5 h-[1.3125rem] flex items-center justify-center rounded-full bg-theme-model-pick text-theme-model-pick-text text-2xs leading-none font-bold whitespace-nowrap shrink-0 tabular-nums">
                   {pick.shortLabel || pick.type || '1'}
                 </span>
-                <span className="hidden sm:inline-block w-[25px] text-right text-xs font-semibold text-theme-main tabular-nums">
+                <span className="hidden sm:inline-block w-[1.5625rem] text-right text-xs font-semibold text-theme-main tabular-nums">
                   {pick.probabilityPercent.toFixed(0)}%
                 </span>
               </div>
@@ -348,7 +352,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             {marketFilter === 'OVER_UNDER' ? (
               <>
                 <span
-                  className={`w-[32px] sm:w-[36px] h-[21px] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[2rem] sm:w-[2.25rem] h-[1.3125rem] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     over25 && over25 >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                       : 'text-theme-sub font-normal'
@@ -357,7 +361,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                   {over25 !== null ? over25.toFixed(0) : '-'}
                 </span>
                 <span
-                  className={`w-[32px] sm:w-[36px] h-[21px] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[2rem] sm:w-[2.25rem] h-[1.3125rem] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     under25 && under25 >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                       : 'text-theme-sub font-normal'
@@ -369,7 +373,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             ) : marketFilter === 'BTTS' ? (
               <>
                 <span
-                  className={`w-[32px] sm:w-[36px] h-[21px] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[2rem] sm:w-[2.25rem] h-[1.3125rem] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     bttsYes && bttsYes >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                       : 'text-theme-sub font-normal'
@@ -378,7 +382,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                   {bttsYes !== null ? bttsYes.toFixed(0) : '-'}
                 </span>
                 <span
-                  className={`w-[32px] sm:w-[36px] h-[21px] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[2rem] sm:w-[2.25rem] h-[1.3125rem] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     bttsNo && bttsNo >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                       : 'text-theme-sub font-normal'
@@ -390,7 +394,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             ) : (
               <>
                 <span
-                  className={`w-[27px] sm:w-[30px] h-[21px] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] h-[1.3125rem] flex items-center justify-center md:justify-end gap-1 md:px-1.5 rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     homeProb && homeProb >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                       : homeProb && homeProb >= 35
@@ -398,10 +402,18 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       : 'text-theme-sub font-normal'
                   }`}
                 >
-                  {homeProb !== null ? homeProb.toFixed(0) : '-'}
+                  <span>{homeProb !== null ? homeProb.toFixed(0) : '-'}</span>
+                  {homeTrend && homeProb !== null && (
+                    <FormSparkline
+                      trend={homeTrend}
+                      teamName={fixture.homeTeam}
+                      size="xs"
+                      className="hidden md:inline-flex"
+                    />
+                  )}
                 </span>
                 <span
-                  className={`w-[27px] sm:w-[30px] h-[21px] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[1.625rem] sm:w-[1.875rem] h-[1.3125rem] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     drawProb && drawProb >= 35
                       ? 'bg-amber-500/12 text-theme-warning font-semibold'
                       : 'text-theme-sub font-normal'
@@ -410,7 +422,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                   {drawProb !== null ? drawProb.toFixed(0) : '-'}
                 </span>
                 <span
-                  className={`w-[27px] sm:w-[30px] h-[21px] flex items-center justify-center rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  className={`w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] h-[1.3125rem] flex items-center justify-center md:justify-end gap-1 md:px-1.5 rounded-full text-sm whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     awayProb && awayProb >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                       : awayProb && awayProb >= 35
@@ -418,7 +430,15 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       : 'text-theme-sub font-normal'
                   }`}
                 >
-                  {awayProb !== null ? awayProb.toFixed(0) : '-'}
+                  <span>{awayProb !== null ? awayProb.toFixed(0) : '-'}</span>
+                  {awayTrend && awayProb !== null && (
+                    <FormSparkline
+                      trend={awayTrend}
+                      teamName={fixture.awayTeam}
+                      size="xs"
+                      className="hidden md:inline-flex"
+                    />
+                  )}
                 </span>
               </>
             )}
@@ -454,18 +474,18 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
         </div>
       ) : isPercentageSortActive ? (
         <div className="rounded-2xl overflow-hidden bg-theme-card transition-colors">
-          <div className="bg-theme-card-elevated grid grid-cols-12 items-center px-2.5 sm:px-3 py-1.5 gap-1.5 select-none min-h-[38px]">
-            <div className="col-span-6 sm:col-span-6 flex items-center gap-1.5 min-w-0 pr-1">
+          <div className="bg-theme-card-elevated flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-1.5 select-none min-h-[2.375rem]">
+            <div className="flex-1 flex items-center gap-1.5 min-w-0 pr-1">
               <span className="truncate whitespace-nowrap font-semibold text-base tracking-[-0.01em] text-theme-main">Matches</span>
             </div>
-            <div className="col-span-6 sm:col-span-6 flex items-center justify-end gap-1.5 sm:gap-2.5 shrink-0">
-              <div className="w-[66px] sm:w-[100px] flex items-center justify-center shrink-0">
+            <div className="flex items-center justify-end gap-1 sm:gap-2.5 shrink-0">
+              <div className="w-[3.75rem] sm:w-[6.25rem] flex items-center justify-center shrink-0">
                 <button
                   type="button"
                   onClick={() =>
                     onSelectSortBy?.(sortBy === 'PROB_DESC' ? 'PROB_ASC' : 'PROB_DESC')
                   }
-                  className="h-[24px] flex items-center justify-center gap-1 tabular-nums text-2xs font-medium text-theme-sub hover:text-theme-primary cursor-pointer rounded-lg px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                  className="h-[1.5rem] flex items-center justify-center gap-1 tabular-nums text-2xs font-medium text-theme-sub hover:text-theme-primary cursor-pointer rounded-lg px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                   title="Sort by Model Pick Probability"
                   aria-label="Sort by Model Pick Probability"
                 >
@@ -475,13 +495,13 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
               <div className="flex items-center justify-end gap-0.5 tabular-nums text-2xs font-medium text-theme-sub shrink-0">
                 {marketFilter === 'OVER_UNDER' ? (
                   <>
-                    <span className="w-[32px] sm:w-[36px] h-[24px] flex items-center justify-center text-center">O2.5</span>
-                    <span className="w-[32px] sm:w-[36px] h-[24px] flex items-center justify-center text-center">U2.5</span>
+                    <span className="w-[2rem] sm:w-[2.25rem] h-[1.5rem] flex items-center justify-center text-center">O2.5</span>
+                    <span className="w-[2rem] sm:w-[2.25rem] h-[1.5rem] flex items-center justify-center text-center">U2.5</span>
                   </>
                 ) : marketFilter === 'BTTS' ? (
                   <>
-                    <span className="w-[32px] sm:w-[36px] h-[24px] flex items-center justify-center text-center">YES</span>
-                    <span className="w-[32px] sm:w-[36px] h-[24px] flex items-center justify-center text-center">NO</span>
+                    <span className="w-[2rem] sm:w-[2.25rem] h-[1.5rem] flex items-center justify-center text-center">YES</span>
+                    <span className="w-[2rem] sm:w-[2.25rem] h-[1.5rem] flex items-center justify-center text-center">NO</span>
                   </>
                 ) : (
                   <>
@@ -490,7 +510,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       onClick={() =>
                         onSelectSortBy?.(sortBy === 'HOME_DESC' ? 'DEFAULT' : 'HOME_DESC')
                       }
-                      className={`h-[24px] w-[27px] sm:w-[30px] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      className={`h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         sortBy === 'HOME_DESC' ? 'text-theme-primary font-semibold' : ''
                       }`}
                       title="Sort by Home Win %"
@@ -503,7 +523,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       onClick={() =>
                         onSelectSortBy?.(sortBy === 'DRAW_DESC' ? 'DEFAULT' : 'DRAW_DESC')
                       }
-                      className={`h-[24px] w-[27px] sm:w-[30px] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      className={`h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         sortBy === 'DRAW_DESC' ? 'text-theme-primary font-semibold' : ''
                       }`}
                       title="Sort by Draw %"
@@ -516,7 +536,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       onClick={() =>
                         onSelectSortBy?.(sortBy === 'AWAY_DESC' ? 'DEFAULT' : 'AWAY_DESC')
                       }
-                      className={`h-[24px] w-[27px] sm:w-[30px] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      className={`h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] flex items-center justify-center rounded-full cursor-pointer hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         sortBy === 'AWAY_DESC' ? 'text-theme-primary font-semibold' : ''
                       }`}
                       title="Sort by Away Win %"
@@ -544,7 +564,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
               <button
                 type="button"
                 onClick={handleToggleAllLeagues}
-                className="h-[24px] inline-flex items-center text-xs font-medium text-theme-sub hover:text-theme-primary hover:bg-theme-card transition-colors cursor-pointer px-2.5 rounded-full whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="h-[1.5rem] inline-flex items-center text-xs font-medium text-theme-sub hover:text-theme-primary hover:bg-theme-card transition-colors cursor-pointer px-2.5 rounded-full whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 <span>{areAllLeaguesExpanded ? 'Collapse all' : 'Expand all'}</span>
               </button>
@@ -576,7 +596,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                     onClick={() => toggleLeagueExpand(group.headerKey)}
                     aria-expanded={isExpanded}
                     aria-controls={panelId}
-                    className="w-full min-h-[34px] flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 bg-theme-card hover:bg-theme-card-elevated transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                    className="w-full min-h-[2.125rem] flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 bg-theme-card hover:bg-theme-card-elevated transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <span
@@ -586,19 +606,19 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                         {group.subDivision || group.leagueName}
                       </span>
                     </div>
-                    <span className="h-[20px] min-w-[22px] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center shrink-0">
+                    <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center shrink-0">
                       {totalGroupMatches}
                     </span>
                   </button>
                 ) : (
-                  <div className="grid grid-cols-12 items-center px-2.5 sm:px-3 py-1.5 gap-1.5 select-none transition-colors min-h-[34px] bg-theme-card-elevated">
-                    <div className="col-span-6 sm:col-span-6 flex items-center min-w-0 pr-1">
+                  <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-1.5 select-none transition-colors min-h-[2.125rem] bg-theme-card-elevated">
+                    <div className="flex-1 flex items-center min-w-0 pr-1">
                       <button
                         type="button"
                         onClick={() => toggleLeagueExpand(group.headerKey)}
                         aria-expanded={isExpanded}
                         aria-controls={panelId}
-                        className="w-full min-h-[24px] flex items-center gap-2 text-left cursor-pointer rounded-full hover:text-theme-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent min-w-0"
+                        className="w-full min-h-[1.5rem] flex items-center gap-2 text-left cursor-pointer rounded-full hover:text-theme-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent min-w-0"
                       >
                         <span className="font-semibold text-theme-main text-xs leading-snug tracking-[-0.01em] break-words">
                           {group.subDivision || group.leagueName}
@@ -609,12 +629,12 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       </button>
                     </div>
 
-                    <div className="col-span-6 sm:col-span-6 flex items-center justify-end gap-1.5 sm:gap-2.5 shrink-0">
-                      <div className="w-[66px] sm:w-[100px] flex items-center justify-center shrink-0">
+                    <div className="flex items-center justify-end gap-1 sm:gap-2.5 shrink-0">
+                      <div className="w-[3.75rem] sm:w-[6.25rem] flex items-center justify-center shrink-0">
                         <button
                           type="button"
                           onClick={() => onSelectSortBy?.('PROB_DESC')}
-                          className="h-[24px] flex items-center justify-center tabular-nums text-2xs font-medium text-theme-sub hover:text-theme-primary cursor-pointer rounded-full px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                          className="h-[1.5rem] flex items-center justify-center tabular-nums text-2xs font-medium text-theme-sub hover:text-theme-primary cursor-pointer rounded-full px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                           title="Click to sort table by Model Pick %"
                           aria-label="Sort table by Model Pick %"
                         >
@@ -624,20 +644,20 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                       <div className="flex items-center justify-end gap-0.5 tabular-nums text-2xs font-medium text-theme-sub shrink-0">
                         {marketFilter === 'OVER_UNDER' ? (
                           <>
-                            <span className="w-[32px] sm:w-[36px] h-[24px] flex items-center justify-center text-center">O2.5</span>
-                            <span className="w-[32px] sm:w-[36px] h-[24px] flex items-center justify-center text-center">U2.5</span>
+                            <span className="w-[2rem] sm:w-[2.25rem] h-[1.5rem] flex items-center justify-center text-center">O2.5</span>
+                            <span className="w-[2rem] sm:w-[2.25rem] h-[1.5rem] flex items-center justify-center text-center">U2.5</span>
                           </>
                         ) : marketFilter === 'BTTS' ? (
                           <>
-                            <span className="w-[32px] sm:w-[36px] h-[24px] flex items-center justify-center text-center">YES</span>
-                            <span className="w-[32px] sm:w-[36px] h-[24px] flex items-center justify-center text-center">NO</span>
+                            <span className="w-[2rem] sm:w-[2.25rem] h-[1.5rem] flex items-center justify-center text-center">YES</span>
+                            <span className="w-[2rem] sm:w-[2.25rem] h-[1.5rem] flex items-center justify-center text-center">NO</span>
                           </>
                         ) : (
                           <>
                             <button
                               type="button"
                               onClick={() => onSelectSortBy?.('HOME_DESC')}
-                              className="h-[24px] w-[27px] sm:w-[30px] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                              className="h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                               title="Sort by Home Win %"
                               aria-label="Sort by Home Win %"
                             >
@@ -646,7 +666,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                             <button
                               type="button"
                               onClick={() => onSelectSortBy?.('DRAW_DESC')}
-                              className="h-[24px] w-[27px] sm:w-[30px] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                              className="h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                               title="Sort by Draw %"
                               aria-label="Sort by Draw %"
                             >
@@ -655,7 +675,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                             <button
                               type="button"
                               onClick={() => onSelectSortBy?.('AWAY_DESC')}
-                              className="h-[24px] w-[27px] sm:w-[30px] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                              className="h-[1.5rem] w-[1.625rem] sm:w-[1.875rem] md:w-[4.25rem] flex items-center justify-center text-center shrink-0 hover:text-theme-primary cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                               title="Sort by Away Win %"
                               aria-label="Sort by Away Win %"
                             >

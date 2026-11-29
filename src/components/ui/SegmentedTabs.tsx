@@ -33,15 +33,15 @@ export function SegmentedTabs<T extends string = string>({
 
   const containerBg =
     variant === 'card'
-      ? 'bg-theme-card border border-theme-subdued p-[3px] rounded-full'
-      : 'bg-theme-subtle p-[3px] rounded-full';
+      ? 'bg-theme-card border border-theme-subdued p-[0.1875rem] rounded-full'
+      : 'bg-theme-subtle p-[0.1875rem] rounded-full';
 
   const containerSize =
     size === 'xs'
-      ? 'h-[30px] min-h-[30px]'
+      ? 'h-[1.875rem] min-h-[1.875rem]'
       : size === 'md'
-      ? 'h-[38px] min-h-[38px]'
-      : 'h-[34px] min-h-[34px]';
+      ? 'h-[2.375rem] min-h-[2.375rem]'
+      : 'h-[2.125rem] min-h-[2.125rem]';
 
   const btnHeight =
     size === 'xs'
@@ -81,7 +81,7 @@ export function SegmentedTabs<T extends string = string>({
             <span className="whitespace-nowrap">{item.label}</span>
             {item.count !== undefined && (
               <span
-                className={`h-[18px] min-w-[18px] px-1.5 rounded-full inline-flex items-center justify-center text-2xs leading-none tabular-nums font-semibold ${
+                className={`h-[1.125rem] min-w-[1.125rem] px-1.5 rounded-full inline-flex items-center justify-center text-2xs leading-none tabular-nums font-semibold ${
                   isActive
                     ? 'bg-black/20 text-theme-primary-text'
                     : 'bg-theme-card text-theme-main'

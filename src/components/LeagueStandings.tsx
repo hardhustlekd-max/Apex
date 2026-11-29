@@ -227,7 +227,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
   const renderGroupTable = (group: LeagueStandingGroup, showGroupHeader: boolean, groupIdx: number) => (
     <Card key={`${group.name}-${groupIdx}`} surface="default" padding="none" radius="2xl" className="overflow-hidden">
       {showGroupHeader && (
-        <div className="min-h-[32px] px-3 py-1.5 bg-theme-card-elevated flex items-center justify-between gap-2">
+        <div className="min-h-[2rem] px-3 py-1.5 bg-theme-card-elevated flex items-center justify-between gap-2">
           <span className="text-sm font-semibold text-theme-main truncate">{group.name}</span>
           <span className="text-xs font-normal text-theme-sub tabular-nums shrink-0">
             {group.table.length} teams
@@ -237,7 +237,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
       <div className="overflow-x-auto no-scrollbar">
         <table className="w-full text-left border-collapse text-sm">
           <thead>
-            <tr className="h-[32px] bg-theme-card-elevated text-2xs uppercase tracking-[0.06em] font-medium text-theme-sub">
+            <tr className="h-[2rem] bg-theme-card-elevated text-2xs uppercase tracking-[0.06em] font-medium text-theme-sub">
               <th className="py-1.5 pl-2.5 pr-1 text-center w-8 tabular-nums">#</th>
               <th className="py-1.5 px-2">Team</th>
               <th className="py-1.5 px-1 text-center w-7 tabular-nums" title="Matches Played">MP</th>
@@ -248,7 +248,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
               <th className="py-1.5 px-1 text-center w-8 tabular-nums" title="Goals Against">GA</th>
               <th className="py-1.5 px-1 text-center w-9 tabular-nums" title="Goal Difference">GD</th>
               <th className="py-1.5 px-2 text-center font-semibold text-theme-main w-10 tabular-nums" title="Points">PTS</th>
-              <th className="py-1.5 pl-1 pr-2.5 text-right w-[108px]" title="Last 5 Matches">Form</th>
+              <th className="py-1.5 pl-1 pr-2.5 text-right w-[6.75rem]" title="Last 5 Matches">Form</th>
             </tr>
           </thead>
           <tbody className="font-normal divide-y divide-[var(--border-subdued)]">
@@ -259,7 +259,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
               return (
                 <tr
                   key={`${group.name}-${row.rank}-${row.teamName}`}
-                  className={`h-[29px] transition-colors duration-150 hover:bg-theme-subtle/75 ${
+                  className={`h-[1.8125rem] transition-colors duration-150 hover:bg-theme-subtle/75 ${
                     highlightRole === 'HOME'
                       ? 'bg-theme-primary-subtle text-theme-main font-semibold'
                       : highlightRole === 'AWAY'
@@ -270,13 +270,13 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
                   <td className="py-1 pl-2.5 pr-1 text-center tabular-nums text-xs">
                     <span
                       title={row.zoneLabel || undefined}
-                      className={`inline-flex items-center justify-center w-[20px] h-[20px] rounded-full text-2xs font-bold ${badgeCls}`}
+                      className={`inline-flex items-center justify-center w-[1.25rem] h-[1.25rem] rounded-full text-2xs font-bold ${badgeCls}`}
                     >
                       {row.rank}
                     </span>
                   </td>
 
-                  <td className="py-1 px-2 min-w-[125px] max-w-[220px]">
+                  <td className="py-1 px-2 min-w-[7.8125rem] max-w-[13.75rem]">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <TeamAvatar src={row.badge} name={row.teamName} size="xs" />
                       <span className="truncate text-theme-main font-medium text-sm">
@@ -316,7 +316,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
                           <span
                             key={idx}
                             aria-label={res === 'W' ? 'Win' : res === 'D' ? 'Draw' : 'Loss'}
-                            className={`w-[17px] h-[17px] rounded-full inline-flex items-center justify-center text-2xs leading-none font-bold ${
+                            className={`w-[1.0625rem] h-[1.0625rem] rounded-full inline-flex items-center justify-center text-2xs leading-none font-bold ${
                               res === 'W'
                                 ? 'bg-theme-primary text-theme-primary-text'
                                 : res === 'D'
@@ -344,7 +344,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
   const tableArea = (
     <div className="space-y-2.5 min-w-0">
       {!compact && standingsData && (
-        <div className="min-h-[34px] flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div className="min-h-[2.125rem] flex flex-wrap items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-theme-main tracking-[-0.015em] truncate">
               {standingsData.leagueName}
@@ -367,7 +367,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
       )}
 
       {compact && standingsData && (
-        <div className="min-h-[32px] flex items-center justify-between gap-2 px-1">
+        <div className="min-h-[2rem] flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <Trophy className="w-4 h-4 text-theme-primary shrink-0" />
             <span className="text-base font-semibold text-theme-main tracking-[-0.01em] truncate">
@@ -425,7 +425,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
           surface="default"
           padding="none"
           radius="2xl"
-          className="lg:col-span-4 overflow-hidden lg:sticky lg:top-[56px]"
+          className="lg:col-span-4 overflow-hidden lg:sticky lg:top-[3.5rem]"
         >
           <div className="p-2.5 space-y-2 bg-theme-card-elevated">
             <Input
@@ -465,11 +465,11 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
             />
           </div>
 
-          <div className="max-h-[260px] lg:max-h-[calc(100vh-260px)] overflow-y-auto overscroll-contain divide-y divide-[var(--border-subdued)]">
+          <div className="max-h-[16.25rem] lg:max-h-[calc(100vh-16.25rem)] overflow-y-auto overscroll-contain divide-y divide-[var(--border-subdued)]">
             {isLoadingCatalog && catalog.length === 0 ? (
               <div className="p-2.5 space-y-1.5">
                 {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <div key={i} className="h-[34px] rounded-lg bg-theme-subtle animate-pulse" />
+                  <div key={i} className="h-[2.125rem] rounded-lg bg-theme-subtle animate-pulse" />
                 ))}
               </div>
             ) : filteredCatalog.length === 0 ? (

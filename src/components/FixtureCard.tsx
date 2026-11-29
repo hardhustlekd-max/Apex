@@ -2,7 +2,8 @@ import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Fixture } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
-import { Badge, Card, TeamAvatar } from './ui/index.js';
+import { resolveFixtureFormTrend } from '../core/formTrend.js';
+import { Badge, Card, FormSparkline, TeamAvatar } from './ui/index.js';
 
 interface FixtureCardProps {
   fixture: Fixture;
@@ -83,6 +84,17 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
 
   const isHighConfidence = Boolean(pick && pick.probabilityPercent >= 65);
   const { dateStr: localDate, timeStr: localTime } = formatMatchDateTime(fixture.matchDate, fixture.kickOffTime, fixture.timestamp);
+  const formTrend = resolveFixtureFormTrend(fixture);
+  const homeTrend = formTrend?.home;
+  const awayTrend = formTrend?.away;
+
+  const pickKey = String((pick as any)?.key || '').toUpperCase();
+  const specificMarketTrend =
+    pickKey.includes('HOME') || pickKey.includes('_1_') || pickKey.includes('_1X_')
+      ? { trend: homeTrend, teamName: fixture.homeTeam }
+      : pickKey.includes('AWAY') || pickKey.includes('_2_') || pickKey.includes('_X2_')
+      ? { trend: awayTrend, teamName: fixture.awayTeam }
+      : null;
 
   return (
     <Card
@@ -104,17 +116,17 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
         {/* Top Metadata */}
         <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden text-theme-sub">
-            <span className="font-medium text-theme-main truncate max-w-[165px] text-xs">
+            <span className="font-medium text-theme-main truncate max-w-[10.5rem] text-xs">
               {fixture.stage || fixture.leagueName}
             </span>
             <span aria-hidden="true" className="text-theme-dim shrink-0">·</span>
             {fixture.status === 'LIVE' ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/12 text-theme-danger whitespace-nowrap shrink-0">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-rose-500/12 text-theme-danger whitespace-nowrap shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-theme-live animate-pulse" />
                 <span>{fixture.minute ? `${fixture.minute}'` : 'LIVE'}</span>
               </span>
             ) : fixture.status === 'FINISHED' ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/12 text-theme-success whitespace-nowrap shrink-0">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/12 text-theme-success whitespace-nowrap shrink-0">
                 FT
               </span>
             ) : (
@@ -165,10 +177,16 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
           <div className="my-2 space-y-1">
             {marketFilter === 'DOUBLE_CHANCE' ? (
               <>
-                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub">
-                  <span className="font-semibold text-theme-main">1X · {dc1XPct.toFixed(0)}%</span>
-                  <span className="font-normal text-theme-sub">12 · {dc12Pct.toFixed(0)}%</span>
-                  <span className="font-semibold text-theme-main">X2 · {dcX2Pct.toFixed(0)}%</span>
+                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-theme-main min-w-0">
+                    <span>1X · {dc1XPct.toFixed(0)}%</span>
+                    {homeTrend && <FormSparkline trend={homeTrend} teamName={fixture.homeTeam} size="sm" />}
+                  </span>
+                  <span className="font-normal text-theme-sub shrink-0">12 · {dc12Pct.toFixed(0)}%</span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-theme-main min-w-0 justify-end">
+                    {awayTrend && <FormSparkline trend={awayTrend} teamName={fixture.awayTeam} size="sm" />}
+                    <span>X2 · {dcX2Pct.toFixed(0)}%</span>
+                  </span>
                 </div>
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
@@ -220,7 +238,16 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
               <>
                 <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
                   <span className="font-semibold text-theme-main truncate">{pick.label}</span>
-                  <span className="font-semibold text-theme-primary shrink-0">{pick.probabilityFormatted}</span>
+                  <span className="inline-flex items-center gap-1.5 shrink-0">
+                    {specificMarketTrend?.trend && (
+                      <FormSparkline
+                        trend={specificMarketTrend.trend}
+                        teamName={specificMarketTrend.teamName}
+                        size="sm"
+                      />
+                    )}
+                    <span className="font-semibold text-theme-primary">{pick.probabilityFormatted}</span>
+                  </span>
                 </div>
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full overflow-hidden">
                   <div
@@ -232,10 +259,16 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
               </>
             ) : (
               <>
-                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub">
-                  <span className="font-semibold text-theme-main">1 · {homePct.toFixed(0)}%</span>
-                  <span className="font-normal text-theme-sub">X · {drawPct.toFixed(0)}%</span>
-                  <span className="font-semibold text-theme-main">2 · {awayPct.toFixed(0)}%</span>
+                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-theme-main min-w-0">
+                    <span>1 · {homePct.toFixed(0)}%</span>
+                    {homeTrend && <FormSparkline trend={homeTrend} teamName={fixture.homeTeam} size="sm" />}
+                  </span>
+                  <span className="font-normal text-theme-sub shrink-0">X · {drawPct.toFixed(0)}%</span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-theme-main min-w-0 justify-end">
+                    {awayTrend && <FormSparkline trend={awayTrend} teamName={fixture.awayTeam} size="sm" />}
+                    <span>2 · {awayPct.toFixed(0)}%</span>
+                  </span>
                 </div>
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div

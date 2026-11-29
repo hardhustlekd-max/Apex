@@ -346,7 +346,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
       {/* Full-Page Top Bar */}
       <header className="bg-theme-card border-b border-theme-subdued shrink-0 pt-[env(safe-area-inset-top)]">
         <div className="max-w-4xl mx-auto w-full px-3 sm:px-5">
-          <div className="min-h-[48px] flex items-center justify-between gap-2">
+          <div className="min-h-[3rem] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
@@ -437,7 +437,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
 
             {/* Live Database Metrics Overview */}
             <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-              <div className="min-h-[34px] px-3.5 pt-2.5 pb-1.5 flex items-center">
+              <div className="min-h-[2.125rem] px-3.5 pt-2.5 pb-1.5 flex items-center">
                 <SectionHeader
                   title="Database Metrics"
                   icon={<Database className="w-3.5 h-3.5" />}
@@ -487,7 +487,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
 
             {/* Scraper Engine & Circuit Breaker Diagnostics Card */}
             <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-              <div className="min-h-[34px] px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 flex-wrap">
+              <div className="min-h-[2.125rem] px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 flex-wrap">
                 <SectionHeader
                   title="Scraper Health"
                   icon={<Cpu className="w-3.5 h-3.5" />}
@@ -507,7 +507,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
               {scraperStatus?.mirrors && scraperStatus.mirrors.length > 0 && (
                 <div className="divide-y divide-[var(--border-subdued)] text-sm">
                   {scraperStatus.mirrors.map((m: any, idx: number) => (
-                    <div key={idx} className="min-h-[32px] px-3.5 py-1.5 flex items-center justify-between gap-2">
+                    <div key={idx} className="min-h-[2rem] px-3.5 py-1.5 flex items-center justify-between gap-2">
                       <span className="truncate text-theme-main font-medium">{m.name}</span>
                       <span className={`text-xs font-semibold shrink-0 ${isScrapingActive ? 'text-theme-primary' : 'text-theme-warning'}`}>
                         {m.status}
@@ -520,7 +520,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
 
             {/* Storage Status Section (flattened - single card) */}
             <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-              <div className="min-h-[34px] px-3.5 pt-2.5 pb-1.5 flex items-center">
+              <div className="min-h-[2.125rem] px-3.5 pt-2.5 pb-1.5 flex items-center">
                 <SectionHeader
                   title="Storage Status"
                   icon={<Server className="w-3.5 h-3.5" />}
@@ -608,7 +608,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                     Reset existing data before sync
                   </span>
                   {resetFullSyncData && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-theme-warning">
+                    <span className="inline-flex items-center gap-1 text-2xs font-semibold text-theme-warning">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       Wipes DB &amp; cache
                     </span>
@@ -701,7 +701,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                     Reset existing prediction data
                   </span>
                   {resetCalcData && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-theme-warning">
+                    <span className="inline-flex items-center gap-1 text-2xs font-semibold text-theme-warning">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       Clears stored predictions
                     </span>
@@ -755,7 +755,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
 
             {/* Dedicated Card: Volatile Competitions & High Parity Exclusions */}
             <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-              <div className="min-h-[38px] px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 flex-wrap">
+              <div className="min-h-[2.375rem] px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 flex-wrap">
                 <SectionHeader
                   title="Volatile Leagues Filter & Exclusions"
                   size="sm"
@@ -830,7 +830,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
 
             {/* Calibration Card: League Volatility Coefficient (V_L) - ALL LEAGUES LISTED */}
             <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
-              <div className="min-h-[38px] px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 flex-wrap">
+              <div className="min-h-[2.375rem] px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 flex-wrap">
                 <SectionHeader
                   title="League Volatility Calibration (V_L)"
                   size="sm"
@@ -932,7 +932,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                             ) : (
                               filtered.map((row) => (
                                 <tr key={row.league_id} className="hover:bg-theme-card">
-                                  <td className="px-3 py-1.5 font-medium text-theme-main max-w-[190px] truncate">
+                                  <td className="px-3 py-1.5 font-medium text-theme-main max-w-[11.875rem] truncate">
                                     {row.league_name}
                                   </td>
                                   <td className="px-2 py-1.5 text-right text-theme-sub">{row.matches_evaluated}</td>
@@ -1018,27 +1018,27 @@ export const SettingPage: React.FC<SettingPageProps> = ({
             <Card surface="elevated" padding="sm" radius="2xl" className="sm:p-3.5 space-y-2">
               <SectionHeader title="Market Categories" size="sm" />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm font-normal text-theme-main">
-                <div className="min-h-[28px] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-sm bg-amber-400 shrink-0" />
                   <span>1X2 Match Outcomes</span>
                 </div>
-                <div className="min-h-[28px] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-sm bg-emerald-400 shrink-0" />
                   <span>Goals Over/Under (1.5, 2.5, 3.5, 4.5)</span>
                 </div>
-                <div className="min-h-[28px] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-sm bg-indigo-400 shrink-0" />
                   <span>Both Teams to Score (BTTS)</span>
                 </div>
-                <div className="min-h-[28px] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-sm bg-sky-400 shrink-0" />
                   <span>Double Chance &amp; Draw No Bet</span>
                 </div>
-                <div className="min-h-[28px] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-sm bg-rose-400 shrink-0" />
                   <span>Combo Bet Markets (Result/DC/BTTS + Goals)</span>
                 </div>
-                <div className="min-h-[28px] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-sm bg-violet-400 shrink-0" />
                   <span>Team Goals, Win to Nil &amp; Specials</span>
                 </div>
@@ -1062,7 +1062,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => theme !== 'light' && onToggleTheme()}
-                  className={`h-[34px] px-3.5 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[2.125rem] px-3.5 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'light'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
                       : 'bg-theme-card text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
@@ -1074,7 +1074,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => theme !== 'dark' && onToggleTheme()}
-                  className={`h-[34px] px-3.5 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[2.125rem] px-3.5 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'dark'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
                       : 'bg-theme-card text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
@@ -1226,7 +1226,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                           title={`Apply ${t.name} in Light mode`}
                         >
                           <AppLogo variant={t.id as AppLogoVariant} mode="light" size={28} />
-                          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-700">Light</span>
+                          <span className="text-[0.5625rem] font-bold uppercase tracking-wider text-slate-700">Light</span>
                         </button>
                         <button
                           type="button"
@@ -1243,7 +1243,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                           title={`Apply ${t.name} in Dark mode`}
                         >
                           <AppLogo variant={t.id as AppLogoVariant} mode="dark" size={28} />
-                          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-200">Dark</span>
+                          <span className="text-[0.5625rem] font-bold uppercase tracking-wider text-slate-200">Dark</span>
                         </button>
                       </div>
                     </div>
@@ -1258,7 +1258,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
       </div>
 
       {/* Full-Page Footer Action Bar */}
-      <footer className="bg-theme-card border-t border-theme-subdued shrink-0 px-3 sm:px-5 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)]">
+      <footer className="bg-theme-card border-t border-theme-subdued shrink-0 px-3 sm:px-5 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)]">
         <div className="max-w-4xl mx-auto w-full flex items-center justify-end gap-2">
           <Button variant="subtle" size="sm" onClick={onClose}>
             Close

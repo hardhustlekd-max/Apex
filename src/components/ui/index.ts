@@ -48,3 +48,6 @@ export type { SavedOverlayToastProps } from './SavedOverlayToast.js';
 
 export { AppLogo, LOGO_PALETTES } from './AppLogo.js';
 export type { AppLogoProps, AppLogoVariant } from './AppLogo.js';
+
+export { FormSparkline } from './FormSparkline.js';
+export type { FormSparklineProps } from './FormSparkline.js';

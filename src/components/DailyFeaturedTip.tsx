@@ -217,13 +217,13 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
   }, [uniqueMatchComboTips]);
 
   if (isLoading) {
-    return <LoadingState variant="spinner" minHeight="min-h-[124px]" label="Loading tips..." />;
+    return <LoadingState variant="spinner" minHeight="min-h-[7.75rem]" label="Loading tips..." />;
   }
 
   if (tips.length === 0) {
     return (
       <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[40px] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2">
+        <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2">
           <SectionHeader
             title="Today's Featured Tips"
             icon={<Award className="w-4 h-4" />}
@@ -256,7 +256,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
       </div>
 
       <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[40px] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
+        <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             <SectionHeader
               title="Today's Featured Tips"
@@ -303,7 +303,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                       }))
                     )
                   }
-                  className={`h-[30px] px-3 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[1.875rem] px-3 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     allInSlip
                       ? 'bg-theme-primary text-theme-primary-text'
                       : 'bg-theme-primary/15 text-theme-primary hover:bg-theme-primary hover:text-theme-primary-text'
@@ -338,7 +338,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
             return (
               <div key={tipKey} className="bg-theme-card">
                 {/* Tip Header Row */}
-                <div className="min-h-[58px] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-theme-card-elevated transition-colors group">
+                <div className="min-h-[3.625rem] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-theme-card-elevated transition-colors group">
                   <div
                     role="button"
                     tabIndex={0}
@@ -395,7 +395,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                         }}
                         aria-expanded={isExpanded}
                         aria-controls={accordionId}
-                        className={`h-[30px] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                        className={`h-[1.875rem] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isExpanded
                             ? 'bg-theme-primary/15 text-theme-primary'
                             : 'bg-theme-subtle text-theme-sub hover:text-theme-main hover:bg-theme-card-elevated'
@@ -424,7 +424,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                               score: fixture.score,
                             });
                           }}
-                          className={`h-[30px] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          className={`h-[1.875rem] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                             isTipSelected
                               ? 'bg-theme-primary text-theme-primary-text'
                               : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/10 hover:text-theme-primary'
@@ -490,7 +490,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                                       [tipKey]: sub.id,
                                     }))
                                   }
-                                  className={`h-[24px] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                                  className={`h-[1.5rem] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                                     isSubActive
                                       ? 'bg-theme-primary text-theme-primary-text'
                                       : 'text-theme-sub hover:text-theme-main'
@@ -513,7 +513,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                           No combo options
                         </div>
                       ) : (
-                        <div className="px-3 pb-3 pt-1 grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-[360px] overflow-y-auto overscroll-contain">
+                        <div className="px-3 pb-3 pt-1 grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-[22.5rem] overflow-y-auto overscroll-contain">
                           {filteredComboOptions.map((combo) => {
                             const comboProbPct = (combo.market.probability * 100).toFixed(1);
                             const isComboSelected = selectedSelections.some(
@@ -559,7 +559,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                                         score: fixture.score,
                                       })
                                     }
-                                    className={`h-[26px] px-2.5 rounded-full text-2xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                                    className={`h-[1.625rem] px-2.5 rounded-full text-2xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                                       isComboSelected
                                         ? 'bg-theme-primary text-theme-primary-text'
                                         : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15 hover:text-theme-primary'

@@ -24,10 +24,10 @@ export const Select: React.FC<SelectProps> = ({
 }) => {
   const sizeCls =
     selectSize === 'xs'
-      ? 'h-[26px] min-h-[26px] px-2 text-xs pr-6'
+      ? 'h-[1.625rem] min-h-[1.625rem] px-2 text-xs pr-6'
       : selectSize === 'sm'
-      ? 'h-[30px] min-h-[30px] px-2.5 text-sm pr-7'
-      : 'h-[34px] min-h-[34px] px-3 text-base pr-7';
+      ? 'h-[1.875rem] min-h-[1.875rem] px-2.5 text-sm pr-7'
+      : 'h-[2.125rem] min-h-[2.125rem] px-3 text-base pr-7';
   const bgCls =
     surface === 'card'
       ? 'bg-theme-card border border-theme-subdued'

@@ -66,7 +66,7 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         {/* Header */}
-        <div className="min-h-[38px] px-3 py-1.5 bg-theme-card-elevated flex items-center justify-between gap-2 shrink-0">
+        <div className="min-h-[2.375rem] px-3 py-1.5 bg-theme-card-elevated flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {icon && (
               <span className="text-theme-primary shrink-0 flex items-center justify-center">
@@ -85,7 +85,7 @@ export const Modal: React.FC<ModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-[30px] h-[30px] rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors cursor-pointer flex items-center justify-center active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors cursor-pointer flex items-center justify-center active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               aria-label={closeLabel}
             >
               <X className="w-4 h-4 stroke-[2.25]" />
