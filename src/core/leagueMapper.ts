@@ -333,3 +333,68 @@ export function isExcludedLeague(
 
   return false;
 }
+
+export type LeagueScoringTier =
+  | 'SENIOR_11V11'
+  | 'WOMEN_SENIOR'
+  | 'YOUTH_ACADEMY'
+  | 'NOVELTY_SMALL_SIDED';
+
+const NOVELTY_SMALL_SIDED_PATTERN =
+  /\b(?:kings?\s*(?:league|cup|world)|baller\s*league|icon\s*league|7v7|6v6|futsal|indoor)\b/i;
+const YOUTH_ACADEMY_PATTERN =
+  /\b(?:u\s*1[4-9]|u\s*2[0-3]|under\s*1[4-9]|under\s*2[0-3]|youth|junior|academy|reserve(?:s|\s+league)?|primavera|next\s*gen|development\s+league|elite\s+league\s+u20)\b/i;
+const WOMEN_SENIOR_PATTERN =
+  /\b(?:women|woman|femenina|feminin[ae]?|frauen|vrouwen|damer|kvinner|nwsl|wsl|sznl\s+women|liga\s*f|we\s+league)\b/i;
+
+/**
+ * Segregates high-variance novelty small-sided leagues, youth/reserve tiers,
+ * and women's competitions from standard senior 11v11 men's baselines.
+ */
+export function classifyLeagueTier(
+  league?: string | null,
+  leagueName?: string | null,
+  stage?: string | null
+): LeagueScoringTier {
+  const text = [league, leagueName, stage]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!text) return 'SENIOR_11V11';
+  if (NOVELTY_SMALL_SIDED_PATTERN.test(text)) return 'NOVELTY_SMALL_SIDED';
+  if (YOUTH_ACADEMY_PATTERN.test(text)) return 'YOUTH_ACADEMY';
+  if (WOMEN_SENIOR_PATTERN.test(text) || /\bw$/i.test(text)) return 'WOMEN_SENIOR';
+  return 'SENIOR_11V11';
+}
+
+const FRIENDLY_COMP_PATTERN = /\b(?:friendly|friendlies|club\s+friendly)\b/i;
+const NEUTRAL_OR_CUP_COMP_PATTERN =
+  /\b(?:nations\s+league|qualification|qualifiers|world\s+cup|euro\s+u|afcon|africa\s+cup|asian\s+cup|concacaf|copa\s+america|play\s*offs?|play-?in|preliminary|trophy|fa\s+cup|copa|pokal|coupe|coppa)\b/i;
+
+/**
+ * Returns empirical home-advantage dampening scale by competition format.
+ * Standard domestic home/away leagues = 1.00; cups & qualifiers = 0.72; friendlies = 0.50.
+ */
+export function getCompetitionHomeAdvantageScale(
+  league?: string | null,
+  leagueName?: string | null,
+  stage?: string | null
+): number {
+  const text = [league, leagueName, stage]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!text) return 1.0;
+  if (FRIENDLY_COMP_PATTERN.test(text)) return 0.50;
+  if (NEUTRAL_OR_CUP_COMP_PATTERN.test(text)) return 0.72;
+  return 1.0;
+}
+

@@ -29,6 +29,12 @@ import {
 import { getCurrentSeason, normalizeDateStr } from './dateUtils.js';
 import { resolveTeamSide, resolveFixtureAlignment, teamMatchScore, getTeamHistoricalMatches } from './feedParser.js';
 import { computeTeamEloTrend } from './eloTrend.js';
+import {
+  classifyLeagueTier,
+  getCompetitionHomeAdvantageScale,
+  LeagueScoringTier,
+  matchesLeague,
+} from './leagueMapper.js';
 
 export interface StandingsStrengthEntry {
   teamName: string;
@@ -70,8 +76,16 @@ export interface HybridStrengthResolution {
  */
 export class ApexEngine {
   private static universeGoalAvgCache = new WeakMap<HistoricalMatch[], { homeAvg: number; awayAvg: number }>();
+  private static tierGoalAvgCache = new WeakMap<HistoricalMatch[], Map<LeagueScoringTier, { homeAvg: number; awayAvg: number }>>();
   private static teamSortedHistoryCache = new WeakMap<HistoricalMatch[], Map<string, HistoricalMatch[]>>();
   private static dateMsCache = new Map<string, number>();
+
+  private static readonly CANONICAL_TIER_BASELINES: Record<LeagueScoringTier, { homeAvg: number; awayAvg: number }> = {
+    SENIOR_11V11: { homeAvg: 1.44, awayAvg: 1.16 },
+    WOMEN_SENIOR: { homeAvg: 1.58, awayAvg: 1.24 },
+    YOUTH_ACADEMY: { homeAvg: 1.66, awayAvg: 1.34 },
+    NOVELTY_SMALL_SIDED: { homeAvg: 3.10, awayAvg: 2.75 },
+  };
 
   private static getDateMs(dateStr?: string): number {
     if (!dateStr) return 0;
@@ -131,6 +145,57 @@ export class ApexEngine {
     };
     this.universeGoalAvgCache.set(matches, cached);
     return cached;
+  }
+
+  /**
+   * Computes tier-isolated scoring averages excluding extreme outlier blowouts and novelty leagues,
+   * shrunk smoothly toward domain-calibrated senior/women/youth priors.
+   */
+  public static getCleanTierBaselineAverages(
+    matches: HistoricalMatch[],
+    tier: LeagueScoringTier = 'SENIOR_11V11'
+  ): { homeAvg: number; awayAvg: number } {
+    const canonical = this.CANONICAL_TIER_BASELINES[tier] || this.CANONICAL_TIER_BASELINES.SENIOR_11V11;
+    if (!matches || matches.length === 0) return canonical;
+
+    let tierMap = this.tierGoalAvgCache.get(matches);
+    if (!tierMap) {
+      tierMap = new Map<LeagueScoringTier, { homeAvg: number; awayAvg: number }>();
+      this.tierGoalAvgCache.set(matches, tierMap);
+    }
+    const cached = tierMap.get(tier);
+    if (cached) return cached;
+
+    let totH = 0;
+    let totA = 0;
+    let cnt = 0;
+    for (const m of matches) {
+      const mTier = classifyLeagueTier(m.div, m.leagueName);
+      if (mTier !== tier) continue;
+      const hg = m.fthg || 0;
+      const ag = m.ftag || 0;
+      if (tier !== 'NOVELTY_SMALL_SIDED' && hg + ag >= 9) continue;
+      totH += hg;
+      totA += ag;
+      cnt++;
+    }
+
+    let resolved = canonical;
+    if (cnt > 0) {
+      const empH = totH / cnt;
+      const empA = totA / cnt;
+      // Blend empirical tier baseline (capped against dataset skew) with canonical 11v11 prior
+      const empWeight = tier === 'NOVELTY_SMALL_SIDED'
+        ? Math.min(0.85, cnt / (cnt + 15))
+        : Math.min(0.35, cnt / (cnt + 250));
+      resolved = {
+        homeAvg: Number(((1 - empWeight) * canonical.homeAvg + empWeight * empH).toFixed(3)),
+        awayAvg: Number(((1 - empWeight) * canonical.awayAvg + empWeight * empA).toFixed(3)),
+      };
+    }
+
+    tierMap.set(tier, resolved);
+    return resolved;
   }
 
   /**
@@ -870,7 +935,8 @@ export class ApexEngine {
   public static getTeamStrengthExpectancy(
     homeProfile: { strengthRating: number; venueModifier: number },
     awayProfile: { strengthRating: number; venueModifier: number },
-    homeAdvantageSetting = 1.12
+    homeAdvantageSetting = 1.12,
+    homeAdvantageScale = 1.0
   ): {
     homeWinExpectancy: number;
     drawExpectancy: number;
@@ -881,13 +947,13 @@ export class ApexEngine {
     const venueAway = awayProfile.strengthRating * (awayProfile.venueModifier || 1.0);
     const rawDiff = homeProfile.strengthRating - awayProfile.strengthRating;
     const dynamicHomeBonus = Math.max(
-      0.8,
-      Math.min(5.0, (homeAdvantageSetting - 1.0) * 32 * (1 / (1 + Math.exp(-(rawDiff + 8) / 16))))
+      0.3,
+      Math.min(2.6, (homeAdvantageSetting - 1.0) * 18 * homeAdvantageScale * (1 / (1 + Math.exp(-(rawDiff + 4) / 18))))
     );
     const strengthDifference = Number((venueHome + dynamicHomeBonus - venueAway).toFixed(1));
 
-    // Empirical football draw parity curve peaked at parity (27.5%)
-    const drawExpectancy = Number((0.275 * Math.exp(-Math.pow(strengthDifference / 42, 2))).toFixed(4));
+    // Calibrated football draw parity curve aligned with empirical 20-23% draw baseline
+    const drawExpectancy = Number((0.225 * Math.exp(-Math.pow(strengthDifference / 40, 2))).toFixed(4));
 
     // Calibrated logistic win expectancy (divisor 52 prevents single-streak 87% spikes)
     const homeRaw = 1 / (1 + Math.pow(10, -strengthDifference / 52));
@@ -1078,12 +1144,12 @@ export class ApexEngine {
   public static getEloWinExpectancy(
     homeElo: number,
     awayElo: number,
-    homeAdvantage = 55
+    homeAdvantage = 34
   ): { homeWinProb: number; drawProb: number; awayWinProb: number; eloDifference: number } {
     const diff = (homeElo + homeAdvantage) - awayElo;
-    const drawProb = Number((0.275 * Math.exp(-Math.pow(diff / 280, 2))).toFixed(4));
-    const homeRaw = 1 / (1 + Math.pow(10, -(diff - 20) / 400));
-    const awayRaw = 1 / (1 + Math.pow(10, (diff + 20) / 400));
+    const drawProb = Number((0.225 * Math.exp(-Math.pow(diff / 270, 2))).toFixed(4));
+    const homeRaw = 1 / (1 + Math.pow(10, -(diff - 12) / 400));
+    const awayRaw = 1 / (1 + Math.pow(10, (diff + 12) / 400));
     const remaining = Math.max(0.1, 1 - drawProb);
     const sumRaw = homeRaw + awayRaw || 1.0;
     const homeWinProb = Number(((homeRaw / sumRaw) * remaining).toFixed(4));
@@ -1183,19 +1249,19 @@ export class ApexEngine {
         const offTarget = Math.max(0, m.shotsFor - m.shotsOnTargetFor);
         matchXG = (m.shotsOnTargetFor * 0.31) + (offTarget * 0.06);
       } else {
-        matchXG = (m.goalsFor * 0.85) + 0.14;
+        matchXG = (m.goalsFor * 0.88) + 0.12;
       }
 
       if (m.shotsOnTargetAgainst !== undefined && m.shotsAgainst !== undefined) {
         const offTargetAgainst = Math.max(0, m.shotsAgainst - m.shotsOnTargetAgainst);
         matchXGA = (m.shotsOnTargetAgainst * 0.31) + (offTargetAgainst * 0.06);
       } else {
-        matchXGA = (m.goalsAgainst * 0.85) + 0.14;
+        matchXGA = (m.goalsAgainst * 0.88) + 0.12;
       }
 
       // Bound single-match extremes
-      matchXG = Math.max(0.12, Math.min(4.2, matchXG));
-      matchXGA = Math.max(0.12, Math.min(4.2, matchXGA));
+      matchXG = Math.max(0.12, Math.min(3.8, matchXG));
+      matchXGA = Math.max(0.12, Math.min(3.8, matchXGA));
 
       // 2. Hybrid opponent strength adjustment (Elo + League Standings)
       const oppResolved = this.resolveOpponentHybridStrength(m.opponent, {
@@ -1208,7 +1274,7 @@ export class ApexEngine {
       weightedOppEloSum += oppEffectiveElo * weight;
       weightedOppStrengthSum += oppResolved.hybridStrength * weight;
 
-      const oppFactor = Math.max(0.55, Math.min(1.80, Math.pow(10, (oppEffectiveElo - 1500) / 700)));
+      const oppFactor = Math.max(0.65, Math.min(1.55, Math.pow(10, (oppEffectiveElo - 1500) / 700)));
 
       const matchAdjustedXG = matchXG * oppFactor;
       const matchAdjustedXGA = matchXGA * (1 / oppFactor);
@@ -1674,11 +1740,22 @@ export class ApexEngine {
       awayElo = this.getTeamElo(awayTeam, eloRatingsMap);
     }
 
+    const leagueTier = classifyLeagueTier(
+      volatilityConfig?.leagueId,
+      volatilityConfig?.leagueName,
+      tacticalInput?.stage
+    );
+    const haScale = getCompetitionHomeAdvantageScale(
+      volatilityConfig?.leagueId,
+      volatilityConfig?.leagueName,
+      tacticalInput?.stage
+    );
     const eloDiffRaw = homeElo - awayElo;
-    // Dynamic Home Advantage scaled by Elo gap:
-    // When homeElo < awayElo (e.g. visiting top-flight favorite), home advantage dampens down towards 15
-    // When homeElo >= awayElo, home advantage is full (up to 60)
-    const homeAdvantageElo = Math.max(15, Math.min(60, Math.round(50 + eloDiffRaw * 0.08)));
+    // Dynamic Home Advantage calibrated strictly once and scaled by competition format (domestic vs cup/friendly)
+    const homeAdvantageElo = Math.max(
+      8,
+      Math.min(42, Math.round((34 + Math.max(-10, Math.min(10, eloDiffRaw * 0.04))) * haScale))
+    );
     const eloExpectancy = this.getEloWinExpectancy(homeElo, awayElo, homeAdvantageElo);
 
     const rollingWindow = settings?.rollingMatchWindow || 15;
@@ -1749,7 +1826,8 @@ export class ApexEngine {
     const csfExpectancy = this.getTeamStrengthExpectancy(
       homeCSF,
       awayCSF,
-      settings?.homeAdvantageFactor || 1.12
+      settings?.homeAdvantageFactor || 1.12,
+      haScale
     );
 
     // 2. Hybrid Opponent-Adjusted xG over 8-20 recent matches
@@ -1951,48 +2029,99 @@ export class ApexEngine {
       h2h,
     };
 
-    // League baseline scoring averages
-    let leagueHomeAvg = 1.48;
-    let leagueAwayAvg = 1.18;
-    const matchesForAvg = (leagueHistoricalMatches && leagueHistoricalMatches.length >= 5)
-      ? leagueHistoricalMatches
-      : (historicalUniverse.length > 0 ? historicalUniverse : leagueHistoricalMatches);
-    if (matchesForAvg.length > 0) {
-      const avgs = this.getUniverseGoalAverages(matchesForAvg);
-      leagueHomeAvg = Math.max(1.10, Math.min(2.10, avgs.homeAvg));
-      leagueAwayAvg = Math.max(0.90, Math.min(1.80, avgs.awayAvg));
+    // Tier-isolated clean league baseline scoring averages with Empirical Bayes shrinkage
+    const tierPrior = this.getCleanTierBaselineAverages(historicalUniverse, leagueTier);
+    let leagueMatchesOnly = leagueHistoricalMatches;
+    if (
+      volatilityConfig?.leagueId &&
+      leagueHistoricalMatches.length > 250 &&
+      historicalUniverse.length > 0 &&
+      leagueHistoricalMatches === historicalUniverse
+    ) {
+      leagueMatchesOnly = leagueHistoricalMatches.filter(
+        (m) =>
+          matchesLeague(m.div, (m as any).leagueName, volatilityConfig.leagueId) ||
+          (volatilityConfig.leagueName && matchesLeague(m.div, (m as any).leagueName, volatilityConfig.leagueName))
+      );
+    }
+    const cleanLeagueSample = leagueTier === 'NOVELTY_SMALL_SIDED'
+      ? leagueMatchesOnly
+      : leagueMatchesOnly.filter((m) => (m.fthg || 0) + (m.ftag || 0) < 9);
+
+    const LEAGUE_PRIOR_WEIGHT = 18 * vL;
+    let sumLeagueH = 0;
+    let sumLeagueA = 0;
+    for (const m of cleanLeagueSample) {
+      sumLeagueH += m.fthg || 0;
+      sumLeagueA += m.ftag || 0;
+    }
+    const mLeague = cleanLeagueSample.length;
+    let leagueHomeAvg = (sumLeagueH + LEAGUE_PRIOR_WEIGHT * tierPrior.homeAvg) / (mLeague + LEAGUE_PRIOR_WEIGHT);
+    let leagueAwayAvg = (sumLeagueA + LEAGUE_PRIOR_WEIGHT * tierPrior.awayAvg) / (mLeague + LEAGUE_PRIOR_WEIGHT);
+
+    if (leagueTier !== 'NOVELTY_SMALL_SIDED') {
+      leagueHomeAvg = Math.max(1.05, Math.min(1.90, leagueHomeAvg));
+      leagueAwayAvg = Math.max(0.85, Math.min(1.65, leagueAwayAvg));
+    } else {
+      leagueHomeAvg = Math.max(1.40, Math.min(4.00, leagueHomeAvg));
+      leagueAwayAvg = Math.max(1.20, Math.min(3.80, leagueAwayAvg));
     }
 
+    // Dampen home/away scoring asymmetry by competition format (e.g. cups, qualifiers, friendlies)
+    const rawLeagueTeamAvg = (leagueHomeAvg + leagueAwayAvg) * 0.5;
+    const rawHalfSpread = (leagueHomeAvg - leagueAwayAvg) * 0.5 * haScale;
+    leagueHomeAvg = rawLeagueTeamAvg + rawHalfSpread;
+    leagueAwayAvg = rawLeagueTeamAvg - rawHalfSpread;
+
+    // Standings season scoring-environment anchor (keeps total league goal scale current)
+    const homeGroupAvg = homeStandingsMatch ? this.computeGroupAvgGoalsPerGame(homeStandingsMatch.group.table) : 0;
+    const awayGroupAvg = awayStandingsMatch ? this.computeGroupAvgGoalsPerGame(awayStandingsMatch.group.table) : 0;
+    const activeGroupAvg =
+      homeGroupAvg > 0 && awayGroupAvg > 0
+        ? (homeGroupAvg + awayGroupAvg) * 0.5
+        : homeGroupAvg || awayGroupAvg;
+    if (activeGroupAvg > 0 && homeSnap && awaySnap) {
+      const avgPlayed = Math.min(homeSnap.played, awaySnap.played);
+      const tableEnvWeight = Math.min(0.45, (avgPlayed / (avgPlayed + 12)) * 0.50);
+      const homeShare = leagueHomeAvg / Math.max(0.1, leagueHomeAvg + leagueAwayAvg);
+      const targetTotal = 2 * activeGroupAvg;
+      const blendedTotal = (1 - tableEnvWeight) * (leagueHomeAvg + leagueAwayAvg) + tableEnvWeight * targetTotal;
+      leagueHomeAvg = blendedTotal * homeShare;
+      leagueAwayAvg = blendedTotal * (1 - homeShare);
+    }
+
+    const leagueTeamAvg = (leagueHomeAvg + leagueAwayAvg) * 0.5;
+
     // 5. Dixon-Coles Expected Goals (λ and μ) with V_L-scaled Bayesian small-sample prior shrinkage
+    // Both teams' combined-venue adjusted xG/xGA must be normalized against unified leagueTeamAvg (never asymmetric H/A denominators)
     const effectiveGoalPriorWeight = 10 * vL;
     const hShrink = homeXGProfile.rollingMatchesCount / (homeXGProfile.rollingMatchesCount + effectiveGoalPriorWeight);
     const aShrink = awayXGProfile.rollingMatchesCount / (awayXGProfile.rollingMatchesCount + effectiveGoalPriorWeight);
 
     let homeAttackPower = homeXGProfile.rollingMatchesCount > 0
-      ? 1.0 + ((homeXGProfile.adjustedXG / leagueHomeAvg) - 1.0) * hShrink
+      ? 1.0 + ((homeXGProfile.adjustedXG / leagueTeamAvg) - 1.0) * hShrink
       : 1.0;
     let awayDefensePower = awayXGProfile.rollingMatchesCount > 0
-      ? 1.0 + ((awayXGProfile.adjustedXGA / leagueHomeAvg) - 1.0) * aShrink
+      ? 1.0 + ((awayXGProfile.adjustedXGA / leagueTeamAvg) - 1.0) * aShrink
       : 1.0;
     let awayAttackPower = awayXGProfile.rollingMatchesCount > 0
-      ? 1.0 + ((awayXGProfile.adjustedXG / leagueAwayAvg) - 1.0) * aShrink
+      ? 1.0 + ((awayXGProfile.adjustedXG / leagueTeamAvg) - 1.0) * aShrink
       : 1.0;
     let homeDefensePower = homeXGProfile.rollingMatchesCount > 0
-      ? 1.0 + ((homeXGProfile.adjustedXGA / leagueAwayAvg) - 1.0) * hShrink
+      ? 1.0 + ((homeXGProfile.adjustedXGA / leagueTeamAvg) - 1.0) * hShrink
       : 1.0;
 
     // Gentle Elo rate factor (avoids double-counting with opponent-adjusted xG)
     const eloPureDiff = homeElo - awayElo;
-    const eloMultiplierHome = Math.max(0.65, Math.min(1.55, Math.pow(10, eloPureDiff / 1300)));
-    const eloMultiplierAway = Math.max(0.65, Math.min(1.55, Math.pow(10, -eloPureDiff / 1300)));
+    const eloMultiplierHome = Math.max(0.72, Math.min(1.42, Math.pow(10, eloPureDiff / 1450)));
+    const eloMultiplierAway = Math.max(0.72, Math.min(1.42, Math.pow(10, -eloPureDiff / 1450)));
 
-    // Dynamic venue scaling based on Elo differential
-    const baseHomeAdvantage = settings?.homeAdvantageFactor || 1.12;
-    const venueRatio = Math.sqrt((homeCSF.venueModifier || 1.0) / Math.max(0.85, awayCSF.venueModifier || 1.0));
-    const eloAdvantageScale = 1.0 / (1.0 + Math.exp(-(eloPureDiff + 50) / 120));
-    const dynamicHomeAdvantageFactor = 1.01 + (baseHomeAdvantage - 0.99) * Math.max(0.18, Math.min(1.15, eloAdvantageScale * 1.35));
-    const effectiveHomeAdvantage = Number(Math.max(1.02, Math.min(1.22, dynamicHomeAdvantageFactor * venueRatio)).toFixed(3));
-    const effectiveAwayBaseline = Number(Math.max(0.94, Math.min(1.04, 0.96 + (awayElo > homeElo ? Math.min(0.06, (awayElo - homeElo) / 2000) : 0))).toFixed(3));
+    // Zero-centered team venue residual (since leagueHomeAvg / leagueAwayAvg already carry empirical venue split!)
+    const userHomeDelta = ((settings?.homeAdvantageFactor ?? 1.12) - 1.12) * 0.5;
+    const venueRatioHome = Math.max(0.93, Math.min(1.07, (homeCSF.venueModifier || 1.0) + userHomeDelta));
+    const venueRatioAway = Math.max(0.93, Math.min(1.07, (awayCSF.venueModifier || 1.0) - userHomeDelta * 0.5));
+    const effectiveHomeAdvantage = Number(venueRatioHome.toFixed(3));
+    const effectiveAwayBaseline = Number(venueRatioAway.toFixed(3));
 
     const preStandingsHomeLambda =
       leagueHomeAvg *
@@ -2013,8 +2142,6 @@ export class ApexEngine {
       h2hMultiplierAway;
 
     // Standings Attack & Defense Anchoring (season GF/MP and GA/MP relative to table/group average)
-    const homeGroupAvg = homeStandingsMatch ? this.computeGroupAvgGoalsPerGame(homeStandingsMatch.group.table) : 0;
-    const awayGroupAvg = awayStandingsMatch ? this.computeGroupAvgGoalsPerGame(awayStandingsMatch.group.table) : 0;
     let attackAnchorHome = 1.0;
     let defenseAnchorHome = 1.0;
     let attackAnchorAway = 1.0;
@@ -2266,11 +2393,43 @@ export class ApexEngine {
     homeLambda = Math.max(0.22, Math.min(4.2, homeLambda));
     awayMu = Math.max(0.22, Math.min(4.2, awayMu));
 
-    // 6. Bivariate Dixon-Coles Probability Matrix (7x7 for up to 6 goals)
-    const MAX_GOALS = 6;
-    const RHO = -0.11; // Empirical Dixon-Coles correlation coefficient
+    // 6. Over-Dispersed 9x9 Bivariate Dixon-Coles Score Matrix (Gauss-Hermite LogNormal-Poisson Mixture + Low-Score Correlation)
+    // Deterministic independent rate dispersion raises empirical Clean Sheet P(0) and cures BTTS/Over-2.5 over-prediction.
+    const MAX_GOALS = 8;
+    const RHO = -0.07;
+    const sigmaDisp = Math.max(0.26, Math.min(0.48, 0.36 * vL));
+    const GH_NODES = [-2.02018287, -0.95857246, 0.0, 0.95857246, 2.02018287];
+    const GH_WEIGHTS = [0.01125741, 0.22207592, 0.53333333, 0.22207592, 0.01125741]; // w_k / sqrt(pi), sum = 1.0
+    const GH_SQRT2_SIGMA = Math.SQRT2 * sigmaDisp;
+    const meanShift = -0.5 * sigmaDisp * sigmaDisp;
+
+    const homeMarginalPoisson = new Array<number>(MAX_GOALS + 1).fill(0);
+    const awayMarginalPoisson = new Array<number>(MAX_GOALS + 1).fill(0);
+    for (let k = 0; k < GH_NODES.length; k++) {
+      const mult = Math.exp(GH_SQRT2_SIGMA * GH_NODES[k] + meanShift);
+      const w = GH_WEIGHTS[k];
+      const lamK = homeLambda * mult;
+      const muK = awayMu * mult;
+      for (let g = 0; g <= MAX_GOALS; g++) {
+        homeMarginalPoisson[g] += w * this.poissonProb(g, lamK);
+        awayMarginalPoisson[g] += w * this.poissonProb(g, muK);
+      }
+    }
+
     const matrix: number[][] = [];
     let sumTotalProb = 0;
+
+    for (let h = 0; h <= MAX_GOALS; h++) {
+      const row: number[] = new Array(MAX_GOALS + 1);
+      matrix[h] = row;
+      const pH = homeMarginalPoisson[h];
+      for (let a = 0; a <= MAX_GOALS; a++) {
+        const tau = this.dixonColesTau(h, a, homeLambda, awayMu, RHO);
+        const pJoint = pH * awayMarginalPoisson[a] * tau;
+        row[a] = pJoint;
+        sumTotalProb += pJoint;
+      }
+    }
 
     let homeWinProbRaw = 0;
     let drawProbRaw = 0;
@@ -2280,39 +2439,10 @@ export class ApexEngine {
     let over35ProbRaw = 0;
     let bttsProbRaw = 0;
 
-    const scoresList: CorrectScoreProb[] = [];
-
-    const awayProbs: number[] = new Array(MAX_GOALS + 1);
-    for (let a = 0; a <= MAX_GOALS; a++) {
-      awayProbs[a] = this.poissonProb(a, awayMu);
-    }
-
-    for (let h = 0; h <= MAX_GOALS; h++) {
-      const row: number[] = new Array(MAX_GOALS + 1);
-      matrix[h] = row;
-      const pH = this.poissonProb(h, homeLambda);
-
-      for (let a = 0; a <= MAX_GOALS; a++) {
-        const tau = this.dixonColesTau(h, a, homeLambda, awayMu, RHO);
-        const pJoint = pH * awayProbs[a] * tau;
-
-        row[a] = pJoint;
-        sumTotalProb += pJoint;
-      }
-    }
-
-    // Normalize matrix over the goal space and calculate market probabilities
     for (let h = 0; h <= MAX_GOALS; h++) {
       for (let a = 0; a <= MAX_GOALS; a++) {
         const normalizedProb = matrix[h][a] / (sumTotalProb || 1.0);
-        matrix[h][a] = Number(normalizedProb.toFixed(4));
-
-        scoresList.push({
-          homeGoals: h,
-          awayGoals: a,
-          score: `${h}-${a}`,
-          probability: Number(normalizedProb.toFixed(4)),
-        });
+        matrix[h][a] = normalizedProb;
 
         if (h > a) homeWinProbRaw += normalizedProb;
         else if (h === a) drawProbRaw += normalizedProb;
@@ -2325,10 +2455,6 @@ export class ApexEngine {
         if (h > 0 && a > 0) bttsProbRaw += normalizedProb;
       }
     }
-
-    // Sort top 5 correct scores
-    scoresList.sort((a, b) => b.probability - a.probability);
-    const topCorrectScores = scoresList.slice(0, 5);
 
     // Coherent blend: Dixon-Coles primary + Elo + CSF (raises CSF/Standings share when both teams have reliable table samples)
     const avgStandingsRel =
@@ -2448,7 +2574,7 @@ export class ApexEngine {
     awayStats.opponentAdjustedXGA = awayXGProfile.adjustedXGA;
 
     // Calibrate Over/Under and BTTS probabilities gently toward vig-removed Melbet/market lines
-    // while retaining ~75% statistical model independence for +EV edge discovery.
+    // while retaining strong statistical model independence for +EV edge discovery.
     const goalProbBlend = marketOddsWeight > 0 ? marketOddsWeight * 0.45 : 0;
     let calibratedOver15 =
       goalProbBlend > 0 && mktOver15Prob !== undefined
@@ -2462,14 +2588,112 @@ export class ApexEngine {
       goalProbBlend > 0 && mktOver35Prob !== undefined
         ? (1 - goalProbBlend) * over35ProbRaw + goalProbBlend * mktOver35Prob
         : over35ProbRaw;
-    const calibratedBtts =
-      goalProbBlend > 0 && mktBttsYesProb !== undefined
-        ? (1 - goalProbBlend) * bttsProbRaw + goalProbBlend * mktBttsYesProb
-        : bttsProbRaw;
+    const calibratedBtts = Math.max(
+      0.01,
+      Math.min(
+        0.99,
+        goalProbBlend > 0 && mktBttsYesProb !== undefined
+          ? (1 - goalProbBlend) * bttsProbRaw + goalProbBlend * mktBttsYesProb
+          : bttsProbRaw
+      )
+    );
 
     // Enforce monotonic threshold invariant: Over 1.5 >= Over 2.5 >= Over 3.5
-    calibratedOver25 = Math.min(calibratedOver15, calibratedOver25);
-    calibratedOver35 = Math.min(calibratedOver25, calibratedOver35);
+    calibratedOver15 = Math.max(0.01, Math.min(0.99, calibratedOver15));
+    calibratedOver25 = Math.max(0.01, Math.min(calibratedOver15, calibratedOver25));
+    calibratedOver35 = Math.max(0.01, Math.min(calibratedOver25, calibratedOver35));
+
+    // Iterative Proportional Fitting (IPF) Score Matrix Harmonization:
+    // Rescales the 9x9 scoreline grid so its margins match exact calibrated 1X2, Goal Bands, and BTTS
+    // ensuring 0.0% divergence for all Combos, Team Goals, Handicaps, Multi-Goals, and Correct Scores.
+    const bandTargets = [
+      Math.max(1e-4, 1 - calibratedOver15),
+      Math.max(1e-4, calibratedOver15 - calibratedOver25),
+      Math.max(1e-4, calibratedOver25 - calibratedOver35),
+      Math.max(1e-4, calibratedOver35),
+    ];
+    const bttsTargetYes = calibratedBtts;
+    const bttsTargetNo = Math.max(1e-4, 1 - calibratedBtts);
+
+    for (let iter = 0; iter < 10; iter++) {
+      // Pass A: Harmonize 1X2 partitions
+      let sumH = 0, sumD = 0, sumA = 0;
+      for (let h = 0; h <= MAX_GOALS; h++) {
+        for (let a = 0; a <= MAX_GOALS; a++) {
+          const p = matrix[h][a];
+          if (h > a) sumH += p;
+          else if (h === a) sumD += p;
+          else sumA += p;
+        }
+      }
+      const fH = sumH > 1e-6 ? Math.max(0.2, Math.min(5.0, finalHomeWin / sumH)) : 1;
+      const fD = sumD > 1e-6 ? Math.max(0.2, Math.min(5.0, finalDraw / sumD)) : 1;
+      const fA = sumA > 1e-6 ? Math.max(0.2, Math.min(5.0, finalAwayWin / sumA)) : 1;
+      for (let h = 0; h <= MAX_GOALS; h++) {
+        for (let a = 0; a <= MAX_GOALS; a++) {
+          matrix[h][a] *= h > a ? fH : h === a ? fD : fA;
+        }
+      }
+
+      // Pass B: Harmonize disjoint goal-total bands (0-1, 2, 3, 4+)
+      const bandSums = [0, 0, 0, 0];
+      for (let h = 0; h <= MAX_GOALS; h++) {
+        for (let a = 0; a <= MAX_GOALS; a++) {
+          const tot = h + a;
+          const b = tot <= 1 ? 0 : tot === 2 ? 1 : tot === 3 ? 2 : 3;
+          bandSums[b] += matrix[h][a];
+        }
+      }
+      const bandFactors = bandSums.map((s, idx) =>
+        s > 1e-6 ? Math.max(0.2, Math.min(5.0, bandTargets[idx] / s)) : 1
+      );
+      for (let h = 0; h <= MAX_GOALS; h++) {
+        for (let a = 0; a <= MAX_GOALS; a++) {
+          const tot = h + a;
+          const b = tot <= 1 ? 0 : tot === 2 ? 1 : tot === 3 ? 2 : 3;
+          matrix[h][a] *= bandFactors[b];
+        }
+      }
+
+      // Pass C: Harmonize BTTS Yes / No partitions
+      let sumBYes = 0, sumBNo = 0;
+      for (let h = 0; h <= MAX_GOALS; h++) {
+        for (let a = 0; a <= MAX_GOALS; a++) {
+          if (h > 0 && a > 0) sumBYes += matrix[h][a];
+          else sumBNo += matrix[h][a];
+        }
+      }
+      const fBYes = sumBYes > 1e-6 ? Math.max(0.2, Math.min(5.0, bttsTargetYes / sumBYes)) : 1;
+      const fBNo = sumBNo > 1e-6 ? Math.max(0.2, Math.min(5.0, bttsTargetNo / sumBNo)) : 1;
+      for (let h = 0; h <= MAX_GOALS; h++) {
+        for (let a = 0; a <= MAX_GOALS; a++) {
+          matrix[h][a] *= h > 0 && a > 0 ? fBYes : fBNo;
+        }
+      }
+    }
+
+    // Final normalization & regenerate coherent topCorrectScores from harmonized matrix
+    let normSum = 0;
+    for (let h = 0; h <= MAX_GOALS; h++) {
+      for (let a = 0; a <= MAX_GOALS; a++) {
+        normSum += matrix[h][a];
+      }
+    }
+    const scoresList: CorrectScoreProb[] = [];
+    for (let h = 0; h <= MAX_GOALS; h++) {
+      for (let a = 0; a <= MAX_GOALS; a++) {
+        const pNorm = matrix[h][a] / (normSum || 1.0);
+        matrix[h][a] = Number(pNorm.toFixed(4));
+        scoresList.push({
+          homeGoals: h,
+          awayGoals: a,
+          score: `${h}-${a}`,
+          probability: Number(pNorm.toFixed(4)),
+        });
+      }
+    }
+    scoresList.sort((a, b) => b.probability - a.probability);
+    const topCorrectScores = scoresList.slice(0, 5);
 
     const prediction: PoissonPrediction = {
       homeXG: Number(homeLambda.toFixed(2)),
@@ -2477,10 +2701,10 @@ export class ApexEngine {
       homeWinProb: Number(finalHomeWin.toFixed(3)),
       drawProb: Number(finalDraw.toFixed(3)),
       awayWinProb: Number(finalAwayWin.toFixed(3)),
-      over15Prob: Number(Math.max(0.01, Math.min(0.99, calibratedOver15)).toFixed(3)),
-      over25Prob: Number(Math.max(0.01, Math.min(0.99, calibratedOver25)).toFixed(3)),
-      over35Prob: Number(Math.max(0.01, Math.min(0.99, calibratedOver35)).toFixed(3)),
-      bttsProb: Number(Math.max(0.01, Math.min(0.99, calibratedBtts)).toFixed(3)),
+      over15Prob: Number(calibratedOver15.toFixed(3)),
+      over25Prob: Number(calibratedOver25.toFixed(3)),
+      over35Prob: Number(calibratedOver35.toFixed(3)),
+      bttsProb: Number(calibratedBtts.toFixed(3)),
       topCorrectScores,
       homeAttackStrength: Number(homeAttackPower.toFixed(2)),
       homeDefenseStrength: Number(homeDefensePower.toFixed(2)),

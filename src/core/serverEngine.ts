@@ -27,6 +27,7 @@ import {
 interface StandingsLookupIndex {
   byUrl: Map<string, LeagueStandingTable>;
   byKey: Map<string, LeagueStandingTable[]>;
+  allTables: LeagueStandingTable[];
 }
 
 export class ServerEngine {
@@ -173,9 +174,22 @@ export class ServerEngine {
     return false;
   }
 
+  private static tableContainsBothTeams(table: LeagueStandingTable, homeTeam: string, awayTeam: string): boolean {
+    if (!table || !Array.isArray(table.table) || table.table.length === 0 || !homeTeam || !awayTeam) return false;
+    let hasHome = false;
+    let hasAway = false;
+    for (const row of table.table) {
+      if (!hasHome && teamMatchScore(homeTeam, row.teamName) > 0) hasHome = true;
+      if (!hasAway && teamMatchScore(awayTeam, row.teamName) > 0) hasAway = true;
+      if (hasHome && hasAway) return true;
+    }
+    return false;
+  }
+
   public static buildStandingsLookup(tables: LeagueStandingTable[]): StandingsLookupIndex {
     const byUrl = new Map<string, LeagueStandingTable>();
     const byKey = new Map<string, LeagueStandingTable[]>();
+    const allTables: LeagueStandingTable[] = [];
 
     const addKey = (rawKey: string | undefined, table: LeagueStandingTable) => {
       if (!rawKey) return;
@@ -191,6 +205,7 @@ export class ServerEngine {
 
     for (const table of tables) {
       if (!table || !Array.isArray(table.table) || table.table.length === 0) continue;
+      allTables.push(table);
 
       const normUrl = this.normalizeStandingsUrl(table.leagueUrl);
       if (normUrl && !byUrl.has(normUrl)) {
@@ -221,7 +236,7 @@ export class ServerEngine {
       }
     }
 
-    return { byUrl, byKey };
+    return { byUrl, byKey, allTables };
   }
 
   public static resolveStandingsForFixture(
@@ -255,12 +270,29 @@ export class ServerEngine {
     }
 
     let firstCandidate: LeagueStandingTable | null = null;
+    let singleTeamCandidate: LeagueStandingTable | null = null;
     for (const key of probeKeys) {
       const candidates = lookup.byKey.get(key);
       if (!candidates) continue;
       for (const cand of candidates) {
         if (!firstCandidate) firstCandidate = cand;
-        if (this.tableContainsFixtureTeam(cand, fixture.homeTeam, fixture.awayTeam)) {
+        if (this.tableContainsBothTeams(cand, fixture.homeTeam, fixture.awayTeam)) {
+          return cand;
+        }
+        if (!singleTeamCandidate && this.tableContainsFixtureTeam(cand, fixture.homeTeam, fixture.awayTeam)) {
+          singleTeamCandidate = cand;
+        }
+      }
+    }
+
+    if (singleTeamCandidate) return singleTeamCandidate;
+
+    // 3. Fallback team-pair resolution across domestic league standings tables (skip knockout/inter-league cups)
+    const compStr = `${fixture.league || ''} ${fixture.leagueName || ''}`.toLowerCase();
+    const isCupCompetition = /\b(cup|copa|coupe|coppa|pokal|taça|taca|trophy|shield|super cup|supercup|champions league|europa league|conference league|libertadores|sudamericana|friendly|world cup|euro|nations league|qualif)\b/i.test(compStr);
+    if (!isCupCompetition) {
+      for (const cand of lookup.allTables) {
+        if (this.tableContainsBothTeams(cand, fixture.homeTeam, fixture.awayTeam)) {
           return cand;
         }
       }
@@ -289,14 +321,13 @@ export class ServerEngine {
       kickOffTime: normalizeTimeStr(fixture.kickOffTime)
     };
     let historicalContext: HistoricalMatch[];
-    if (historicalContextOverride && historicalContextOverride.length >= 5) {
+    if (historicalContextOverride !== undefined) {
       historicalContext = historicalContextOverride;
     } else {
-      const leagueMatches = allMatches.filter((m) =>
+      historicalContext = allMatches.filter((m) =>
         matchesLeague(m.div, (m as any).leagueName, f.league) ||
         matchesLeague(m.div, (m as any).leagueName, f.leagueName)
       );
-      historicalContext = leagueMatches.length >= 10 ? leagueMatches : allMatches;
     }
 
     // Dynamically calculate rest days if not already provided
@@ -606,6 +637,7 @@ export class ServerEngine {
       }
     }
 
+    db.purgeNonMelbetOddsCache();
     const cachedH2HMap = db.getAllPredictionMeasurements();
     const cachedOddsMap = db.getAllMatchOddsCache();
     const rawFeedPaths = db.getRawFeedPathsSet();
@@ -613,9 +645,12 @@ export class ServerEngine {
     const standingsLookup = this.buildStandingsLookup(allStandingsTables);
     const standingsStrengthIndex = ApexEngine.buildStandingsStrengthIndex(allStandingsTables);
 
-    // Load persisted League Volatility Coefficients (or calibrate & persist on first run)
+    // Load persisted League Volatility Coefficients (or calibrate & persist if missing / stale fallback-only)
     let volatilityRecords = db.getAllLeagueVolatilities();
-    if (volatilityRecords.length === 0 && allMatches.length > 0) {
+    if (
+      allMatches.length > 0 &&
+      (volatilityRecords.length === 0 || (allMatches.length >= 50 && volatilityRecords.every((r) => r.is_fallback)))
+    ) {
       const calibrated = computeLeagueVolatilities(allMatches, {
         temperatureAlpha: settings.volatilityTemperatureAlpha ?? 1.0,
       });
@@ -637,7 +672,7 @@ export class ServerEngine {
     const getLeagueContext = (league?: string, leagueName?: string): HistoricalMatch[] => {
       const key = `${league || ''}::${leagueName || ''}`;
       const cached = leagueContextCache.get(key);
-      if (cached) return cached;
+      if (cached !== undefined) return cached;
       const targetLeague = league && league !== 'ALL' ? league : '';
       const targetLeagueName = leagueName && leagueName !== 'ALL' ? leagueName : '';
       const filtered = (targetLeague || targetLeagueName)
@@ -647,9 +682,9 @@ export class ServerEngine {
           )
         : [];
       leagueCountCache.set(key, filtered.length);
-      const resolved = filtered.length >= 10 ? filtered : allMatches;
-      leagueContextCache.set(key, resolved);
-      return resolved;
+      // Pass strictly league-specific matches so ApexEngine.predictMatch shrinks cleanly toward clean tier baseline priors
+      leagueContextCache.set(key, filtered);
+      return filtered;
     };
 
     let predictedCount = 0;

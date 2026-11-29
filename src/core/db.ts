@@ -103,6 +103,9 @@ export class FootballDB {
       // Unconditionally purge any simulation/virtual/esports leagues from SQLite
       this.purgeSimulationLeagues();
 
+      // Remove any legacy non-Melbet cached odds entries
+      this.purgeNonMelbetOddsCache();
+
       // Evaluate pending bets against latest SQLite match results on startup
       this.evaluateBets();
 
@@ -1464,6 +1467,51 @@ export class FootballDB {
     return oddsMap;
   }
 
+  purgeNonMelbetOddsCache(): { cacheDeleted: number; upcomingCleared: number } {
+    if (!isSqliteEnabled()) return { cacheDeleted: 0, upcomingCleared: 0 };
+    let cacheDeleted = 0;
+    let upcomingCleared = 0;
+    try {
+      const cacheRows = sqliteDb
+        .prepare("SELECT fixture_id, odds_json FROM match_odds_cache")
+        .all() as Array<{ fixture_id: string; odds_json: string }>;
+      const invalidIds: string[] = [];
+      for (const row of cacheRows) {
+        if (!parseMelbetOdds(row.odds_json)) {
+          invalidIds.push(String(row.fixture_id));
+        }
+      }
+
+      const upRows = sqliteDb
+        .prepare("SELECT id, market_odds_json FROM upcoming_fixtures WHERE market_odds_json IS NOT NULL")
+        .all() as Array<{ id: string; market_odds_json: string }>;
+      const invalidUpcomingIds: string[] = [];
+      for (const row of upRows) {
+        if (!parseMelbetOdds(row.market_odds_json)) {
+          invalidUpcomingIds.push(String(row.id));
+        }
+      }
+
+      if (invalidIds.length > 0 || invalidUpcomingIds.length > 0) {
+        const tx = sqliteDb.transaction(() => {
+          const delStmt = sqliteDb.prepare("DELETE FROM match_odds_cache WHERE fixture_id = ?");
+          for (const id of invalidIds) {
+            cacheDeleted += delStmt.run(id).changes;
+          }
+          const clrStmt = sqliteDb.prepare("UPDATE upcoming_fixtures SET market_odds_json = NULL WHERE id = ?");
+          for (const id of invalidUpcomingIds) {
+            upcomingCleared += clrStmt.run(id).changes;
+          }
+        });
+        tx();
+        notifyDbMutation();
+      }
+    } catch (err: any) {
+      console.error('[FootballDB] Error purging non-Melbet odds cache:', err?.message);
+    }
+    return { cacheDeleted, upcomingCleared };
+  }
+
   saveRawFeedData(fixtureId: string, feedPath: string, rawText: string): { hasChanged: boolean } {
     if (!isSqliteEnabled() || !rawText) return { hasChanged: false };
     
@@ -1801,7 +1849,7 @@ export class FootballDB {
       const now = new Date().toISOString();
       const saveTx = sqliteDb.transaction((rows: LeagueVolatilityRecord[]) => {
         for (const r of rows) {
-          const isFallback = r.matches_evaluated < 100 || Boolean(r.is_fallback);
+          const isFallback = r.matches_evaluated < 30 || Boolean(r.is_fallback);
           const vl = isFallback
             ? 1.0
             : Math.max(0.75, Math.min(1.35, Number(r.volatility_coefficient || 1.0)));
@@ -1841,7 +1889,7 @@ export class FootballDB {
           elo_spread_iqr: Number(r.elo_spread_iqr ?? 0),
           matches_evaluated: Number(r.matches_evaluated ?? 0),
           temperature_alpha: r.temperature_alpha !== null && r.temperature_alpha !== undefined ? Number(r.temperature_alpha) : 1.0,
-          is_fallback: Boolean(r.is_fallback) || Number(r.matches_evaluated ?? 0) < 100,
+          is_fallback: Boolean(r.is_fallback) || Number(r.matches_evaluated ?? 0) < 30,
           updated_at: r.updated_at ? String(r.updated_at) : undefined,
         }));
     } catch (err: any) {
@@ -1873,7 +1921,7 @@ export class FootballDB {
         if (row) {
           if (isSimulationLeague(row.league_id, row.league_name)) return null;
           const matchesEvaluated = Number(row.matches_evaluated ?? 0);
-          const isFallback = Boolean(row.is_fallback) || matchesEvaluated < 100;
+          const isFallback = Boolean(row.is_fallback) || matchesEvaluated < 30;
           return {
             league_id: String(row.league_id),
             league_name: String(row.league_name),

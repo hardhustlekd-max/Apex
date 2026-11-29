@@ -1,4 +1,4 @@
-import { cleanStr, getLeagueAliases } from './leagueMapper.js';
+import { cleanStr, classifyLeagueTier, getLeagueAliases } from './leagueMapper.js';
 import { ApexEngine } from './poisson.js';
 import { HistoricalMatch, LeagueVolatilityRecord } from './types.js';
 
@@ -67,7 +67,7 @@ export interface LeagueVolatilityLookup {
 
 const MIN_VL = 0.75;
 const MAX_VL = 1.35;
-const MIN_MATCHES_FOR_CALIBRATION = 100;
+const MIN_MATCHES_FOR_CALIBRATION = 30;
 
 export function clipVolatility(v: number): number {
   if (!Number.isFinite(v)) return 1.0;
@@ -482,10 +482,11 @@ export function computeLeagueVolatilities(
   const eligibleLogLosses = new Map<string, number>();
 
   for (const [lid, bucket] of byLeague.entries()) {
-    const warmup = bucket.allSamples.length >= minMatches ? 15 : 0;
+    const warmup = bucket.allSamples.length >= minMatches ? Math.min(12, Math.floor(bucket.allSamples.length * 0.2)) : 0;
     bucket.evalSamples = bucket.allSamples.slice(warmup);
     const ll = computeMulticlassLogLoss(bucket.evalSamples);
-    if (bucket.allSamples.length >= minMatches) {
+    const tier = classifyLeagueTier(lid, bucket.leagueName);
+    if (bucket.allSamples.length >= minMatches && tier !== 'NOVELTY_SMALL_SIDED') {
       eligibleLogLosses.set(lid, ll);
       globalPool.push(...bucket.evalSamples);
     }
@@ -503,7 +504,10 @@ export function computeLeagueVolatilities(
     const matchesEvaluated = bucket.allSamples.length;
     const isFallback = matchesEvaluated < minMatches;
     const histLl = computeMulticlassLogLoss(bucket.evalSamples);
-    const vL = isFallback ? 1.0 : clipVolatility(histLl / Math.max(0.25, globalLogLoss));
+    const rawRatio = histLl / Math.max(0.25, globalLogLoss);
+    const evalN = bucket.evalSamples.length;
+    const shrunkRatio = (evalN * rawRatio + 35 * 1.0) / Math.max(1, evalN + 35);
+    const vL = isFallback ? 1.0 : clipVolatility(shrunkRatio);
 
     let eloIqr = 0;
     const leagueEloMap = finalEloByLeague.get(lid);
