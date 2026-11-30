@@ -37,7 +37,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   liveMatchesCount = 0,
 }) => {
   return (
-    <aside className="w-[12.25rem] shrink-0 hidden lg:flex flex-col h-[calc(100vh-2.625rem)] sticky top-[2.625rem] bg-theme-card border-r border-theme-subdued z-20 select-none overflow-y-auto no-scrollbar justify-between font-sans">
+    <aside className="w-[12.25rem] shrink-0 hidden lg:flex flex-col h-[calc(100vh-2.625rem)] sticky top-[2.625rem] bg-theme-glass border-r border-theme-subdued z-20 select-none overflow-y-auto no-scrollbar justify-between font-sans">
       <div className="p-2.5 space-y-4">
         {/* Primary Navigation Sections */}
         <nav aria-label="Workspace navigation" className="space-y-0.5">
@@ -165,7 +165,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
       </div>
 
       {/* Bottom Footer Controls */}
-      <div className="p-2.5 bg-theme-card-elevated">
+      <div className="p-2.5 bg-theme-card-elevated border-t border-theme-subdued">
         <div className="flex items-center gap-1.5">
           <button
             type="button"

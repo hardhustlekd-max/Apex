@@ -447,12 +447,12 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
   return (
     <div className="w-full max-w-full space-y-2.5 text-theme-main font-sans">
       {orderedFixtures.length === 0 ? (
-        <div className="p-6 text-center text-theme-sub bg-theme-card rounded-2xl font-medium text-sm">
+        <div className="p-6 text-center text-theme-sub bg-theme-card glass-surface border border-theme-subdued rounded-2xl font-medium text-sm">
           No matches found
         </div>
       ) : isPercentageSortActive ? (
-        <div className="rounded-2xl overflow-hidden bg-theme-card transition-colors">
-          <div className="bg-theme-card-elevated flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-1.5 select-none min-h-[2.375rem]">
+        <div className="rounded-2xl overflow-hidden bg-theme-card glass-surface border border-theme-subdued transition-colors">
+          <div className="bg-theme-card-elevated border-b border-theme-subdued flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-1.5 select-none min-h-[2.375rem]">
             <div className="flex-1 flex items-center gap-1.5 min-w-0 pr-1">
               <span className="truncate whitespace-nowrap font-semibold text-base tracking-[-0.01em] text-theme-main">Matches</span>
             </div>
@@ -528,7 +528,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
               <span className="w-3.5 shrink-0" aria-hidden="true" />
             </div>
           </div>
-          <div className="bg-theme-card">
+          <div className="bg-transparent">
             {paginatedFixtures.map((fixture, idx) => renderFixtureRow(fixture, true, idx))}
           </div>
         </div>
@@ -566,7 +566,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             return (
               <div
                 key={group.headerKey}
-                className="rounded-2xl overflow-hidden bg-theme-card transition-colors"
+                className="rounded-2xl overflow-hidden bg-theme-card glass-surface border border-theme-subdued transition-colors"
               >
                 {isCollapsed ? (
                   <button
@@ -574,7 +574,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                     onClick={() => toggleLeagueExpand(group.headerKey)}
                     aria-expanded={isExpanded}
                     aria-controls={panelId}
-                    className="w-full min-h-[2.125rem] flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 bg-theme-card hover:bg-theme-card-elevated transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                    className="w-full min-h-[2.125rem] flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 bg-transparent hover:bg-theme-card-elevated transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <span
@@ -589,7 +589,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                     </span>
                   </button>
                 ) : (
-                  <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-1.5 select-none transition-colors min-h-[2.125rem] bg-theme-card-elevated">
+                  <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-1.5 select-none transition-colors min-h-[2.125rem] bg-theme-card-elevated border-b border-theme-subdued">
                     <div className="flex-1 flex items-center min-w-0 pr-1">
                       <button
                         type="button"

@@ -21,7 +21,7 @@ export const BottomNavDock: React.FC<BottomNavDockProps> = ({
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] left-3 right-3 z-40 lg:hidden bg-theme-card/95 backdrop-blur-md border border-theme-subdued rounded-3xl p-1.5 shadow-theme-md transition-colors font-sans"
+      className="fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] left-3 right-3 z-40 lg:hidden bg-theme-glass border border-theme-subdued rounded-3xl p-1.5 shadow-theme-md transition-colors font-sans"
     >
       <div className="max-w-md mx-auto grid grid-cols-5 gap-1 w-full">
         {NAV_ITEMS.map(({ id, label, icon: Icon, ariaLabel }) => {

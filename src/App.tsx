@@ -931,7 +931,7 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-theme-bg text-theme-main flex flex-col font-sans transition-colors">
+    <div className="min-h-screen bg-transparent text-theme-main flex flex-col font-sans transition-colors">
       {/* Toast Notification */}
       <Toast
         message={notification?.message ?? null}
@@ -1099,7 +1099,7 @@ export default function App() {
                   </div>
 
                   {/* Detail Inspector Column (Desktop Only Live Preview) */}
-                  <div className="hidden lg:block lg:col-span-5 xl:col-span-5 sticky top-[3.25rem] h-[calc(100vh-3.875rem)] rounded-2xl bg-theme-card border border-theme-subdued overflow-hidden">
+                  <div className="hidden lg:block lg:col-span-5 xl:col-span-5 sticky top-[3.25rem] h-[calc(100vh-3.875rem)] rounded-2xl bg-theme-glass border border-theme-subdued shadow-theme-md overflow-hidden">
                     <MatchDetailView
                       fixture={selectedDetailFixture}
                       isPanel={true}

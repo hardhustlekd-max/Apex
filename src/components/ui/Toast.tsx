@@ -24,7 +24,7 @@ export const Toast: React.FC<ToastProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
           onClick={onDismiss}
-          className="fixed inset-0 z-[120] bg-black/55 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-theme-overlay flex items-center justify-center p-4"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.86, y: 12 }}
@@ -35,7 +35,7 @@ export const Toast: React.FC<ToastProps> = ({
               e.stopPropagation();
               onDismiss?.();
             }}
-            className={`bg-theme-card border rounded-2xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full shadow-theme-md ${
+            className={`bg-theme-glass border rounded-2xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full shadow-theme-md ${
               type === 'danger' ? 'border-rose-500/45' : 'border-theme-accent'
             }`}
           >

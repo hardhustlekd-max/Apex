@@ -223,7 +223,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
     <>
       <aside
         aria-label="Bet slip builder tray"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:bottom-4 right-3 lg:right-4 z-50 w-[calc(100vw-1.5rem)] max-w-sm bg-theme-card border border-theme-subdued rounded-2xl shadow-theme-md overflow-hidden font-sans animate-in slide-in-from-bottom-4 duration-200"
+        className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:bottom-4 right-3 lg:right-4 z-50 w-[calc(100vw-1.5rem)] max-w-sm bg-theme-glass border border-theme-subdued rounded-2xl shadow-theme-md overflow-hidden font-sans animate-in slide-in-from-bottom-4 duration-200"
       >
         {/* Header Bar */}
         <div
@@ -236,7 +236,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
               setIsExpanded(!isExpanded);
             }
           }}
-          className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 cursor-pointer select-none"
+          className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated border-b border-theme-subdued flex items-center justify-between gap-2 cursor-pointer select-none"
         >
           <div className="flex items-center gap-2">
             <Ticket className="w-4 h-4 text-theme-primary shrink-0" />
@@ -256,7 +256,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
         </div>
 
         {isExpanded && (
-          <div className="p-3 space-y-3 bg-theme-card">
+          <div className="p-3 space-y-3 bg-transparent">
             <div className="max-h-[13.75rem] overflow-y-auto space-y-2 pr-1 no-scrollbar divide-y divide-[var(--border-subdued)]">
               {selections.map((sel) => (
                 <div key={sel.fixtureId} className="pt-2 first:pt-0 flex items-center justify-between gap-2 text-xs">

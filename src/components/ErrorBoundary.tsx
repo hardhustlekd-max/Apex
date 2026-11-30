@@ -45,8 +45,9 @@ export class ErrorBoundary extends React.Component<Props, State> {
   public override render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-theme-bg text-theme-main flex items-center justify-center p-3.5 font-sans">
-          <Card radius="2xl" padding="none" className="max-w-md w-full shadow-theme-md overflow-hidden">
+        <div className="relative overflow-hidden min-h-screen bg-theme-bg text-theme-main flex items-center justify-center p-3.5 font-sans">
+          <div aria-hidden="true" className="ambient-backdrop" />
+          <Card radius="2xl" padding="none" className="relative z-10 max-w-md w-full shadow-theme-md overflow-hidden">
             <div className="min-h-[2.375rem] px-3.5 pt-3 pb-2 bg-theme-card-elevated flex items-center gap-2.5">
               <AlertTriangle className="w-5 h-5 text-theme-primary shrink-0" />
               <div className="min-w-0">

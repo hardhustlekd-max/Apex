@@ -158,19 +158,19 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
 
       {/* Summary KPI Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="bg-theme-card rounded-2xl p-3 flex flex-col justify-between">
+        <div className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl p-3 flex flex-col justify-between">
           <span className="text-2xs font-medium uppercase tracking-[0.06em] text-theme-sub">Total Bets</span>
           <span className="text-xl font-bold text-theme-main tabular-nums mt-1">{stats.total}</span>
         </div>
-        <div className="bg-theme-card rounded-2xl p-3 flex flex-col justify-between">
+        <div className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl p-3 flex flex-col justify-between">
           <span className="text-2xs font-medium uppercase tracking-[0.06em] text-theme-sub">Pending</span>
           <span className="text-xl font-bold text-theme-warning tabular-nums mt-1">{stats.pending}</span>
         </div>
-        <div className="bg-theme-card rounded-2xl p-3 flex flex-col justify-between">
+        <div className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl p-3 flex flex-col justify-between">
           <span className="text-2xs font-medium uppercase tracking-[0.06em] text-theme-sub">Won</span>
           <span className="text-xl font-bold text-theme-success tabular-nums mt-1">{stats.won}</span>
         </div>
-        <div className="bg-theme-card rounded-2xl p-3 flex flex-col justify-between">
+        <div className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl p-3 flex flex-col justify-between">
           <span className="text-2xs font-medium uppercase tracking-[0.06em] text-theme-sub">Total Staked</span>
           <span className="text-xl font-bold text-theme-main tabular-nums mt-1 flex items-center gap-1">
             <Coins className="w-4 h-4 text-theme-primary shrink-0" />

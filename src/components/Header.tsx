@@ -24,7 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   setSearchQuery,
 }) => {
   return (
-    <header className="sticky top-0 z-30 h-[2.625rem] bg-theme-card border-b border-theme-subdued transition-colors font-sans">
+    <header className="sticky top-0 z-30 h-[2.625rem] bg-theme-glass border-b border-theme-subdued transition-colors font-sans">
       <div className="w-full max-w-7xl h-full mx-auto px-3 sm:px-4 flex items-center justify-between gap-2">
         {/* Zone 1: Brand Title */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">

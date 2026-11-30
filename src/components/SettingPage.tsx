@@ -343,8 +343,9 @@ export const SettingPage: React.FC<SettingPageProps> = ({
       aria-label="Settings Page"
       className="fixed inset-0 z-50 bg-theme-bg text-theme-main flex flex-col overflow-hidden font-sans animate-in fade-in duration-150"
     >
+      <div aria-hidden="true" className="ambient-backdrop" />
       {/* Full-Page Top Bar */}
-      <header className="bg-theme-card border-b border-theme-subdued shrink-0 pt-[env(safe-area-inset-top)]">
+      <header className="relative z-10 bg-theme-glass border-b border-theme-subdued shrink-0 pt-[env(safe-area-inset-top)]">
         <div className="max-w-4xl mx-auto w-full px-3 sm:px-5">
           <div className="min-h-[3rem] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -395,7 +396,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
       </header>
 
       {/* Full-Page Scrollable Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain">
         <div className="max-w-4xl mx-auto w-full p-3 sm:p-5 space-y-3">
         {activeTab === 'DATA' && (
           <div className="space-y-2.5">
@@ -1088,7 +1089,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
             {/* Color System Theme Selector */}
             <Card surface="elevated" padding="sm" radius="2xl" className="sm:p-3.5 space-y-2.5">
               <SectionHeader
-                title="Neon Theme Palette"
+                title="Theme Palette"
                 icon={<Sparkles className="w-3.5 h-3.5" />}
                 size="sm"
               />
@@ -1110,14 +1111,16 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                       }}
                       className={`group relative rounded-2xl overflow-hidden transition-all duration-150 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         isSelected
-                          ? 'bg-theme-card ring-2 ring-theme-accent'
-                          : 'bg-theme-card hover:bg-theme-subtle/50'
+                          ? 'bg-theme-card glass-surface ring-2 ring-theme-accent'
+                          : 'bg-theme-card glass-surface border border-theme-subdued hover:bg-theme-subtle/50'
                       }`}
                     >
-                      {/* Flat Theme Accent Strip Header */}
+                      {/* Theme Accent Gradient Strip Header */}
                       <div
                         className="h-1.5 w-full"
-                        style={{ backgroundColor: t.previewColors.primary }}
+                        style={{
+                          background: `linear-gradient(90deg, ${t.previewColors.primary}, ${t.previewColors.modelPick})`,
+                        }}
                       />
 
                       <div className="p-2.5 space-y-1.5">
@@ -1258,7 +1261,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
       </div>
 
       {/* Full-Page Footer Action Bar */}
-      <footer className="bg-theme-card border-t border-theme-subdued shrink-0 px-3 sm:px-5 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)]">
+      <footer className="relative z-10 bg-theme-glass border-t border-theme-subdued shrink-0 px-3 sm:px-5 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)]">
         <div className="max-w-4xl mx-auto w-full flex items-center justify-end gap-2">
           <Button variant="subtle" size="sm" onClick={onClose}>
             Close

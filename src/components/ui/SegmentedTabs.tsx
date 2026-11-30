@@ -33,8 +33,8 @@ export function SegmentedTabs<T extends string = string>({
 
   const containerBg =
     variant === 'card'
-      ? 'bg-theme-card border border-theme-subdued p-[0.1875rem] rounded-full'
-      : 'bg-theme-subtle p-[0.1875rem] rounded-full';
+      ? 'bg-theme-glass border border-theme-subdued p-[0.1875rem] rounded-full'
+      : 'bg-theme-subtle border border-theme-subdued glass-surface p-[0.1875rem] rounded-full';
 
   const containerSize =
     size === 'xs'

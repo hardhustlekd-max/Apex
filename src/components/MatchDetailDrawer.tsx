@@ -170,7 +170,7 @@ export const MatchDetailView: React.FC<MatchDetailViewProps> = ({
   if (!fixture || !safeFixture) {
     if (isPanel) {
       return (
-        <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center text-theme-sub bg-theme-card select-none">
+        <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center text-theme-sub bg-transparent select-none">
           <Target className="w-5 h-5 text-theme-primary mb-2" />
           <h4 className="font-semibold text-lg text-theme-main tracking-[-0.015em]">Select a Match</h4>
         </div>
@@ -237,7 +237,7 @@ export const MatchDetailDrawer: React.FC<{
         initial={{ y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-2xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-card flex flex-col overflow-hidden pointer-events-auto"
+        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-2xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-glass flex flex-col overflow-hidden pointer-events-auto"
       >
         <MatchDetailView
           fixture={displayFixture}
@@ -891,7 +891,7 @@ const MatchDetailDrawerContent: React.FC<{
   ];
 
   const panelContainer = (
-    <div className="bg-theme-card text-theme-main flex flex-col overflow-hidden select-none h-full w-full rounded-none font-sans">
+    <div className="bg-transparent text-theme-main flex flex-col overflow-hidden select-none h-full w-full rounded-none font-sans">
       {/* Flat Minimal Header Band */}
       <div
         className={`bg-theme-card-elevated border-b border-theme-subdued px-3 sm:px-3.5 pb-1.5 shrink-0 ${
