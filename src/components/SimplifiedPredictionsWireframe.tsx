@@ -167,11 +167,9 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
         if (homeProb !== null && drawProb !== null && awayProb !== null) {
           const dc1X = Math.min(99, homeProb + drawProb);
           const dcX2 = Math.min(99, awayProb + drawProb);
-          const dc12 = Math.min(99, homeProb + awayProb);
           const bestDc = [
             { sl: '1X', label: `${fixture.homeTeam} or Draw (1X)`, pct: dc1X },
             { sl: 'X2', label: `Draw or ${fixture.awayTeam} (X2)`, pct: dcX2 },
-            { sl: '12', label: `${fixture.homeTeam} or ${fixture.awayTeam} (12)`, pct: dc12 },
           ].sort((a, b) => b.pct - a.pct)[0];
           return {
             type: bestDc.sl,

@@ -101,7 +101,6 @@ export const SPECIFIC_MARKET_OPTIONS_BY_CATEGORY: Record<
   DOUBLE_CHANCE: [
     { key: 'DOUBLE_CHANCE_1X', label: 'Home or Draw (1X)' },
     { key: 'DOUBLE_CHANCE_X2', label: 'Draw or Away (X2)' },
-    { key: 'DOUBLE_CHANCE_12', label: 'Home or Away (12)' },
     { key: 'DNB_HOME', label: 'Draw No Bet - Home' },
     { key: 'DNB_AWAY', label: 'Draw No Bet - Away' },
   ],

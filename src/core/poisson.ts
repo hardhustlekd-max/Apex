@@ -2778,7 +2778,6 @@ export class ApexEngine {
         case 'DRAW': return oddsObj.drawOdds;
         case 'AWAY_WIN': return oddsObj.awayOdds;
         case 'DOUBLE_CHANCE_1X': return oddsObj.dc1XOdds;
-        case 'DOUBLE_CHANCE_12': return oddsObj.dc12Odds;
         case 'DOUBLE_CHANCE_X2': return oddsObj.dcX2Odds;
         case 'DNB_HOME': return oddsObj.dnbHomeOdds;
         case 'DNB_AWAY': return oddsObj.dnbAwayOdds;
@@ -2857,7 +2856,6 @@ export class ApexEngine {
     addMarket('DOUBLE_CHANCE_X2', `Draw or ${awayTeam} (X2)`, dcX2Prob);
 
     const dc12Prob = Number(Math.min(0.99, prediction.homeWinProb + prediction.awayWinProb).toFixed(3));
-    addMarket('DOUBLE_CHANCE_12', `${homeTeam} or ${awayTeam} (12)`, dc12Prob);
 
     // Draw No Bet (DNB)
     const dnbSum = prediction.homeWinProb + prediction.awayWinProb || 1.0;
@@ -3093,6 +3091,7 @@ export class ApexEngine {
     ]);
     const outcomeCandidates = markets.filter(
       (m) =>
+        m.key !== 'DOUBLE_CHANCE_12' &&
         !TRIVIAL_EXTREME_KEYS.has(m.key) &&
         !/(?:^|_)05(?:_|$)/.test(String(m.key).toUpperCase())
     );

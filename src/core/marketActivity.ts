@@ -109,7 +109,7 @@ function readStoredActivity(): Record<string, MarketActivityRecord> {
     const cleaned: Record<string, MarketActivityRecord> = {};
     for (const [key, val] of Object.entries(parsed as Record<string, any>)) {
       const norm = normalizeMarketKey(key);
-      if (!norm || isZeroFiveGoalsKey(norm)) continue;
+      if (!norm || isZeroFiveGoalsKey(norm) || norm === 'DOUBLE_CHANCE_12') continue;
       if (
         norm === 'MOST_LIKELY' ||
         norm === 'ALL' ||
@@ -158,7 +158,7 @@ export function resolveTrackedMarketKey(rawKey?: string | null): {
       ? { marketKey: null, isCategoryLevel: true }
       : { marketKey: rep, isCategoryLevel: true };
   }
-  if (isZeroFiveGoalsKey(k)) {
+  if (isZeroFiveGoalsKey(k) || k === 'DOUBLE_CHANCE_12') {
     return { marketKey: null, isCategoryLevel: false };
   }
   if (VALID_SPECIFIC_MARKET_KEYS.has(k) || k.startsWith('COMBO_') || k.startsWith('CORRECT_SCORE_')) {
@@ -192,7 +192,7 @@ export function recordMarketActivity(
 export function getTopPopularMarkets(limit = 3): PopularMarketEntry[] {
   const stored = readStoredActivity();
   const sortedEntries = Object.entries(stored)
-    .filter(([key, val]) => !isZeroFiveGoalsKey(key) && val.count > 0)
+    .filter(([key, val]) => !isZeroFiveGoalsKey(key) && key !== 'DOUBLE_CHANCE_12' && val.count > 0)
     .sort((a, b) => {
       if (b[1].count !== a[1].count) return b[1].count - a[1].count;
       return b[1].lastSelectedAt - a[1].lastSelectedAt;

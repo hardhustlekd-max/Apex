@@ -307,7 +307,6 @@ const MatchDetailDrawerContent: React.FC<{
         if (marketKey === 'DRAW' && mOdds.drawOdds && mOdds.drawOdds > 1.0) return { odds: mOdds.drawOdds, isMelbet: true };
         if (marketKey === 'AWAY_WIN' && mOdds.awayOdds && mOdds.awayOdds > 1.0) return { odds: mOdds.awayOdds, isMelbet: true };
         if (marketKey === 'DOUBLE_CHANCE_1X' && mOdds.dc1XOdds && mOdds.dc1XOdds > 1.0) return { odds: mOdds.dc1XOdds, isMelbet: true };
-        if (marketKey === 'DOUBLE_CHANCE_12' && mOdds.dc12Odds && mOdds.dc12Odds > 1.0) return { odds: mOdds.dc12Odds, isMelbet: true };
         if (marketKey === 'DOUBLE_CHANCE_X2' && mOdds.dcX2Odds && mOdds.dcX2Odds > 1.0) return { odds: mOdds.dcX2Odds, isMelbet: true };
         if (marketKey === 'DNB_HOME' && mOdds.dnbHomeOdds && mOdds.dnbHomeOdds > 1.0) return { odds: mOdds.dnbHomeOdds, isMelbet: true };
         if (marketKey === 'DNB_AWAY' && mOdds.dnbAwayOdds && mOdds.dnbAwayOdds > 1.0) return { odds: mOdds.dnbAwayOdds, isMelbet: true };
@@ -625,7 +624,7 @@ const MatchDetailDrawerContent: React.FC<{
     if (!currentFixture.markets || currentFixture.markets.length === 0) return [];
     const dedupedByKey = new Map<string, MarketOption>();
     for (const market of currentFixture.markets) {
-      if (/(?:^|_)05(?:_|$)/i.test(String(market.key))) continue;
+      if (/(?:^|_)05(?:_|$)/i.test(String(market.key)) || market.key === 'DOUBLE_CHANCE_12') continue;
       const existing = dedupedByKey.get(market.key);
       if (!existing || market.probability > existing.probability) {
         dedupedByKey.set(market.key, market);
@@ -1422,11 +1421,10 @@ const MatchDetailDrawerContent: React.FC<{
                           </span>
                         </div>
                       </div>
-                      {(enrichedFixture.marketOdds.dc1XOdds || enrichedFixture.marketOdds.dc12Odds || enrichedFixture.marketOdds.dcX2Odds) && (
-                        <div className="grid grid-cols-3 gap-1.5 text-center text-xs tabular-nums">
+                      {(enrichedFixture.marketOdds.dc1XOdds || enrichedFixture.marketOdds.dcX2Odds) && (
+                        <div className="grid grid-cols-2 gap-1.5 text-center text-xs tabular-nums">
                           {([
                             { key: 'DOUBLE_CHANCE_1X', label: '1X', val: enrichedFixture.marketOdds.dc1XOdds, name: `1X (${fixture.homeTeam} or Draw)` },
-                            { key: 'DOUBLE_CHANCE_12', label: '12', val: enrichedFixture.marketOdds.dc12Odds, name: '12 (Home or Away)' },
                             { key: 'DOUBLE_CHANCE_X2', label: 'X2', val: enrichedFixture.marketOdds.dcX2Odds, name: `X2 (Draw or ${fixture.awayTeam})` },
                           ]).map((dc) => (
                             <button

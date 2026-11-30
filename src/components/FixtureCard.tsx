@@ -30,7 +30,6 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
 
   const dc1XPct = Number(Math.min(99, homePct + drawPct).toFixed(1));
   const dcX2Pct = Number(Math.min(99, awayPct + drawPct).toFixed(1));
-  const dc12Pct = Number(Math.min(99, homePct + awayPct).toFixed(1));
 
   const pick = (() => {
     if (!hasPred) return null;
@@ -45,7 +44,6 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
       const bestDc = [
         { label: `${fixture.homeTeam} or Draw (1X)`, pct: dc1XPct },
         { label: `Draw or ${fixture.awayTeam} (X2)`, pct: dcX2Pct },
-        { label: `${fixture.homeTeam} or ${fixture.awayTeam} (12)`, pct: dc12Pct },
       ].sort((a, b) => b.pct - a.pct)[0];
       return {
         label: bestDc.label,
@@ -167,14 +165,18 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
               <>
                 <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
                   <span className="font-semibold text-theme-main">1X · {dc1XPct.toFixed(0)}%</span>
-                  <span className="font-normal text-theme-sub shrink-0">12 · {dc12Pct.toFixed(0)}%</span>
                   <span className="font-semibold text-theme-main">X2 · {dcX2Pct.toFixed(0)}%</span>
                 </div>
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
-                    style={{ width: `${dc1XPct}%` }}
+                    style={{ width: `${(dc1XPct / Math.max(1, dc1XPct + dcX2Pct)) * 100}%` }}
                     className="bg-theme-primary rounded-full transition-all duration-300"
                     title={`1X: ${dc1XPct.toFixed(1)}%`}
+                  />
+                  <div
+                    style={{ width: `${(dcX2Pct / Math.max(1, dc1XPct + dcX2Pct)) * 100}%` }}
+                    className="bg-theme-main/70 rounded-full transition-all duration-300"
+                    title={`X2: ${dcX2Pct.toFixed(1)}%`}
                   />
                 </div>
               </>

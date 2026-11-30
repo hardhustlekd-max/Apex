@@ -347,7 +347,7 @@ function computePrecomputedFields(
   let calcMostLikely = f.mostLikelyOutcome || pred.mostLikelyOutcome;
 
   if (hasStoredCombos && hasStoredTotals && f.markets) {
-    resolvedMarkets = f.markets.filter((m) => !isZeroFiveGoalsKey(m.key));
+    resolvedMarkets = f.markets.filter((m) => !isZeroFiveGoalsKey(m.key) && m.key !== 'DOUBLE_CHANCE_12');
   } else {
     const calc = ApexEngine.calculateMarkets(
       pred,
@@ -356,7 +356,7 @@ function computePrecomputedFields(
       f.awayTeam,
       f.marketOdds || pred.marketOdds
     );
-    resolvedMarkets = (calc.markets || []).filter((m) => !isZeroFiveGoalsKey(m.key));
+    resolvedMarkets = (calc.markets || []).filter((m) => !isZeroFiveGoalsKey(m.key) && m.key !== 'DOUBLE_CHANCE_12');
     if (!calcMostLikely) {
       calcMostLikely = calc.mostLikelyOutcome;
     }
@@ -399,7 +399,7 @@ function computePrecomputedFields(
     : undefined;
 
   const bestDc = resolvedMarkets
-    .filter((m) => m.key.startsWith('DOUBLE_CHANCE_'))
+    .filter((m) => m.key === 'DOUBLE_CHANCE_1X' || m.key === 'DOUBLE_CHANCE_X2')
     .slice()
     .sort((a, b) => b.probability - a.probability)[0];
 
@@ -598,11 +598,11 @@ function resolveMarketPickForMarkets(
         .sort((a, b) => b.probability - a.probability)[0];
     }
   } else if (category === 'DOUBLE_CHANCE') {
-    const dcOnly = markets.filter((m) => m.key.startsWith('DOUBLE_CHANCE_'));
+    const dcOnly = markets.filter((m) => m.key === 'DOUBLE_CHANCE_1X' || m.key === 'DOUBLE_CHANCE_X2');
     const pool =
       dcOnly.length > 0
         ? dcOnly
-        : markets.filter((m) => getHistoryMarketCategory(m.key) === 'DOUBLE_CHANCE');
+        : markets.filter((m) => getHistoryMarketCategory(m.key) === 'DOUBLE_CHANCE' && m.key !== 'DOUBLE_CHANCE_12');
     matched = pool.slice().sort((a, b) => b.probability - a.probability)[0];
   } else {
     const pool = markets.filter(
