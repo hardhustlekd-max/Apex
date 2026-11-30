@@ -17,9 +17,25 @@ function isEtagMatch(clientEtag: string | undefined, serverEtag: string): boolea
   return clientEtag === serverEtag || clientEtag === `W/${serverEtag}`;
 }
 
+function parseFavoriteLeaguesParam(raw: unknown): any[] | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {}
+  }
+  return trimmed
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 fixturesRouter.get('/', async (req, res) => {
   try {
     const leagueFilter = req.query.league as string | undefined;
+    const favoriteLeagues = parseFavoriteLeaguesParam(req.query.favLeagues);
     const dateFilter = req.query.dateFilter as string | undefined;
     const dateParam = req.query.date as string | undefined;
     const startDate = req.query.startDate as string | undefined;
@@ -35,6 +51,7 @@ fixturesRouter.get('/', async (req, res) => {
 
     const result = await fixturesWorkerService.queryUpcomingFixtures({
       league: leagueFilter,
+      favoriteLeagues,
       date: dateParam,
       dateFilter,
       startDate,
@@ -105,6 +122,7 @@ fixturesRouter.get('/featured-tips', async (req, res) => {
 fixturesRouter.get('/live', async (req, res) => {
   try {
     const league = req.query.league as string | undefined;
+    const favoriteLeagues = parseFavoriteLeaguesParam(req.query.favLeagues);
     const search = req.query.search as string | undefined;
     const sortBy = req.query.sortBy as string | undefined;
     const marketFilter = req.query.marketFilter as string | undefined;
@@ -116,6 +134,7 @@ fixturesRouter.get('/live', async (req, res) => {
 
     const result = await fixturesWorkerService.queryLiveFixtures({
       league,
+      favoriteLeagues,
       search,
       sortBy,
       marketFilter,
@@ -141,6 +160,7 @@ fixturesRouter.get('/live', async (req, res) => {
 fixturesRouter.get('/history', async (req, res) => {
   try {
     const league = req.query.league as string | undefined;
+    const favoriteLeagues = parseFavoriteLeaguesParam(req.query.favLeagues);
     const search = req.query.search as string | undefined;
     const sortBy = req.query.sortBy as string | undefined;
     const marketFilter = req.query.marketFilter as string | undefined;
@@ -156,6 +176,7 @@ fixturesRouter.get('/history', async (req, res) => {
 
     const result = await fixturesWorkerService.queryHistoryFixtures({
       league,
+      favoriteLeagues,
       search,
       sortBy,
       marketFilter,
@@ -316,6 +337,32 @@ fixturesRouter.get('/:id/h2h', async (req, res) => {
   } catch (err: any) {
     console.error('Error fetching fixture H2H:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to fetch H2H' });
+  }
+});
+
+fixturesRouter.get('/teams/suggest', async (req, res) => {
+  try {
+    const q = typeof req.query.q === 'string'
+      ? req.query.q
+      : typeof req.query.search === 'string'
+      ? req.query.search
+      : '';
+    const rawLimit = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : 8;
+    const limit = Number.isFinite(rawLimit) ? rawLimit : 8;
+
+    const result = await fixturesWorkerService.suggestTeams(q, limit);
+    res.setHeader('ETag', result.etag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+
+    if (isEtagMatch(req.headers['if-none-match'], result.etag)) {
+      return res.status(304).end();
+    }
+
+    res.setHeader('Content-Type', 'application/json');
+    return res.status(200).send(result.jsonPayload);
+  } catch (err: any) {
+    console.error('Error suggesting teams:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to suggest teams' });
   }
 });
 

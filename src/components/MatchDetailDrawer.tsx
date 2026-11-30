@@ -10,7 +10,21 @@ import { LeagueStandings } from './LeagueStandings.js';
 import { getProbValue } from '../core/formatters.js';
 import { teamMatchScore, resolveFixtureAlignment, resolveTeamSide } from '../core/feedParser.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
-import { Card, SegmentedTabs, SegmentedTabItem, StatTile, EmptyState, SectionHeader, TeamAvatar } from './ui/index.js';
+import {
+  isLeagueFavorited,
+  toggleFavoriteLeague,
+  useFavoriteLeagues,
+} from '../core/favoriteLeagues.js';
+import {
+  Card,
+  EmptyState,
+  FavoriteStarButton,
+  SectionHeader,
+  SegmentedTabs,
+  SegmentedTabItem,
+  StatTile,
+  TeamAvatar,
+} from './ui/index.js';
 import { EloTrendChartCard } from './EloTrendChartCard.js';
 import { computeTeamEloTrend } from '../core/eloTrend.js';
 
@@ -286,6 +300,7 @@ const MatchDetailDrawerContent: React.FC<{
     });
   };
 
+  const favorites = useFavoriteLeagues();
   const isSel = (marketKey: string) =>
     selectedSelections.some((s) => s.fixtureId === fixture.id && s.marketKey === marketKey);
   const [activeTab, setActiveTab] = useState<DetailTab>('PREDICTIONS');
@@ -921,6 +936,21 @@ const MatchDetailDrawerContent: React.FC<{
                 {formatMatchDateTime(fixture.matchDate, fixture.kickOffTime, fixture.timestamp).dateStr}
               </span>
             </div>
+            <FavoriteStarButton
+              size="xs"
+              isFavorite={isLeagueFavorited(
+                fixture.league,
+                fixture.leagueName || fixture.stage,
+                favorites
+              )}
+              label={fixture.leagueName || fixture.stage}
+              onToggle={() =>
+                toggleFavoriteLeague({
+                  code: fixture.league,
+                  name: fixture.leagueName || fixture.stage,
+                })
+              }
+            />
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <button

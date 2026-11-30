@@ -14,10 +14,12 @@ import {
   SqliteGateState,
   ScrapingGateState,
   LeagueVolatilityRecord,
+  TeamSuggestionsResponse,
 } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import { loggerService, TerminalLogEntry } from './loggerService.js';
 import { ClientCache } from '../core/clientCache.js';
+import { buildFavoriteFilterTokens, getFavoriteLeagues } from '../core/favoriteLeagues.js';
 
 let localSettings: EngineSettings = {
   rollingMatchWindow: 15,
@@ -141,6 +143,7 @@ export class EngineService {
 
   public static buildQueryFixturesCacheKey(params?: {
     league?: string;
+    favLeagues?: string[];
     dateFilter?: string;
     startDate?: string;
     endDate?: string;
@@ -153,9 +156,14 @@ export class EngineService {
       params?.marketFilter === 'POPULAR' && params?.popularMarkets?.length
         ? params.popularMarkets.slice(0, 3).join(',')
         : '';
+    const favKey =
+      params?.league === 'FAVORITES'
+        ? (params.favLeagues ?? buildFavoriteFilterTokens()).join('|')
+        : '';
     return [
       'query',
       params?.league || 'ALL',
+      favKey,
       params?.dateFilter || 'ALL',
       params?.startDate || '',
       params?.endDate || '',
@@ -169,6 +177,7 @@ export class EngineService {
   public static async queryFixtures(
     params?: {
       league?: string;
+      favLeagues?: string[];
       dateFilter?: string;
       startDate?: string;
       endDate?: string;
@@ -179,11 +188,21 @@ export class EngineService {
     },
     options?: { forceRefresh?: boolean; signal?: AbortSignal }
   ): Promise<FixturesQueryResponse> {
-    const cacheKey = this.buildQueryFixturesCacheKey(params);
+    const resolvedFavLeagues =
+      params?.league === 'FAVORITES'
+        ? (params.favLeagues ?? buildFavoriteFilterTokens())
+        : undefined;
+    const cacheKey = this.buildQueryFixturesCacheKey({
+      ...params,
+      favLeagues: resolvedFavLeagues,
+    });
     const cached = options?.forceRefresh ? null : await ClientCache.getCachedQueryResponse(cacheKey);
 
     const urlParams = new URLSearchParams();
     if (params?.league && params.league !== 'ALL') urlParams.set('league', params.league);
+    if (params?.league === 'FAVORITES') {
+      urlParams.set('favLeagues', JSON.stringify(getFavoriteLeagues()));
+    }
     if (params?.dateFilter) urlParams.set('dateFilter', params.dateFilter);
     if (params?.startDate) urlParams.set('startDate', params.startDate);
     if (params?.endDate) urlParams.set('endDate', params.endDate);
@@ -735,8 +754,10 @@ export class EngineService {
   public static async clearClientStorage(): Promise<void> {
     if (typeof localStorage !== 'undefined') {
       const theme = localStorage.getItem('theme');
+      const favLeagues = localStorage.getItem('apex_favorite_leagues_v1');
       localStorage.clear();
       if (theme) localStorage.setItem('theme', theme);
+      if (favLeagues) localStorage.setItem('apex_favorite_leagues_v1', favLeagues);
     }
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.clear();
@@ -927,11 +948,15 @@ export class EngineService {
     const popularKey = marketFilter === 'POPULAR' && popularMarkets?.length ? popularMarkets.slice(0, 3).join(',') : '';
     const limit = params?.limit ?? 200;
 
-    const cacheKey = `live_${league}_${search.toLowerCase()}_${sortBy}_${marketFilter}_${popularKey}`;
+    const favKey = league === 'FAVORITES' ? buildFavoriteFilterTokens().join('|') : '';
+    const cacheKey = `live_${league}_${favKey}_${search.toLowerCase()}_${sortBy}_${marketFilter}_${popularKey}`;
     const cached = await ClientCache.getCachedLiveFixtures(cacheKey);
 
     const urlParams = new URLSearchParams();
     if (league !== 'ALL') urlParams.set('league', league);
+    if (league === 'FAVORITES') {
+      urlParams.set('favLeagues', JSON.stringify(getFavoriteLeagues()));
+    }
     if (search) urlParams.set('search', search);
     if (sortBy !== 'DEFAULT') urlParams.set('sortBy', sortBy);
     if (marketFilter !== 'MOST_LIKELY') urlParams.set('marketFilter', marketFilter);
@@ -1025,13 +1050,17 @@ export class EngineService {
       marketFilter === 'POPULAR' && options?.popularMarkets?.length
         ? options.popularMarkets.slice(0, 3).join(',')
         : '';
-    const cacheKey = `history_${league}_${limit}_${search.toLowerCase()}_${sortBy}_${marketFilter}_${popularKey}`;
+    const favKey = league === 'FAVORITES' ? buildFavoriteFilterTokens().join('|') : '';
+    const cacheKey = `history_${league}_${favKey}_${limit}_${search.toLowerCase()}_${sortBy}_${marketFilter}_${popularKey}`;
     const cached = refresh
       ? null
       : await ClientCache.getEntry<{ matches: Fixture[]; groups: LeagueGroupDTO[]; summary: any }>(cacheKey);
 
     const params = new URLSearchParams();
     if (league !== 'ALL') params.set('league', league);
+    if (league === 'FAVORITES') {
+      params.set('favLeagues', JSON.stringify(getFavoriteLeagues()));
+    }
     params.set('limit', String(limit));
     if (search) params.set('search', search);
     if (sortBy !== 'DEFAULT') params.set('sortBy', sortBy);
@@ -1275,5 +1304,36 @@ export class EngineService {
       success: false,
       error: res?.error || 'Failed to calibrate league volatility',
     };
+  }
+
+  public static async suggestTeams(
+    query: string,
+    limit = 8,
+    options?: { signal?: AbortSignal }
+  ): Promise<TeamSuggestionsResponse> {
+    const q = (query || '').trim();
+    const urlParams = new URLSearchParams();
+    if (q) urlParams.set('q', q);
+    urlParams.set('limit', String(limit));
+
+    try {
+      const res = await fetch(`/api/fixtures/teams/suggest?${urlParams.toString()}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: options?.signal,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as TeamSuggestionsResponse;
+        if (data && data.success && Array.isArray(data.teams)) {
+          return data;
+        }
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('[EngineService] Notice suggesting teams:', err?.message);
+      }
+    }
+
+    return { success: false, teams: [] };
   }
 }

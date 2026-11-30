@@ -3,7 +3,12 @@ import { ChevronRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Fixture, LeagueGroupDTO } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
-import { PaginationBar, TeamAvatar } from './ui/index.js';
+import {
+  isLeagueFavorited,
+  toggleFavoriteLeague,
+  useFavoriteLeagues,
+} from '../core/favoriteLeagues.js';
+import { FavoriteStarButton, PaginationBar, TeamAvatar } from './ui/index.js';
 
 interface SimplifiedPredictionsWireframeProps {
   fixtures: Fixture[];
@@ -28,6 +33,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
   const [pageSize, setPageSize] = useState<number>(10);
   const [expandedLeagues, setExpandedLeagues] = useState<Record<string, boolean>>({});
   const [leaguePages, setLeaguePages] = useState<Record<string, number>>({});
+  const favorites = useFavoriteLeagues();
 
   useEffect(() => {
     setCurrentPage(1);
@@ -64,11 +70,26 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
   // O(N) Map reconstruction from server-ordered LeagueGroupDTO[] (zero client sorting or scoring)
   const groupedByLeague = useMemo(() => {
     interface LeagueGroupView {
+      leagueKey: string;
       leagueName: string;
       subDivision?: string;
       headerKey: string;
       fixtures: Fixture[];
     }
+
+    const partitionFavoritesFirst = (list: LeagueGroupView[]): LeagueGroupView[] => {
+      if (favorites.length === 0) return list;
+      const favList: LeagueGroupView[] = [];
+      const restList: LeagueGroupView[] = [];
+      for (const grp of list) {
+        if (isLeagueFavorited(grp.leagueKey, grp.leagueName, favorites)) {
+          favList.push(grp);
+        } else {
+          restList.push(grp);
+        }
+      }
+      return [...favList, ...restList];
+    };
 
     if (groups && groups.length > 0) {
       const fixtureById = new Map<string, Fixture>();
@@ -85,6 +106,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
         }
         if (matched.length > 0) {
           hydrated.push({
+            leagueKey: g.leagueKey,
             leagueName: g.leagueName,
             subDivision: g.subDivision,
             headerKey: g.headerKey,
@@ -93,7 +115,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
         }
       }
       if (hydrated.length > 0) {
-        return hydrated;
+        return partitionFavoritesFirst(hydrated);
       }
     }
 
@@ -107,6 +129,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
       let group = groupMap.get(headerKey);
       if (!group) {
         group = {
+          leagueKey,
           leagueName,
           subDivision,
           headerKey,
@@ -116,8 +139,8 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
       }
       group.fixtures.push(fixture);
     }
-    return Array.from(groupMap.values());
-  }, [orderedFixtures, groups]);
+    return partitionFavoritesFirst(Array.from(groupMap.values()));
+  }, [orderedFixtures, groups, favorites]);
 
   const renderFixtureRow = (fixture: Fixture, showLeagueInRow: boolean, index = 0) => {
     const isLive = fixture.status === 'LIVE';
@@ -563,40 +586,66 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
               ? group.fixtures.slice(groupStartIdx, groupStartIdx + pageSize)
               : group.fixtures;
 
+            const isFavLeague = isLeagueFavorited(group.leagueKey, group.leagueName, favorites);
+
             return (
               <div
                 key={group.headerKey}
                 className="rounded-2xl overflow-hidden bg-theme-card glass-surface border border-theme-subdued transition-colors"
               >
                 {isCollapsed ? (
-                  <button
-                    type="button"
-                    onClick={() => toggleLeagueExpand(group.headerKey)}
-                    aria-expanded={isExpanded}
-                    aria-controls={panelId}
-                    className="w-full min-h-[2.125rem] flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 bg-transparent hover:bg-theme-card-elevated transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span
-                        className="font-semibold text-theme-main text-xs leading-snug tracking-[-0.01em] truncate"
-                        title={group.subDivision || group.leagueName}
-                      >
-                        {group.subDivision || group.leagueName}
+                  <div className="w-full min-h-[2.125rem] flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-transparent hover:bg-theme-card-elevated transition-colors select-none">
+                    <FavoriteStarButton
+                      size="xs"
+                      isFavorite={isFavLeague}
+                      label={group.leagueName}
+                      onToggle={() =>
+                        toggleFavoriteLeague({
+                          code: group.leagueKey,
+                          name: group.leagueName,
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => toggleLeagueExpand(group.headerKey)}
+                      aria-expanded={isExpanded}
+                      aria-controls={panelId}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                          className="font-semibold text-theme-main text-xs leading-snug tracking-[-0.01em] truncate"
+                          title={group.subDivision || group.leagueName}
+                        >
+                          {group.subDivision || group.leagueName}
+                        </span>
+                      </div>
+                      <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center shrink-0">
+                        {totalGroupMatches}
                       </span>
-                    </div>
-                    <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center shrink-0">
-                      {totalGroupMatches}
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 gap-1.5 select-none transition-colors min-h-[2.125rem] bg-theme-card-elevated border-b border-theme-subdued">
-                    <div className="flex-1 flex items-center min-w-0 pr-1">
+                    <div className="flex-1 flex items-center gap-1.5 min-w-0 pr-1">
+                      <FavoriteStarButton
+                        size="xs"
+                        isFavorite={isFavLeague}
+                        label={group.leagueName}
+                        onToggle={() =>
+                          toggleFavoriteLeague({
+                            code: group.leagueKey,
+                            name: group.leagueName,
+                          })
+                        }
+                      />
                       <button
                         type="button"
                         onClick={() => toggleLeagueExpand(group.headerKey)}
                         aria-expanded={isExpanded}
                         aria-controls={panelId}
-                        className="w-full min-h-[1.5rem] flex items-center gap-2 text-left cursor-pointer rounded-full hover:text-theme-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent min-w-0"
+                        className="flex-1 min-h-[1.5rem] flex items-center gap-2 text-left cursor-pointer rounded-full hover:text-theme-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent min-w-0"
                       >
                         <span className="font-semibold text-theme-main text-xs leading-snug tracking-[-0.01em] break-words">
                           {group.subDivision || group.leagueName}

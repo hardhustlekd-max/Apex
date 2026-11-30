@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import PullToRefresh from 'react-simple-pull-to-refresh';
-import { Database } from 'lucide-react';
 import { Header } from './components/Header.js';
 import { DesktopSidebar } from './components/DesktopSidebar.js';
 import { FixturesList } from './components/FixturesList.js';
@@ -15,7 +14,7 @@ import { BottomNavDock } from './components/BottomNavDock.js';
 import { SyncLockOverlay } from './components/SyncLockOverlay.js';
 import { BetsView } from './components/BetsView.js';
 import { BetSlipDrawer } from './components/BetSlipDrawer.js';
-import { Button, Card, SavedOverlayToast, Toast } from './components/ui/index.js';
+import { LoadDataOverlayCard, SavedOverlayToast, Toast } from './components/ui/index.js';
 import {
   Fixture,
   LeagueGroupDTO,
@@ -25,8 +24,10 @@ import {
   BetSelection,
   SqliteGateState,
   ScrapingGateState,
+  TeamSuggestionDTO,
   cleanFixtureId,
 } from './core/types.js';
+import { matchesResolvedDateFilter, resolveDateFilter } from './core/dateUtils.js';
 import { LiveScore } from './providers/types.js';
 import { EngineService } from './services/engineService.js';
 import { TerminalLogEntry } from './services/loggerService.js';
@@ -38,6 +39,11 @@ import {
   recordMarketActivity,
   subscribeMarketActivity,
 } from './core/marketActivity.js';
+import {
+  isLeagueFavorited,
+  syncFavoriteLeaguesFromSettings,
+  useFavoriteLeagues,
+} from './core/favoriteLeagues.js';
 
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -101,6 +107,9 @@ export default function App() {
   const [viewMode, setViewMode] = useState<'WIREFRAME' | 'CARDS'>('WIREFRAME');
   const [isLeagueModalOpen, setIsLeagueModalOpen] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<'DEFAULT' | 'PROB_DESC' | 'PROB_ASC' | 'HOME_DESC' | 'DRAW_DESC' | 'AWAY_DESC'>('DEFAULT');
+  const favorites = useFavoriteLeagues();
+  const hasHydratedSettingsFavsRef = useRef<boolean>(false);
+  const lastSyncedFavKeyRef = useRef<string>('');
 
   const [settings, setSettings] = useState<EngineSettings | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
@@ -640,6 +649,12 @@ export default function App() {
       ]);
 
       setSettings(sData);
+      const serverFavs = Array.isArray(sData?.favoriteLeagues) ? sData.favoriteLeagues : [];
+      lastSyncedFavKeyRef.current = serverFavs
+        .map((f) => `${f.code}|${f.name}|${f.country || ''}`)
+        .join(';');
+      syncFavoriteLeaguesFromSettings(serverFavs);
+      hasHydratedSettingsFavsRef.current = true;
       setProviders(pData);
       setStats(statsData);
       const nextGate = storageData?.sqliteGate || statsData?.sqliteGate || null;
@@ -688,6 +703,38 @@ export default function App() {
   }, []);
 
   const popularMarketsKey = marketChoiceFilter === 'POPULAR' ? popularMarkets.join(',') : '';
+  const activeFavoritesFilterKey =
+    selectedLeague === 'FAVORITES'
+      ? favorites.map((f) => `${f.code}|${f.name}`).join(';')
+      : '';
+
+  // Silently persist favorite league changes to EngineSettings in SQLite
+  useEffect(() => {
+    if (!hasHydratedSettingsFavsRef.current) return;
+    const currentKey = favorites
+      .map((f) => `${f.code}|${f.name}|${f.country || ''}`)
+      .join(';');
+    if (currentKey === lastSyncedFavKeyRef.current) return;
+
+    let cancelled = false;
+    const prevKey = lastSyncedFavKeyRef.current;
+    lastSyncedFavKeyRef.current = currentKey;
+    EngineService.updateSettings({ favoriteLeagues: favorites })
+      .then((updated) => {
+        if (!cancelled && updated) {
+          setSettings(updated);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          lastSyncedFavKeyRef.current = prevKey;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [favorites]);
 
   // Execute server-side fixtures query on mount and when filter parameters change
   useEffect(() => {
@@ -698,6 +745,7 @@ export default function App() {
     void fetchFixtures();
   }, [
     selectedLeague,
+    activeFavoritesFilterKey,
     dateFilter,
     debouncedSearchQuery,
     sortBy,
@@ -718,6 +766,7 @@ export default function App() {
   }, [
     activeScope,
     selectedLeague,
+    activeFavoritesFilterKey,
     debouncedSearchQuery,
     sortBy,
     marketChoiceFilter,
@@ -930,6 +979,56 @@ export default function App() {
     (activeSyncJob && (activeSyncJob.status === 'RUNNING' || activeSyncJob.status === 'PENDING'))
   );
 
+  const handleSelectTeamSuggestion = useCallback(
+    (team: TeamSuggestionDTO) => {
+      const cleanName = team.name.trim();
+      setSearchQuery(cleanName);
+      setDebouncedSearchQuery(cleanName);
+      setActiveTab('FIXTURES');
+
+      if (selectedLeague === 'FAVORITES') {
+        if (!isLeagueFavorited(team.leagueCode, team.leagueName, favorites)) {
+          setSelectedLeague('ALL');
+        }
+      } else if (
+        selectedLeague !== 'ALL' &&
+        team.leagueCode &&
+        selectedLeague.toUpperCase() !== team.leagueCode.toUpperCase()
+      ) {
+        setSelectedLeague('ALL');
+      }
+
+      if (team.liveCount && team.liveCount > 0 && (!team.upcomingCount || team.upcomingCount === 0)) {
+        setActiveScope('LIVE');
+        return;
+      }
+
+      if (team.nextMatch) {
+        if (team.nextMatch.status === 'LIVE') {
+          setActiveScope('LIVE');
+          return;
+        }
+        setActiveScope('UPCOMING');
+        if (dateFilter !== 'ALL' && team.nextMatch.matchDate) {
+          const resolved = resolveDateFilter(dateFilter);
+          const matchesCurrentDate = matchesResolvedDateFilter(
+            { matchDate: team.nextMatch.matchDate } as Fixture,
+            resolved
+          );
+          if (!matchesCurrentDate) {
+            setDateFilter('ALL');
+          }
+        }
+        return;
+      }
+
+      if (team.historyCount && team.historyCount > 0 && !team.upcomingCount && !team.liveCount) {
+        setActiveScope('HISTORY');
+      }
+    },
+    [selectedLeague, dateFilter, favorites]
+  );
+
   return (
     <div className="min-h-screen bg-transparent text-theme-main flex flex-col font-sans transition-colors">
       {/* Toast Notification */}
@@ -956,6 +1055,11 @@ export default function App() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
+        fixtures={fixtures}
+        liveFixtures={liveFixtures}
+        liveScores={liveScores}
+        isLoadDataEnabled={isLoadDataEnabled}
+        onSelectTeamSuggestion={handleSelectTeamSuggestion}
       />
 
       {/* Main Workspace with Desktop Sidebar & Viewport */}
@@ -1024,41 +1128,24 @@ export default function App() {
                 />
               )}
 
-              {/* Manual Load Data Gate Banner when switched off on initialization */}
-              {isLoadDataBlocked && (
-                <Card surface="elevated" padding="sm" radius="2xl">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Database className="w-4 h-4 text-theme-primary shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-theme-main">
-                          {sqliteGate?.blockedReason === 'MISSING_DB_ON_PREVIEW'
-                            ? 'Load Data Off — No Local DB'
-                            : 'Load Data Switched Off'}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                      <Button
-                        id="banner-load-data-toggle-btn"
-                        variant="primary"
-                        size="sm"
-                        onClick={() => void handleToggleLoadData(true)}
-                        disabled={isTogglingLoadData || isProcessingActive}
-                      >
-                        <span>{isTogglingLoadData ? 'Loading...' : 'Load Data ON'}</span>
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setIsSettingsOpen(true)}
-                      >
-                        <span>Settings / Drive</span>
-                      </Button>
-                    </div>
-                  </div>
-                </Card>
-              )}
+              {/* Central Animated Load Data Gate Card when switched off or loading */}
+              <LoadDataOverlayCard
+                isOpen={
+                  (isLoadDataBlocked || isTogglingLoadData) &&
+                  !isSettingsOpen &&
+                  !isTerminalOpen &&
+                  !isErrorLogModalOpen &&
+                  !isProcessingActive
+                }
+                isLoading={isTogglingLoadData}
+                disabled={isTogglingLoadData || isProcessingActive}
+                title={
+                  sqliteGate?.blockedReason === 'MISSING_DB_ON_PREVIEW'
+                    ? 'Load Data Off — No Local DB'
+                    : 'Load Data Switched Off'
+                }
+                onEnableLoadData={() => void handleToggleLoadData(true)}
+              />
 
               {activeTab === 'FIXTURES' && (
                 <div className={`w-full grid grid-cols-12 gap-3 lg:gap-3.5 items-start ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { X, Calendar, Flame } from 'lucide-react';
+import { X, Calendar, Flame, Star } from 'lucide-react';
 import { Fixture, LeagueGroupDTO, LeagueOptionDTO } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import {
@@ -24,7 +24,18 @@ import {
   getTopPopularMarkets,
   subscribeMarketActivity,
 } from '../core/marketActivity.js';
-import { EmptyState, LoadingState, PaginationBar, SegmentedTabs } from './ui/index.js';
+import {
+  isLeagueFavorited,
+  toggleFavoriteLeague,
+  useFavoriteLeagues,
+} from '../core/favoriteLeagues.js';
+import {
+  EmptyState,
+  FavoriteStarButton,
+  LoadingState,
+  PaginationBar,
+  SegmentedTabs,
+} from './ui/index.js';
 
 interface FixturesListProps {
   fixtures: Fixture[];
@@ -118,6 +129,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
   const [cardsPageSize, setCardsPageSize] = useState<number>(10);
   const [cardsLeaguePages, setCardsLeaguePages] = useState<Record<string, number>>({});
   const [popularMarkets, setPopularMarkets] = useState<PopularMarketEntry[]>(() => getTopPopularMarkets(3));
+  const favorites = useFavoriteLeagues();
 
   useEffect(() => {
     return subscribeMarketActivity(() => {
@@ -358,7 +370,17 @@ export const FixturesList: React.FC<FixturesListProps> = ({
         }
       }
       if (hydrated.length > 0) {
-        return hydrated;
+        if (favorites.length === 0) return hydrated;
+        const favGroups: LeagueGroupView[] = [];
+        const otherGroups: LeagueGroupView[] = [];
+        for (const grp of hydrated) {
+          if (isLeagueFavorited(grp.leagueKey, grp.leagueName, favorites)) {
+            favGroups.push(grp);
+          } else {
+            otherGroups.push(grp);
+          }
+        }
+        return [...favGroups, ...otherGroups];
       }
     }
 
@@ -381,8 +403,19 @@ export const FixturesList: React.FC<FixturesListProps> = ({
       }
       group.fixtures.push(f);
     }
-    return Array.from(map.values());
-  }, [displayedFixtures, activeGroups]);
+    const groupsList = Array.from(map.values());
+    if (favorites.length === 0) return groupsList;
+    const favGroups: LeagueGroupView[] = [];
+    const otherGroups: LeagueGroupView[] = [];
+    for (const grp of groupsList) {
+      if (isLeagueFavorited(grp.leagueKey, grp.leagueName, favorites)) {
+        favGroups.push(grp);
+      } else {
+        otherGroups.push(grp);
+      }
+    }
+    return [...favGroups, ...otherGroups];
+  }, [displayedFixtures, activeGroups, favorites]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -403,7 +436,12 @@ export const FixturesList: React.FC<FixturesListProps> = ({
   };
 
   const selectedLeagueObj = leagueOptions.find((l) => l.code === selectedLeague);
-  const selectedLeagueLabel = selectedLeagueObj ? selectedLeagueObj.name : selectedLeague;
+  const selectedLeagueLabel =
+    selectedLeague === 'FAVORITES'
+      ? `Favorite Leagues (${favorites.length})`
+      : selectedLeagueObj
+      ? selectedLeagueObj.name
+      : selectedLeague;
   const dateFilterLabel = useMemo(() => getDateFilterDisplayLabel(canonicalDateFilter), [canonicalDateFilter]);
   const marketFilterLabel = useMemo(
     () => getUpcomingMarketFilterDisplayLabel(marketChoiceFilter),
@@ -528,38 +566,69 @@ export const FixturesList: React.FC<FixturesListProps> = ({
         />
       </div>
 
-      {/* Market Filter Tabs Strip (including Popular Top 3 by user activity) */}
+      {/* Market Filter Tabs Strip + Favorites Quick Toggle */}
       <div className="space-y-1.5">
-        <div
-          role="tablist"
-          aria-label="Market filter categories"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 px-1 bg-theme-glass border border-theme-subdued rounded-full"
-        >
-          {compactMarketTabs.map((tab) => {
-            const isTabActive = activeMarketTabKey === tab.key;
-            const isPopularTab = tab.key === 'POPULAR';
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={isTabActive}
-                onClick={() => setMarketChoiceFilter(tab.key)}
-                title={
-                  isPopularTab
-                    ? `Prioritize top 3 markets: ${popularMarkets.map((p) => p.shortLabel).join(', ')}`
-                    : undefined
-                }
-                className={`h-[1.75rem] px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
-                  isTabActive
-                    ? 'bg-theme-primary text-theme-primary-text font-semibold'
-                    : 'text-theme-sub hover:text-theme-main font-medium'
+        <div className="flex items-center gap-1.5">
+          {(favorites.length > 0 || selectedLeague === 'FAVORITES') && (
+            <button
+              type="button"
+              onClick={() =>
+                onSelectLeague(selectedLeague === 'FAVORITES' ? 'ALL' : 'FAVORITES')
+              }
+              aria-pressed={selectedLeague === 'FAVORITES'}
+              title={
+                selectedLeague === 'FAVORITES'
+                  ? 'Show all leagues'
+                  : 'Filter by favorite leagues'
+              }
+              className={`h-[2rem] px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                selectedLeague === 'FAVORITES'
+                  ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
+                  : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
+              }`}
+            >
+              <Star
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  selectedLeague === 'FAVORITES'
+                    ? 'fill-current'
+                    : 'fill-amber-400 text-amber-400'
                 }`}
-              >
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+              />
+              <span>Favorites</span>
+              <span className="tabular-nums opacity-80">({favorites.length})</span>
+            </button>
+          )}
+          <div
+            role="tablist"
+            aria-label="Market filter categories"
+            className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 px-1 bg-theme-glass border border-theme-subdued rounded-full"
+          >
+            {compactMarketTabs.map((tab) => {
+              const isTabActive = activeMarketTabKey === tab.key;
+              const isPopularTab = tab.key === 'POPULAR';
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isTabActive}
+                  onClick={() => setMarketChoiceFilter(tab.key)}
+                  title={
+                    isPopularTab
+                      ? `Prioritize top 3 markets: ${popularMarkets.map((p) => p.shortLabel).join(', ')}`
+                      : undefined
+                  }
+                  className={`h-[1.75rem] px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    isTabActive
+                      ? 'bg-theme-primary text-theme-primary-text font-semibold'
+                      : 'text-theme-sub hover:text-theme-main font-medium'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {activeMarketTabKey === 'POPULAR' && popularMarkets.length > 0 && (
@@ -704,41 +773,58 @@ export const FixturesList: React.FC<FixturesListProps> = ({
               ? group.fixtures.slice(groupStartIdx, groupStartIdx + cardsPageSize)
               : group.fixtures;
 
+            const isFavLeague = isLeagueFavorited(group.leagueKey, group.leagueName, favorites);
+
             return (
               <div key={group.headerKey} className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => toggleLeagueExpand(group.headerKey)}
-                  aria-expanded={isExpanded}
-                  aria-controls={panelId}
-                  className={`w-full min-h-[2.125rem] flex items-center justify-between gap-2 px-3 py-1.5 transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                <div
+                  className={`w-full min-h-[2.125rem] flex items-center justify-between gap-1.5 px-2.5 sm:px-3 py-1.5 transition-colors select-none ${
                     isCollapsed ? 'bg-transparent hover:bg-theme-card-elevated' : 'bg-theme-card-elevated border-b border-theme-subdued'
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <span
-                      className={`font-semibold text-xs leading-snug tracking-[-0.01em] text-theme-main ${
-                        isCollapsed ? 'truncate' : 'break-words'
-                      }`}
-                      title={group.leagueName}
-                    >
-                      {group.leagueName}
-                    </span>
-                    {group.subDivision && group.subDivision !== group.leagueName && (
-                      <span className="text-2xs font-normal text-theme-sub truncate hidden sm:inline">
-                        · {group.subDivision}
+                  <FavoriteStarButton
+                    size="xs"
+                    isFavorite={isFavLeague}
+                    label={group.leagueName}
+                    onToggle={() =>
+                      toggleFavoriteLeague({
+                        code: group.leagueKey,
+                        name: group.leagueName,
+                      })
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleLeagueExpand(group.headerKey)}
+                    aria-expanded={isExpanded}
+                    aria-controls={panelId}
+                    className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span
+                        className={`font-semibold text-xs leading-snug tracking-[-0.01em] text-theme-main ${
+                          isCollapsed ? 'truncate' : 'break-words'
+                        }`}
+                        title={group.leagueName}
+                      >
+                        {group.leagueName}
                       </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center">
-                      {totalGroupMatches}
-                    </span>
-                    <span className="text-2xs font-normal text-theme-sub hidden sm:inline">
-                      {isCollapsed ? 'Expand' : 'Collapse'}
-                    </span>
-                  </div>
-                </button>
+                      {group.subDivision && group.subDivision !== group.leagueName && (
+                        <span className="text-2xs font-normal text-theme-sub truncate hidden sm:inline">
+                          · {group.subDivision}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center">
+                        {totalGroupMatches}
+                      </span>
+                      <span className="text-2xs font-normal text-theme-sub hidden sm:inline">
+                        {isCollapsed ? 'Expand' : 'Collapse'}
+                      </span>
+                    </div>
+                  </button>
+                </div>
 
                 {!isCollapsed && (
                   <div id={panelId} className="bg-transparent">

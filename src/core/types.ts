@@ -683,6 +683,13 @@ export interface StandingsCatalogItem {
   popularityScore: number;
 }
 
+export interface FavoriteLeagueEntry {
+  code: string;
+  name: string;
+  country?: string;
+  addedAt: number;
+}
+
 export interface EngineSettings {
   rollingMatchWindow: number; // e.g. 10, 15, 20
   safeWinThreshold: number; // e.g. 0.70 (70%)
@@ -695,6 +702,7 @@ export interface EngineSettings {
   minEvBase?: number; // Baseline EV threshold before V_L scaling (default 0.03)
   kellyBaseFraction?: number; // Baseline fractional Kelly before 1/V_L scaling (default 0.25)
   monteCarloSigmaBase?: number; // Baseline xG shock std dev before * V_L (default 0.22)
+  favoriteLeagues?: FavoriteLeagueEntry[];
 }
 
 export const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
@@ -794,3 +802,34 @@ export interface SlipBet {
   placedAt: string;
   evaluatedAt?: string;
 }
+
+export interface TeamSuggestionMatchDTO {
+  fixtureId: string;
+  opponent: string;
+  isHome: boolean;
+  leagueName: string;
+  matchDate: string;
+  kickOffTime: string;
+  status: Fixture['status'];
+  score?: { home: number; away: number };
+  minute?: number;
+}
+
+export interface TeamSuggestionDTO {
+  name: string;
+  badge?: string;
+  leagueCode?: string;
+  leagueName?: string;
+  matchCount: number;
+  liveCount?: number;
+  upcomingCount?: number;
+  historyCount?: number;
+  nextMatch?: TeamSuggestionMatchDTO;
+}
+
+export interface TeamSuggestionsResponse {
+  success: boolean;
+  sqliteBlocked?: boolean;
+  teams: TeamSuggestionDTO[];
+}
+

@@ -1,19 +1,27 @@
 // Canonical mapping between legacy codes, popular codes, and native Flashscore slugs
 const MAPPING: Record<string, string> = {
   'E0': 'england_premier_league',
+  'ENG-PL': 'england_premier_league',
   'E1': 'england_championship',
   'SP1': 'spain_la_liga',
+  'ESP-LL': 'spain_la_liga',
   'D1': 'germany_bundesliga',
+  'GER-BL': 'germany_bundesliga',
   'D2': 'germany_2_bundesliga',
   'D3': 'germany_3_liga',
   'I1': 'italy_serie_a',
+  'ITA-SA': 'italy_serie_a',
   'F1': 'france_ligue_1',
+  'FRA-L1': 'france_ligue_1',
   'N1': 'netherlands_eredivisie',
   'P1': 'portugal_primeira_liga',
   'BRA': 'brazil_serie_a',
   'UCL': 'europe_champions_league_league_phase',
+  'EUR-CL': 'europe_champions_league_league_phase',
   'UEL': 'europe_europa_league_league_phase',
+  'EUR-EL': 'europe_europa_league_league_phase',
   'UECL': 'europe_uefa_conference_league',
+  'EUR-ECL': 'europe_uefa_conference_league',
   'BE1': 'belgium_jupiler_pro_league',
   'BEL2': 'belgium_challenger_pro_league',
   'ALG1': 'algeria_ligue_1',
@@ -29,6 +37,7 @@ const MAPPING: Record<string, string> = {
 const ALIAS_GROUPS: string[][] = [
   [
     'UCL',
+    'EUR-CL',
     'EUROPE_CHAMPIONS_LEAGUE_LEAGUE_PHASE',
     'EUROPE_UEFA_CHAMPIONS_LEAGUE',
     'EUROPE_CHAMPIONS_LEAGUE',
@@ -37,6 +46,7 @@ const ALIAS_GROUPS: string[][] = [
   ],
   [
     'UEL',
+    'EUR-EL',
     'EUROPE_EUROPA_LEAGUE_LEAGUE_PHASE',
     'EUROPE_UEFA_EUROPA_LEAGUE',
     'EUROPE_EUROPA_LEAGUE',
@@ -45,6 +55,7 @@ const ALIAS_GROUPS: string[][] = [
   ],
   [
     'UECL',
+    'EUR-ECL',
     'EUROPE_UEFA_CONFERENCE_LEAGUE',
     'EUROPE_CONFERENCE_LEAGUE',
     'CONFERENCE_LEAGUE',
@@ -52,6 +63,7 @@ const ALIAS_GROUPS: string[][] = [
   ],
   [
     'E0',
+    'ENG-PL',
     'ENGLAND_PREMIER_LEAGUE',
     'PREMIER_LEAGUE',
     'PREMIER LEAGUE',
@@ -65,6 +77,7 @@ const ALIAS_GROUPS: string[][] = [
   ],
   [
     'SP1',
+    'ESP-LL',
     'SPAIN_LA_LIGA',
     'SPAIN_LALIGA',
     'LA_LIGA',
@@ -73,6 +86,7 @@ const ALIAS_GROUPS: string[][] = [
   ],
   [
     'D1',
+    'GER-BL',
     'GERMANY_BUNDESLIGA',
     'BUNDESLIGA',
     'GERMAN BUNDESLIGA',
@@ -85,6 +99,7 @@ const ALIAS_GROUPS: string[][] = [
   ],
   [
     'I1',
+    'ITA-SA',
     'ITALY_SERIE_A',
     'SERIE_A',
     'SERIE A',
@@ -92,6 +107,7 @@ const ALIAS_GROUPS: string[][] = [
   ],
   [
     'F1',
+    'FRA-L1',
     'FRANCE_LIGUE_1',
     'LIGUE_1',
     'LIGUE 1',

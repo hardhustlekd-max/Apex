@@ -1005,6 +1005,68 @@ export class FootballDB {
     }
   }
 
+  searchHistoricalTeams(query: string, limit = 12): Array<{ name: string; leagueCode?: string; leagueName?: string; count: number }> {
+    if (!isSqliteEnabled()) return [];
+    const q = (query || '').trim().toLowerCase();
+    if (q.length < 2) return [];
+    try {
+      const likePattern = `%${q}%`;
+      const rows = sqliteDb
+        .prepare(
+          `SELECT home_team, away_team, div, match_date
+           FROM historical_matches
+           WHERE LOWER(home_team) LIKE ? OR LOWER(away_team) LIKE ?
+           ORDER BY match_date DESC
+           LIMIT 120`
+        )
+        .all(likePattern, likePattern) as Array<{
+          home_team: string;
+          away_team: string;
+          div: string;
+          match_date: string;
+        }>;
+
+      const byTeam = new Map<string, { name: string; leagueCode?: string; leagueName?: string; count: number }>();
+      for (const r of rows) {
+        const div = String(r.div || '');
+        const home = String(r.home_team || '').trim();
+        const away = String(r.away_team || '').trim();
+        if (isSimulationLeague(div, div, undefined, undefined, undefined, home, away)) continue;
+
+        for (const candidate of [home, away]) {
+          if (!candidate) continue;
+          const lower = candidate.toLowerCase();
+          if (!lower.includes(q)) continue;
+          const existing = byTeam.get(lower);
+          if (existing) {
+            existing.count += 1;
+          } else {
+            byTeam.set(lower, {
+              name: candidate,
+              leagueCode: div || undefined,
+              leagueName: div || undefined,
+              count: 1,
+            });
+          }
+        }
+      }
+
+      return Array.from(byTeam.values())
+        .sort((a, b) => {
+          const aLower = a.name.toLowerCase();
+          const bLower = b.name.toLowerCase();
+          const aPrefix = aLower.startsWith(q) ? 1 : 0;
+          const bPrefix = bLower.startsWith(q) ? 1 : 0;
+          if (aPrefix !== bPrefix) return bPrefix - aPrefix;
+          return b.count - a.count || a.name.localeCompare(b.name);
+        })
+        .slice(0, limit);
+    } catch (err: any) {
+      console.error('[FootballDB] Error searching historical teams:', err?.message);
+      return [];
+    }
+  }
+
   getHistoricalMatchById(matchId: string): HistoricalMatch | null {
     if (!isSqliteEnabled() || !matchId) return null;
     const cleanId = cleanFixtureId(matchId);

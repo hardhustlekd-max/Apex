@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Award, ChevronRight } from 'lucide-react';
+import { Award, ChevronRight, Star } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   FeaturedTipDTO,
@@ -10,7 +10,19 @@ import {
 } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
 import { EngineService } from '../services/engineService.js';
-import { Card, LoadingState, SectionHeader, SegmentedTabs, SegmentedTabItem } from './ui/index.js';
+import {
+  isLeagueFavorited,
+  toggleFavoriteLeague,
+  useFavoriteLeagues,
+} from '../core/favoriteLeagues.js';
+import {
+  Card,
+  FavoriteStarButton,
+  LoadingState,
+  SectionHeader,
+  SegmentedTabs,
+  SegmentedTabItem,
+} from './ui/index.js';
 
 interface DailyFeaturedTipProps {
   onSelectDetail?: (fixture: Fixture) => void;
@@ -84,6 +96,8 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
   const [comboSubFilters, setComboSubFilters] = useState<Record<string, ComboSubFilter>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [marketFilter, setMarketFilter] = useState<FeaturedMarketCategory>('ALL');
+  const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
+  const favorites = useFavoriteLeagues();
   const hasLoadedRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -207,10 +221,43 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
     }
   }, [availableMarketTabs, marketFilter]);
 
+  useEffect(() => {
+    if (favoritesOnly && favorites.length === 0) {
+      setFavoritesOnly(false);
+    }
+  }, [favoritesOnly, favorites.length]);
+
+  const favoriteTipsCount = useMemo(() => {
+    if (favorites.length === 0) return 0;
+    return tips.filter((tip) =>
+      isLeagueFavorited(tip.fixture.league, tip.fixture.leagueName, favorites)
+    ).length;
+  }, [tips, favorites]);
+
   const filteredTips = useMemo(() => {
-    if (marketFilter === 'ALL') return tips;
-    return tips.filter((tip) => getMarketCategory(tip.market.key) === marketFilter);
-  }, [tips, marketFilter]);
+    let base =
+      marketFilter === 'ALL'
+        ? tips
+        : tips.filter((tip) => getMarketCategory(tip.market.key) === marketFilter);
+
+    if (favoritesOnly && favorites.length > 0) {
+      base = base.filter((tip) =>
+        isLeagueFavorited(tip.fixture.league, tip.fixture.leagueName, favorites)
+      );
+    }
+
+    if (favorites.length === 0) return base;
+    const favList: FeaturedTipDTO[] = [];
+    const restList: FeaturedTipDTO[] = [];
+    for (const tip of base) {
+      if (isLeagueFavorited(tip.fixture.league, tip.fixture.leagueName, favorites)) {
+        favList.push(tip);
+      } else {
+        restList.push(tip);
+      }
+    }
+    return [...favList, ...restList];
+  }, [tips, marketFilter, favoritesOnly, favorites]);
 
   const uniqueMatchComboTips = useMemo(() => {
     const seen = new Set<string>();
@@ -260,8 +307,8 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Top Market Filter */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Top Market Filter + Favorites Toggle */}
+      <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
         <SegmentedTabs<FeaturedMarketCategory>
           items={availableMarketTabs}
           value={marketFilter}
@@ -269,8 +316,29 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
           variant="card"
           size="md"
           ariaLabel="Filter featured EV+ tips by market"
-          className="max-w-full"
+          className="max-w-full flex-1 min-w-0"
         />
+        {favorites.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setFavoritesOnly((prev) => !prev)}
+            aria-pressed={favoritesOnly}
+            title={favoritesOnly ? 'Show EV+ tips from all leagues' : 'Show EV+ tips only from favorite leagues'}
+            className={`h-[2.125rem] px-3 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+              favoritesOnly
+                ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
+                : 'bg-theme-card border-theme-subdued text-theme-main hover:bg-theme-card-elevated font-medium'
+            }`}
+          >
+            <Star
+              className={`w-3.5 h-3.5 shrink-0 ${
+                favoritesOnly ? 'fill-current' : 'fill-amber-400 text-amber-400'
+              }`}
+            />
+            <span>Favorites</span>
+            <span className="tabular-nums opacity-80">({favoriteTipsCount})</span>
+          </button>
+        )}
       </div>
 
       <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
@@ -335,7 +403,23 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
         </div>
 
         <div className="divide-y divide-[var(--border-subdued)]">
-          {filteredTips.map((tipItem) => {
+          {filteredTips.length === 0 ? (
+            <div className="py-8 px-4 text-center space-y-2">
+              <p className="text-sm text-theme-sub">
+                No EV+ predictions currently match your favorite leagues filter.
+              </p>
+              {favoritesOnly && (
+                <button
+                  type="button"
+                  onClick={() => setFavoritesOnly(false)}
+                  className="text-xs font-semibold text-theme-primary hover:underline cursor-pointer rounded-full px-2.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                >
+                  Show All EV+ Tips
+                </button>
+              )}
+            </div>
+          ) : (
+          filteredTips.map((tipItem) => {
             const { fixture, market, odds } = tipItem;
             const tipKey = `${fixture.id}_${market.key}`;
             const accordionId = `tip-combos-${tipKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
@@ -357,27 +441,41 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
             const isTipSelected = selectedSelections.some(
               (s) => s.fixtureId === fixture.id && s.marketKey === market.key
             );
+            const isFavLeague = isLeagueFavorited(fixture.league, fixture.leagueName, favorites);
 
             return (
               <div key={tipKey} className="bg-theme-card">
                 {/* Tip Header Row */}
                 <div className="min-h-[3.625rem] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-theme-card-elevated transition-colors group">
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onSelectDetail && onSelectDetail(fixture)}
-                    onKeyDown={(e) => {
-                      if ((e.key === 'Enter' || e.key === ' ') && onSelectDetail) {
-                        e.preventDefault();
-                        onSelectDetail(fixture);
+                  <div className="flex-1 min-w-0 flex items-start gap-2">
+                    <FavoriteStarButton
+                      size="xs"
+                      className="-ml-1 mt-0.5"
+                      isFavorite={isFavLeague}
+                      label={fixture.leagueName}
+                      onToggle={() =>
+                        toggleFavoriteLeague({
+                          code: fixture.league,
+                          name: fixture.leagueName,
+                        })
                       }
-                    }}
-                    className="flex-1 min-w-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs text-theme-sub flex-wrap">
-                      <span className="truncate font-medium">{fixture.leagueName}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums shrink-0 font-normal">{timeStr}</span>
+                    />
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onSelectDetail && onSelectDetail(fixture)}
+                      onKeyDown={(e) => {
+                        if ((e.key === 'Enter' || e.key === ' ') && onSelectDetail) {
+                          e.preventDefault();
+                          onSelectDetail(fixture);
+                        }
+                      }}
+                      className="flex-1 min-w-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs text-theme-sub flex-wrap">
+                        <span className="truncate font-medium">{fixture.leagueName}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums shrink-0 font-normal">{timeStr}</span>
                       {tipItem.leagueAccuracy !== undefined && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -414,6 +512,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                         </>
                       )}
                     </div>
+                  </div>
                   </div>
 
                   <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 flex-wrap">
@@ -616,7 +715,8 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                 </AnimatePresence>
               </div>
             );
-          })}
+          })
+          )}
         </div>
       </Card>
     </div>

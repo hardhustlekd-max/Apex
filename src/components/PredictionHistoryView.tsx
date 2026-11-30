@@ -39,10 +39,16 @@ import {
   normalizeMarketKey,
 } from '../core/marketEvaluator.js';
 import {
+  isLeagueFavorited,
+  toggleFavoriteLeague,
+  useFavoriteLeagues,
+} from '../core/favoriteLeagues.js';
+import {
   Badge,
   Button,
   Card,
   EmptyState,
+  FavoriteStarButton,
   Input,
   LoadingState,
   PaginationBar,
@@ -115,6 +121,7 @@ interface EvaluatedRowModel {
   homeTeam: string;
   awayTeam: string;
   leagueKey: string;
+  leagueCode?: string;
   leagueLabel: string;
   matchDate: string;
   kickOffTime: string;
@@ -312,6 +319,7 @@ function evaluateImportItemForFilter(
     homeTeam: item.homeTeam,
     awayTeam: item.awayTeam,
     leagueKey,
+    leagueCode: item.league,
     leagueLabel: rawLeagueLabel,
     matchDate: item.matchDate,
     kickOffTime: item.kickOffTime || 'TBD',
@@ -336,6 +344,8 @@ interface HistoryMatchRowProps {
   isExpanded: boolean;
   onToggleExpand: () => void;
   onSelectDetail?: () => void;
+  isFavoriteLeague: boolean;
+  onToggleFavoriteLeague: () => void;
 }
 
 const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
@@ -344,6 +354,8 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
   isExpanded,
   onToggleExpand,
   onSelectDetail,
+  isFavoriteLeague,
+  onToggleFavoriteLeague,
 }) => {
   const [drawerCategory, setDrawerCategory] = useState<HistoryMarketCategory>(activeMarketCategory);
 
@@ -403,27 +415,27 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
 
   return (
     <div className="transition-colors duration-150">
-      <div
-        onClick={onSelectDetail}
-        onKeyDown={
-          onSelectDetail
-            ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelectDetail();
+      <div className="min-h-[2.75rem] px-3 py-2 hover:bg-theme-card-elevated transition-colors duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+        <div
+          onClick={onSelectDetail}
+          onKeyDown={
+            onSelectDetail
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectDetail();
+                  }
                 }
-              }
-            : undefined
-        }
-        role={onSelectDetail ? 'button' : undefined}
-        tabIndex={onSelectDetail ? 0 : undefined}
-        className={`min-h-[2.75rem] px-3 py-2 hover:bg-theme-card-elevated transition-colors duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm ${
-          onSelectDetail
-            ? 'cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent'
-            : ''
-        }`}
-      >
-        <div className="min-w-0 space-y-0.5">
+              : undefined
+          }
+          role={onSelectDetail ? 'button' : undefined}
+          tabIndex={onSelectDetail ? 0 : undefined}
+          className={`flex-1 min-w-0 space-y-0.5 rounded-lg ${
+            onSelectDetail
+              ? 'cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent'
+              : ''
+          }`}
+        >
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="font-semibold text-theme-main text-base tracking-[-0.01em]">
               {row.homeTeam} <span className="text-theme-sub font-normal">vs</span> {row.awayTeam}
@@ -484,6 +496,12 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
         </div>
 
         <div className="shrink-0 flex items-center gap-1.5 self-start sm:self-center">
+          <FavoriteStarButton
+            size="xs"
+            isFavorite={isFavoriteLeague}
+            label={row.leagueLabel}
+            onToggle={onToggleFavoriteLeague}
+          />
           {totalMarketsCount > 0 && (
             <button
               type="button"
@@ -625,6 +643,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
   const [marketCategory, setMarketCategory] = useState<HistoryMarketCategory>('ALL');
   const [specificMarket, setSpecificMarket] = useState<string>('AUTO');
   const [selectedLeague, setSelectedLeague] = useState<string>('ALL');
+  const favorites = useFavoriteLeagues();
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [dateFilter, setDateFilter] = useState<string>('ALL');
   const [probFilter, setProbFilter] = useState<string>('ALL');
@@ -775,9 +794,12 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     outcomeFilter !== 'ALL' ||
     sortMode !== 'DATE_DESC';
 
-  // Build available league options from active dataset (database or imported JSON)
+  // Build available league options from active dataset (database or imported JSON), favorites pinned first
   const leagueOptions = useMemo(() => {
-    const map = new Map<string, { value: string; label: string; count: number }>();
+    const map = new Map<
+      string,
+      { value: string; label: string; code?: string; count: number; isFav: boolean }
+    >();
     const addEntry = (rawName?: string, rawCode?: string) => {
       const displayName = String(rawName || rawCode || 'Unknown League').trim();
       if (!displayName) return;
@@ -785,8 +807,15 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
       const existing = map.get(key);
       if (existing) {
         existing.count += 1;
+        if (!existing.code && rawCode) existing.code = rawCode;
       } else {
-        map.set(key, { value: key, label: displayName, count: 1 });
+        map.set(key, {
+          value: key,
+          label: displayName,
+          code: rawCode,
+          count: 1,
+          isFav: isLeagueFavorited(rawCode, displayName, favorites),
+        });
       }
     };
 
@@ -801,21 +830,29 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     }
 
     return Array.from(map.values()).sort((a, b) => {
+      if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
       if (b.count !== a.count) return b.count - a.count;
       return a.label.localeCompare(b.label);
     });
-  }, [history, importedEvaluation]);
+  }, [history, importedEvaluation, favorites]);
 
   useEffect(() => {
+    if (selectedLeague === 'FAVORITES') {
+      if (favorites.length === 0) {
+        setSelectedLeague('ALL');
+      }
+      return;
+    }
     if (selectedLeague !== 'ALL' && !leagueOptions.some((opt) => opt.value === selectedLeague)) {
       setSelectedLeague('ALL');
     }
-  }, [leagueOptions, selectedLeague]);
+  }, [leagueOptions, selectedLeague, favorites.length]);
 
   const selectedLeagueLabel = useMemo(() => {
     if (selectedLeague === 'ALL') return null;
+    if (selectedLeague === 'FAVORITES') return `Favorite Leagues (${favorites.length})`;
     return leagueOptions.find((opt) => opt.value === selectedLeague)?.label || null;
-  }, [leagueOptions, selectedLeague]);
+  }, [leagueOptions, selectedLeague, favorites.length]);
 
   // Build evaluated rows across all markets (including combos) for DB or Imported dataset
   const { allEvaluatedRows, categoryCounts } = useMemo(() => {
@@ -834,10 +871,11 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
 
     if (importedEvaluation) {
       importedEvaluation.evaluated.forEach((item, idx) => {
-        const itemLeagueKey = String(item.leagueName || item.league || 'Unknown League')
-          .trim()
-          .toLowerCase();
-        if (selectedLeague !== 'ALL' && itemLeagueKey !== selectedLeague) {
+        const itemLeagueLabel = String(item.leagueName || item.league || 'Unknown League').trim();
+        const itemLeagueKey = itemLeagueLabel.toLowerCase();
+        if (selectedLeague === 'FAVORITES') {
+          if (!isLeagueFavorited(item.league, itemLeagueLabel, favorites)) return;
+        } else if (selectedLeague !== 'ALL' && itemLeagueKey !== selectedLeague) {
           return;
         }
 
@@ -864,7 +902,9 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
       for (const f of history) {
         const fixtureLeagueLabel = String(f.leagueName || f.league || 'Unknown League').trim();
         const fixtureLeagueKey = fixtureLeagueLabel.toLowerCase();
-        if (selectedLeague !== 'ALL' && fixtureLeagueKey !== selectedLeague) {
+        if (selectedLeague === 'FAVORITES') {
+          if (!isLeagueFavorited(f.league, fixtureLeagueLabel, favorites)) continue;
+        } else if (selectedLeague !== 'ALL' && fixtureLeagueKey !== selectedLeague) {
           continue;
         }
 
@@ -884,6 +924,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
           homeTeam: f.homeTeam,
           awayTeam: f.awayTeam,
           leagueKey: fixtureLeagueKey,
+          leagueCode: f.league,
           leagueLabel: fixtureLeagueLabel,
           matchDate: normalizeDateStr(f.matchDate),
           kickOffTime: f.kickOffTime || 'FT',
@@ -904,14 +945,18 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     }
 
     return { allEvaluatedRows: rows, categoryCounts: counts };
-  }, [history, importedEvaluation, marketCategory, specificMarket, selectedLeague]);
+  }, [history, importedEvaluation, marketCategory, specificMarket, selectedLeague, favorites]);
 
   // Apply Search, Date, Probability, Outcome filters + Sorting
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     const matched = allEvaluatedRows.filter((row) => {
-      if (selectedLeague !== 'ALL' && row.leagueKey !== selectedLeague) {
+      if (selectedLeague === 'FAVORITES') {
+        if (!isLeagueFavorited(row.leagueCode, row.leagueLabel, favorites)) {
+          return false;
+        }
+      } else if (selectedLeague !== 'ALL' && row.leagueKey !== selectedLeague) {
         return false;
       }
 
@@ -960,7 +1005,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
       const timeB = normalizeTimeStr(b.kickOffTime || '00:00');
       return timeB.localeCompare(timeA);
     });
-  }, [allEvaluatedRows, selectedLeague, searchQuery, dateFilter, probFilter, outcomeFilter, sortMode]);
+  }, [allEvaluatedRows, selectedLeague, favorites, searchQuery, dateFilter, probFilter, outcomeFilter, sortMode]);
 
   // Compute accuracy and summary metrics for current active filter selection
   const metrics = useMemo(() => {
@@ -1223,9 +1268,19 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
               containerClassName="w-full"
               options={[
                 { value: 'ALL', label: `All Leagues (${totalRawCount})` },
+                ...(favorites.length > 0
+                  ? [
+                      {
+                        value: 'FAVORITES',
+                        label: `Favorite Leagues (${favorites.length})`,
+                      },
+                    ]
+                  : []),
                 ...leagueOptions.map((opt) => ({
                   value: opt.value,
-                  label: `${opt.label} (${opt.count})`,
+                  label: opt.isFav
+                    ? `${opt.label} (${opt.count}) · Favorite`
+                    : `${opt.label} (${opt.count})`,
                 })),
               ]}
             />
@@ -1522,6 +1577,13 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                 activeMarketCategory={marketCategory}
                 isExpanded={Boolean(expandedRowKeys[row.rowKey])}
                 onToggleExpand={() => toggleRowExpanded(row.rowKey)}
+                isFavoriteLeague={isLeagueFavorited(row.leagueCode, row.leagueLabel, favorites)}
+                onToggleFavoriteLeague={() =>
+                  toggleFavoriteLeague({
+                    code: row.leagueCode || row.leagueLabel,
+                    name: row.leagueLabel,
+                  })
+                }
                 onSelectDetail={
                   row.fixture && onSelectDetail ? () => onSelectDetail(row.fixture!) : undefined
                 }

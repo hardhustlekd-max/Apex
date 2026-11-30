@@ -4,9 +4,15 @@ import { LeagueStandingGroup, LeagueStandingTable, StandingsCatalogItem } from '
 import { teamMatchScore } from '../core/feedParser.js';
 import { EngineService } from '../services/engineService.js';
 import {
+  isLeagueFavorited,
+  toggleFavoriteLeague,
+  useFavoriteLeagues,
+} from '../core/favoriteLeagues.js';
+import {
   Button,
   Card,
   EmptyState,
+  FavoriteStarButton,
   Input,
   LoadingState,
   SectionHeader,
@@ -28,7 +34,7 @@ interface LeagueStandingsProps {
   refreshKey?: number;
 }
 
-type AvailabilityFilter = 'SYNCED' | 'ALL';
+type AvailabilityFilter = 'SYNCED' | 'FAVORITES' | 'ALL';
 
 const EMPTY_GROUPS: LeagueStandingGroup[] = [];
 
@@ -44,18 +50,25 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
   onTriggerFullSync,
   refreshKey = 0,
 }) => {
+  const favorites = useFavoriteLeagues();
   const [internalLeague, setInternalLeague] = useState<string>(
-    initialLeague && initialLeague !== 'ALL' ? initialLeague : 'england_premier_league'
+    initialLeague && initialLeague !== 'ALL' && initialLeague !== 'FAVORITES'
+      ? initialLeague
+      : 'england_premier_league'
   );
 
   useEffect(() => {
-    if (initialLeague && initialLeague !== 'ALL') {
+    if (initialLeague && initialLeague !== 'ALL' && initialLeague !== 'FAVORITES') {
       setInternalLeague(initialLeague);
     }
   }, [initialLeague]);
 
   const currentLeague =
-    externalSelectedLeague && externalSelectedLeague !== 'ALL' ? externalSelectedLeague : internalLeague;
+    externalSelectedLeague &&
+    externalSelectedLeague !== 'ALL' &&
+    externalSelectedLeague !== 'FAVORITES'
+      ? externalSelectedLeague
+      : internalLeague;
 
   const handleLeagueChange = (code: string) => {
     setInternalLeague(code);
@@ -129,6 +142,17 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
   }, [fetchCatalog, refreshKey]);
 
   useEffect(() => {
+    if (externalSelectedLeague === 'FAVORITES' && favorites.length > 0) {
+      if (!compact) {
+        setAvailabilityFilter('FAVORITES');
+      }
+      if (!favorites.some((f) => f.code.toLowerCase() === internalLeague.toLowerCase())) {
+        setInternalLeague(favorites[0].code);
+      }
+    }
+  }, [externalSelectedLeague, favorites, compact, internalLeague]);
+
+  useEffect(() => {
     if (usingPreloaded) {
       if (!isLoadingPreloaded) {
         if (preloadedStandings && Array.isArray(preloadedStandings.table) && preloadedStandings.table.length > 0) {
@@ -141,7 +165,10 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
       }
       return;
     }
-    const code = currentLeague && currentLeague !== 'ALL' ? currentLeague : 'england_premier_league';
+    const code =
+      currentLeague && currentLeague !== 'ALL' && currentLeague !== 'FAVORITES'
+        ? currentLeague
+        : 'england_premier_league';
     void fetchStandings(code);
   }, [usingPreloaded, isLoadingPreloaded, preloadedStandings, currentLeague, fetchStandings, refreshKey]);
 
@@ -154,10 +181,24 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
     return [{ value: 'ALL', label: 'All Countries' }, ...sorted.map((c) => ({ value: c, label: c }))];
   }, [catalog]);
 
+  const favCatalogCount = useMemo(
+    () =>
+      catalog.filter((item) =>
+        isLeagueFavorited(item.code, item.name, favorites, item.country)
+      ).length,
+    [catalog, favorites]
+  );
+
   const filteredCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return catalog.filter((item) => {
+    const matched = catalog.filter((item) => {
       if (availabilityFilter === 'SYNCED' && !item.hasStandings) return false;
+      if (
+        availabilityFilter === 'FAVORITES' &&
+        !isLeagueFavorited(item.code, item.name, favorites, item.country)
+      ) {
+        return false;
+      }
       if (selectedCountry !== 'ALL' && item.country !== selectedCountry) return false;
       if (q) {
         const hay = `${item.name} ${item.country} ${item.code}`.toLowerCase();
@@ -165,7 +206,19 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
       }
       return true;
     });
-  }, [catalog, availabilityFilter, selectedCountry, searchQuery]);
+
+    if (favorites.length === 0) return matched;
+    const favItems: StandingsCatalogItem[] = [];
+    const otherItems: StandingsCatalogItem[] = [];
+    for (const item of matched) {
+      if (isLeagueFavorited(item.code, item.name, favorites, item.country)) {
+        favItems.push(item);
+      } else {
+        otherItems.push(item);
+      }
+    }
+    return [...favItems, ...otherItems];
+  }, [catalog, availabilityFilter, selectedCountry, searchQuery, favorites]);
 
   const homeTarget = highlightTeams?.homeTeam?.trim() || '';
   const awayTarget = highlightTeams?.awayTeam?.trim() || '';
@@ -357,15 +410,34 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
     <div className="space-y-2.5 min-w-0">
       {!compact && standingsData && (
         <div className="min-h-[2.125rem] flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-theme-main tracking-[-0.015em] truncate">
-              {standingsData.leagueName}
-            </h2>
-            <p className="text-xs text-theme-sub tabular-nums truncate">
-              <span>{standingsData.country || 'International'}</span>
-              {displayGroups.length > 1 && <span> · {displayGroups.length} groups</span>}
-              {standingsData.table.length > 0 && <span> · {standingsData.table.length} teams</span>}
-            </p>
+          <div className="flex items-center gap-2 min-w-0">
+            <FavoriteStarButton
+              size="sm"
+              isFavorite={isLeagueFavorited(
+                standingsData.leagueCode || currentLeague,
+                standingsData.leagueName,
+                favorites,
+                standingsData.country
+              )}
+              label={standingsData.leagueName}
+              onToggle={() =>
+                toggleFavoriteLeague({
+                  code: standingsData.leagueCode || currentLeague,
+                  name: standingsData.leagueName,
+                  country: standingsData.country,
+                })
+              }
+            />
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold text-theme-main tracking-[-0.015em] truncate">
+                {standingsData.leagueName}
+              </h2>
+              <p className="text-xs text-theme-sub tabular-nums truncate">
+                <span>{standingsData.country || 'International'}</span>
+                {displayGroups.length > 1 && <span> · {displayGroups.length} groups</span>}
+                {standingsData.table.length > 0 && <span> · {standingsData.table.length} teams</span>}
+              </p>
+            </div>
           </div>
           <Button
             variant="secondary"
@@ -385,6 +457,23 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
             <span className="text-base font-semibold text-theme-main tracking-[-0.01em] truncate">
               {standingsData.leagueName} Table
             </span>
+            <FavoriteStarButton
+              size="xs"
+              isFavorite={isLeagueFavorited(
+                standingsData.leagueCode || currentLeague,
+                standingsData.leagueName,
+                favorites,
+                standingsData.country
+              )}
+              label={standingsData.leagueName}
+              onToggle={() =>
+                toggleFavoriteLeague({
+                  code: standingsData.leagueCode || currentLeague,
+                  name: standingsData.leagueName,
+                  country: standingsData.country,
+                })
+              }
+            />
           </div>
           <span className="text-xs font-normal tabular-nums text-theme-sub shrink-0">
             Flashscore Table
@@ -465,8 +554,9 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
 
             <SegmentedTabs<AvailabilityFilter>
               items={[
-                { id: 'SYNCED', label: 'With Tables', count: syncedCount },
-                { id: 'ALL', label: 'All Leagues', count: catalog.length },
+                { id: 'SYNCED', label: 'Tables', count: syncedCount },
+                { id: 'FAVORITES', label: 'Favorites', count: favCatalogCount },
+                { id: 'ALL', label: 'All', count: catalog.length },
               ]}
               value={availabilityFilter}
               onChange={(val) => setAvailabilityFilter(val)}
@@ -486,48 +576,67 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
               </div>
             ) : filteredCatalog.length === 0 ? (
               <div className="py-6 px-3 text-center text-sm text-theme-sub">
-                No leagues found
+                {availabilityFilter === 'FAVORITES'
+                  ? 'No favorite leagues yet. Star a league to pin it here.'
+                  : 'No leagues found'}
               </div>
             ) : (
               filteredCatalog.map((item) => {
                 const isSelected =
                   currentLeague.toLowerCase() === item.code.toLowerCase() ||
                   standingsData?.leagueCode?.toLowerCase() === item.code.toLowerCase();
+                const isFav = isLeagueFavorited(item.code, item.name, favorites, item.country);
                 return (
-                  <button
+                  <div
                     key={`${item.code}-${item.leagueUrl || item.name}`}
-                    type="button"
-                    onClick={() => handleLeagueChange(item.code)}
-                    className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    className={`w-full px-2.5 py-2 flex items-center gap-1.5 transition-colors ${
                       isSelected
                         ? 'bg-theme-primary-subtle'
                         : 'hover:bg-theme-subtle/75'
                     }`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <span className="text-2xs uppercase tracking-[0.05em] text-theme-dim block truncate">
-                        {item.country}
-                      </span>
-                      <span
-                        className={`text-sm truncate block ${
-                          isSelected ? 'font-semibold text-theme-primary' : 'font-medium text-theme-main'
-                        }`}
-                      >
-                        {item.name}
-                      </span>
-                    </div>
-
-                    <div className="shrink-0 text-right tabular-nums text-2xs text-theme-sub whitespace-nowrap">
-                      {item.hasStandings ? (
-                        <span>
-                          {item.teamCount} teams
-                          {item.groupCount > 1 ? ` · ${item.groupCount} grps` : ''}
+                    <FavoriteStarButton
+                      size="xs"
+                      isFavorite={isFav}
+                      label={item.name}
+                      onToggle={() =>
+                        toggleFavoriteLeague({
+                          code: item.code,
+                          name: item.name,
+                          country: item.country,
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleLeagueChange(item.code)}
+                      className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="text-2xs uppercase tracking-[0.05em] text-theme-dim block truncate">
+                          {item.country}
                         </span>
-                      ) : (
-                        <span className="text-theme-dim">Pending</span>
-                      )}
-                    </div>
-                  </button>
+                        <span
+                          className={`text-sm truncate block ${
+                            isSelected ? 'font-semibold text-theme-primary' : 'font-medium text-theme-main'
+                          }`}
+                        >
+                          {item.name}
+                        </span>
+                      </div>
+
+                      <div className="shrink-0 text-right tabular-nums text-2xs text-theme-sub whitespace-nowrap">
+                        {item.hasStandings ? (
+                          <span>
+                            {item.teamCount} teams
+                            {item.groupCount > 1 ? ` · ${item.groupCount} grps` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-theme-dim">Pending</span>
+                        )}
+                      </div>
+                    </button>
+                  </div>
                 );
               })
             )}

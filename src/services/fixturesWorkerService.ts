@@ -6,6 +6,7 @@ import { getScrapingGateState, isScrapingEnabled } from '../core/scrapingGate.js
 import {
   cleanFixtureId,
   DEFAULT_ENGINE_SETTINGS,
+  FavoriteLeagueEntry,
   Fixture,
   FeaturedTipDTO,
   FeaturedTipsResponse,
@@ -19,6 +20,7 @@ import { ApexEngine } from '../core/poisson.js';
 import { computeTeamFormTrend } from '../core/formTrend.js';
 import { matchesResolvedDateFilter, resolveDateFilter } from '../core/dateUtils.js';
 import { cleanStr, getLeagueAliases, isSimulationLeague, matchesLeague } from '../core/leagueMapper.js';
+import { matchesAnyFavoriteLeague } from '../core/favoriteLeagues.js';
 import { GLOBAL_LEAGUES_DATASET } from '../core/globalLeaguesDataset.js';
 import { isKnownVolatileLeague } from '../core/volatileLeagues.js';
 import {
@@ -41,6 +43,7 @@ export type MarketFilterOption = string;
 
 export interface WorkerQueryParams {
   league?: string;
+  favoriteLeagues?: Array<string | FavoriteLeagueEntry>;
   dateFilter?: string;
   date?: string;
   startDate?: string;
@@ -1018,6 +1021,12 @@ class FixturesWorkerService {
     const liveData = await this.getCachedLiveScores(false);
 
     const league = params.league || 'ALL';
+    const isFavoritesFilter = league.toUpperCase() === 'FAVORITES';
+    const resolvedFavoriteLeagues = isFavoritesFilter
+      ? (params.favoriteLeagues && params.favoriteLeagues.length > 0
+          ? params.favoriteLeagues
+          : db.getSettings()?.favoriteLeagues || [])
+      : [];
     const rawDateFilter = (params.dateFilter || 'ALL').trim();
     const dateParam = params.date;
     const startDate = params.startDate;
@@ -1035,6 +1044,7 @@ class FixturesWorkerService {
       v: this.indexVersion,
       liveSig: liveData.signature,
       league,
+      favs: isFavoritesFilter ? resolvedFavoriteLeagues : undefined,
       rawDateFilter,
       dateParam,
       startDate,
@@ -1107,7 +1117,11 @@ class FixturesWorkerService {
         if (!matchesResolvedDateFilter(f, resolvedDateObj)) continue;
       }
 
-      if (checkLeague && !matchesLeague(f.league, f.leagueName, league)) {
+      if (isFavoritesFilter) {
+        if (!matchesAnyFavoriteLeague(f.league, f.leagueName, resolvedFavoriteLeagues)) {
+          continue;
+        }
+      } else if (checkLeague && !matchesLeague(f.league, f.leagueName, league)) {
         continue;
       }
 
@@ -1170,6 +1184,7 @@ class FixturesWorkerService {
    */
   public async queryLiveFixtures(params?: {
     league?: string;
+    favoriteLeagues?: Array<string | FavoriteLeagueEntry>;
     search?: string;
     sortBy?: string;
     marketFilter?: string;
@@ -1193,6 +1208,12 @@ class FixturesWorkerService {
     const liveData = await this.getCachedLiveScores(false);
 
     const league = params?.league || 'ALL';
+    const isFavoritesFilter = league.toUpperCase() === 'FAVORITES';
+    const resolvedFavoriteLeagues = isFavoritesFilter
+      ? (params?.favoriteLeagues && params.favoriteLeagues.length > 0
+          ? params.favoriteLeagues
+          : db.getSettings()?.favoriteLeagues || [])
+      : [];
     const search = (params?.search || '').trim().toLowerCase();
     const sortBy = (params?.sortBy || 'DEFAULT').toUpperCase();
     const marketFilter = (params?.marketFilter || 'MOST_LIKELY').toUpperCase();
@@ -1207,6 +1228,7 @@ class FixturesWorkerService {
       v: this.indexVersion,
       liveSig: liveData.signature,
       league,
+      favs: isFavoritesFilter ? resolvedFavoriteLeagues : undefined,
       search,
       sortBy,
       marketFilter,
@@ -1264,7 +1286,11 @@ class FixturesWorkerService {
     const filtered: Fixture[] = [];
     for (const f of rawLive) {
       if (isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)) continue;
-      if (league !== 'ALL' && !matchesLeague(f.league, f.leagueName, league)) continue;
+      if (isFavoritesFilter) {
+        if (!matchesAnyFavoriteLeague(f.league, f.leagueName, resolvedFavoriteLeagues)) continue;
+      } else if (league !== 'ALL' && !matchesLeague(f.league, f.leagueName, league)) {
+        continue;
+      }
       if (league === 'ALL' && excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) continue;
       if (search.length > 0) {
         const blob = `${f.homeTeam || ''} ${f.awayTeam || ''} ${f.leagueName || ''}`.toLowerCase();
@@ -1618,6 +1644,7 @@ class FixturesWorkerService {
    */
   public async queryHistoryFixtures(params?: {
     league?: string;
+    favoriteLeagues?: Array<string | FavoriteLeagueEntry>;
     search?: string;
     sortBy?: string;
     marketFilter?: string;
@@ -1644,10 +1671,16 @@ class FixturesWorkerService {
     await predictionsDb.init();
     await predictionsDb.reconcileAndSyncResults({ force: Boolean(params?.forceRefresh) });
 
+    const isFavoritesFilter = String(params?.league || '').toUpperCase() === 'FAVORITES';
+    const resolvedFavoriteLeagues = isFavoritesFilter
+      ? (params?.favoriteLeagues && params.favoriteLeagues.length > 0
+          ? params.favoriteLeagues
+          : db.getSettings()?.favoriteLeagues || [])
+      : [];
     const effectiveLimit = params?.limit === 0 ? 0 : (params?.limit || 300);
     const rawMatches = await predictionsDb.getHistoricalPredictionsAsync({
-      league: params?.league,
-      limit: effectiveLimit,
+      league: isFavoritesFilter ? undefined : params?.league,
+      limit: isFavoritesFilter ? 0 : effectiveLimit,
     });
     const summary = predictionsDb.getEvaluationSummary();
 
@@ -1664,6 +1697,7 @@ class FixturesWorkerService {
     for (const m of rawMatches) {
       if (!m.prediction) continue;
       if (isSimulationLeague(m.league, m.leagueName, undefined, m.leagueUrl, m.stage, m.homeTeam, m.awayTeam)) continue;
+      if (isFavoritesFilter && !matchesAnyFavoriteLeague(m.league, m.leagueName, resolvedFavoriteLeagues)) continue;
       if (resolvedDate && !matchesResolvedDateFilter(m, resolvedDate)) continue;
       if (search.length > 0) {
         const blob = `${m.homeTeam || ''} ${m.awayTeam || ''} ${m.leagueName || ''}`.toLowerCase();
@@ -1696,6 +1730,9 @@ class FixturesWorkerService {
         slimFixture.activeMarketPick = activeMarketPick;
       }
       slimmed.push(slimFixture);
+      if (isFavoritesFilter && effectiveLimit > 0 && slimmed.length >= effectiveLimit) {
+        break;
+      }
     }
 
     const sorted = sortFixturesForQuery(slimmed, sortBy, marketFilter);
@@ -2008,6 +2045,230 @@ class FixturesWorkerService {
     }
 
     return { jsonPayload, etag };
+  }
+
+  /**
+   * Returns fast auto-suggest team matches across all indexed upcoming/live fixtures
+   * and falls back to historical teams when fewer than `limit` teams match.
+   */
+  public async suggestTeams(
+    query: string,
+    limit = 8
+  ): Promise<{ jsonPayload: string; etag: string }> {
+    const safeLimit = Math.max(1, Math.min(20, Number.isFinite(limit) ? limit : 8));
+    if (!isSqliteEnabled()) {
+      const jsonPayload = JSON.stringify({
+        success: true,
+        sqliteBlocked: true,
+        teams: [],
+      });
+      return { jsonPayload, etag: makeEtag(jsonPayload) };
+    }
+
+    await this.ensureIndexReady(false);
+    const liveData = await this.getCachedLiveScores(false);
+
+    const liveScoreMap = new Map<string, LiveScore>();
+    for (const ls of liveData.scores || []) {
+      if (ls.fixtureId) {
+        const clean = cleanFixtureId(ls.fixtureId);
+        liveScoreMap.set(ls.fixtureId, ls);
+        liveScoreMap.set(clean, ls);
+      }
+    }
+
+    const q = (query || '').trim().toLowerCase();
+    const excludeVolatile = db.getSettings()?.excludeVolatileLeagues !== false;
+
+    interface TeamAcc {
+      name: string;
+      badge?: string;
+      leagueCode?: string;
+      leagueName?: string;
+      matchCount: number;
+      liveCount: number;
+      upcomingCount: number;
+      historyCount: number;
+      score: number;
+      bestPopularity: number;
+      bestNextSortKey: number;
+      nextMatch?: {
+        fixtureId: string;
+        opponent: string;
+        isHome: boolean;
+        leagueName: string;
+        matchDate: string;
+        kickOffTime: string;
+        status: Fixture['status'];
+        score?: { home: number; away: number };
+        minute?: number;
+      };
+    }
+
+    const computeMatchRank = (teamNameLower: string): number => {
+      if (!q) return 10;
+      if (teamNameLower === q) return 1000;
+      if (teamNameLower.startsWith(q)) return 500;
+      const words = teamNameLower.split(/[\s\-/.]+/);
+      if (words.some((w) => w.startsWith(q))) return 320;
+      if (teamNameLower.includes(q)) return 140;
+      return 0;
+    };
+
+    const byTeamKey = new Map<string, TeamAcc>();
+
+    for (const rec of this.records) {
+      const f = rec.slimFixture;
+      if (isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)) {
+        continue;
+      }
+      if (excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) {
+        continue;
+      }
+
+      const liveScore = liveScoreMap.get(f.id) || liveScoreMap.get(rec.cleanId);
+      const isLive = Boolean(
+        rec.isLiveInDb ||
+          liveData.liveIdSet.has(rec.cleanId) ||
+          liveData.liveIdSet.has(f.id) ||
+          (liveScore && liveScore.status !== 'FINISHED')
+      );
+      const effectiveStatus: Fixture['status'] = liveScore
+        ? liveScore.status === 'FINISHED'
+          ? 'FINISHED'
+          : 'LIVE'
+        : f.status;
+
+      const pop = f.popularityScore || 0;
+      const sides: Array<{
+        name: string;
+        badge?: string;
+        opponent: string;
+        isHome: boolean;
+      }> = [
+        { name: f.homeTeam, badge: f.homeBadge, opponent: f.awayTeam, isHome: true },
+        { name: f.awayTeam, badge: f.awayBadge, opponent: f.homeTeam, isHome: false },
+      ];
+
+      for (const side of sides) {
+        const cleanName = (side.name || '').trim();
+        if (!cleanName) continue;
+        const lower = cleanName.toLowerCase();
+        const textRank = computeMatchRank(lower);
+        if (q && textRank === 0) continue;
+
+        const matchScore = textRank + (isLive ? 140 : 0) + Math.min(90, Math.round(pop / 10));
+        const sortTimeKey = isLive ? -1 : rec.sortableDateTime || Number.MAX_SAFE_INTEGER;
+
+        const existing = byTeamKey.get(lower);
+        const nextMatchCandidate = {
+          fixtureId: f.id,
+          opponent: side.opponent,
+          isHome: side.isHome,
+          leagueName: f.leagueName || f.league || '',
+          matchDate: f.matchDate,
+          kickOffTime: liveScore
+            ? liveScore.status === 'FINISHED'
+              ? 'FT'
+              : liveScore.minute
+              ? `${liveScore.minute}'`
+              : 'Live'
+            : f.kickOffTime,
+          status: effectiveStatus,
+          score: liveScore ? { home: liveScore.homeScore, away: liveScore.awayScore } : f.score,
+          minute: liveScore?.minute ?? f.minute,
+        };
+
+        if (!existing) {
+          byTeamKey.set(lower, {
+            name: cleanName,
+            badge: side.badge || undefined,
+            leagueCode: f.league,
+            leagueName: f.leagueName || f.league,
+            matchCount: 1,
+            liveCount: isLive ? 1 : 0,
+            upcomingCount: isLive ? 0 : 1,
+            historyCount: 0,
+            score: matchScore,
+            bestPopularity: pop,
+            bestNextSortKey: sortTimeKey,
+            nextMatch: nextMatchCandidate,
+          });
+        } else {
+          existing.matchCount += 1;
+          if (isLive) existing.liveCount += 1;
+          else existing.upcomingCount += 1;
+          if (!existing.badge && side.badge) existing.badge = side.badge;
+          if (pop > existing.bestPopularity) {
+            existing.bestPopularity = pop;
+            existing.leagueCode = f.league;
+            existing.leagueName = f.leagueName || f.league;
+          }
+          if (matchScore > existing.score) {
+            existing.score = matchScore;
+          }
+          if (sortTimeKey < existing.bestNextSortKey) {
+            existing.bestNextSortKey = sortTimeKey;
+            existing.nextMatch = nextMatchCandidate;
+          }
+        }
+      }
+    }
+
+    if (q.length >= 2 && byTeamKey.size < safeLimit) {
+      const historical = db.searchHistoricalTeams(q, safeLimit * 2);
+      for (const h of historical) {
+        const lower = h.name.trim().toLowerCase();
+        if (byTeamKey.has(lower)) {
+          const existing = byTeamKey.get(lower)!;
+          existing.historyCount += h.count;
+          continue;
+        }
+        const textRank = computeMatchRank(lower);
+        if (textRank === 0) continue;
+        byTeamKey.set(lower, {
+          name: h.name,
+          leagueCode: h.leagueCode,
+          leagueName: h.leagueName,
+          matchCount: h.count,
+          liveCount: 0,
+          upcomingCount: 0,
+          historyCount: h.count,
+          score: textRank - 40,
+          bestPopularity: 0,
+          bestNextSortKey: Number.MAX_SAFE_INTEGER,
+        });
+      }
+    }
+
+    const teams = Array.from(byTeamKey.values())
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.liveCount !== a.liveCount) return b.liveCount - a.liveCount;
+        if (b.matchCount !== a.matchCount) return b.matchCount - a.matchCount;
+        return a.name.localeCompare(b.name);
+      })
+      .slice(0, safeLimit)
+      .map((t) => ({
+        name: t.name,
+        badge: t.badge,
+        leagueCode: t.leagueCode,
+        leagueName: t.leagueName,
+        matchCount: t.matchCount,
+        liveCount: t.liveCount,
+        upcomingCount: t.upcomingCount,
+        historyCount: t.historyCount,
+        nextMatch: t.nextMatch,
+      }));
+
+    const jsonPayload = JSON.stringify({
+      success: true,
+      teams,
+    });
+    return {
+      jsonPayload,
+      etag: makeEtag(jsonPayload),
+    };
   }
 }
 
