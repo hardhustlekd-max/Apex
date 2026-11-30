@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { X, Calendar, Flame, Star } from 'lucide-react';
+import { Calendar, Flame, Star } from 'lucide-react';
 import { Fixture, LeagueGroupDTO, LeagueOptionDTO } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import {
@@ -7,7 +7,6 @@ import {
   getCalendarStripDays,
   getDateFilterOptions,
   resolveDateFilter,
-  getDateFilterDisplayLabel,
 } from '../core/dateUtils.js';
 import { FixtureCard } from './FixtureCard.js';
 import { SimplifiedPredictionsWireframe } from './SimplifiedPredictionsWireframe.js';
@@ -16,7 +15,6 @@ import { FixturesFilterModal } from './FixturesFilterModal.js';
 import { EngineService } from '../services/engineService.js';
 import {
   UPCOMING_MARKET_CATEGORIES,
-  getUpcomingMarketFilterDisplayLabel,
   parseUpcomingMarketFilter,
 } from '../core/marketEvaluator.js';
 import {
@@ -435,20 +433,6 @@ export const FixturesList: React.FC<FixturesListProps> = ({
     onSelectSortBy?.('DEFAULT');
   };
 
-  const selectedLeagueObj = leagueOptions.find((l) => l.code === selectedLeague);
-  const selectedLeagueLabel =
-    selectedLeague === 'FAVORITES'
-      ? `Favorite Leagues (${favorites.length})`
-      : selectedLeagueObj
-      ? selectedLeagueObj.name
-      : selectedLeague;
-  const dateFilterLabel = useMemo(() => getDateFilterDisplayLabel(canonicalDateFilter), [canonicalDateFilter]);
-  const marketFilterLabel = useMemo(
-    () => getUpcomingMarketFilterDisplayLabel(marketChoiceFilter),
-    [marketChoiceFilter]
-  );
-  const sortOptionObj = sortOptions.find((s) => s.key === sortBy);
-
   const calendarDays = useMemo(() => getCalendarStripDays(7), [utcToday]);
 
   const scopeTabs = useMemo(
@@ -656,98 +640,6 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           </div>
         )}
       </div>
-
-      {/* Active Filter Chips Strip */}
-      {activeFilterCount > 0 && (
-        <div className="flex items-center gap-1.5 flex-wrap py-1.5 px-2.5 bg-theme-card glass-surface border border-theme-subdued rounded-xl text-xs">
-          <span className="text-2xs font-medium uppercase tracking-[0.05em] text-theme-sub shrink-0">
-            Filters:
-          </span>
-
-          {selectedLeague !== 'ALL' && (
-            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
-              <span className="truncate max-w-[7.25rem] font-medium">{selectedLeagueLabel}</span>
-              <button
-                type="button"
-                onClick={() => onSelectLeague('ALL')}
-                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                title="Remove league filter"
-                aria-label="Remove league filter"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </span>
-          )}
-
-          {canonicalDateFilter !== 'TODAY' && (
-            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
-              <span className="font-medium">{dateFilterLabel}</span>
-              <button
-                type="button"
-                onClick={() => handleSelectDateFilter('TODAY')}
-                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                title="Reset date filter"
-                aria-label="Reset date filter"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </span>
-          )}
-
-          {marketChoiceFilter !== 'MOST_LIKELY' && (
-            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
-              <span className="font-medium truncate max-w-[11.25rem]">{marketFilterLabel}</span>
-              <button
-                type="button"
-                onClick={() => setMarketChoiceFilter('MOST_LIKELY')}
-                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                title="Reset to Most Likely"
-                aria-label="Reset market filter"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </span>
-          )}
-
-          {searchQuery.trim().length > 0 && (
-            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
-              <span className="truncate max-w-[6.25rem] font-medium">&quot;{searchQuery}&quot;</span>
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                title="Clear search"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </span>
-          )}
-
-          {sortBy && sortBy !== 'DEFAULT' && (
-            <span className="h-[1.375rem] inline-flex items-center gap-1 pl-2.5 pr-1 rounded-full bg-theme-subtle text-theme-main text-xs">
-              <span className="font-medium">{sortOptionObj?.label?.split('(')[0] || sortBy}</span>
-              <button
-                type="button"
-                onClick={() => onSelectSortBy?.('DEFAULT')}
-                className="w-[1rem] h-[1rem] inline-flex items-center justify-center text-theme-sub hover:text-theme-primary hover:bg-theme-card/80 cursor-pointer rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                title="Reset sort"
-                aria-label="Reset sort"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={handleResetAllFilters}
-            className="ml-auto h-[1.375rem] inline-flex items-center text-xs font-medium text-theme-primary hover:underline px-2.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-          >
-            Clear
-          </button>
-        </div>
-      )}
 
       {/* Match List Display */}
       {(isLoading && activeScope === 'UPCOMING') || (isLoadingHistory && activeScope === 'HISTORY') || (isLoadingLive && activeScope === 'LIVE') ? (

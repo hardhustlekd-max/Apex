@@ -1,5 +1,5 @@
 import React from 'react';
-import { Filter, Layers, Star } from 'lucide-react';
+import { Filter, Layers, RotateCcw, Star } from 'lucide-react';
 import { getDateFilterDisplayLabel, resolveDateFilter } from '../core/dateUtils.js';
 import {
   HISTORY_MARKET_CATEGORIES,
@@ -96,21 +96,24 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
       icon={<Filter className="w-4 h-4" />}
       closeLabel="Close filters"
       bodyClassName="p-3 sm:p-3.5 flex flex-col gap-2.5 overflow-y-auto overscroll-contain"
-      headerActions={
-        activeFilterCount > 0 && onResetFilters ? (
-          <button
-            type="button"
-            onClick={onResetFilters}
-            className="h-[1.875rem] inline-flex items-center text-xs font-medium text-theme-danger hover:bg-rose-500/10 cursor-pointer px-2.5 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-          >
-            Reset All
-          </button>
-        ) : null
-      }
       footer={
-        <Button variant="primary" size="md" fullWidth onClick={onClose}>
-          <span>Apply Filters {activeFilterCount > 0 ? `(${activeFilterCount})` : ''}</span>
-        </Button>
+        <div className="flex items-center gap-2 w-full">
+          {onResetFilters && (
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={onResetFilters}
+              disabled={activeFilterCount === 0}
+              className="shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>Reset</span>
+            </Button>
+          )}
+          <Button variant="primary" size="md" onClick={onClose} className="flex-1 min-w-0">
+            <span>Apply Filters {activeFilterCount > 0 ? `(${activeFilterCount})` : ''}</span>
+          </Button>
+        </div>
       }
     >
       {/* League Filter */}
