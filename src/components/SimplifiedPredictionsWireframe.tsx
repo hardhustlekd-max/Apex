@@ -234,7 +234,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             ? 'bg-theme-primary-subtle'
             : isLive
             ? 'bg-rose-50/30 dark:bg-rose-950/20 hover:bg-rose-50/60 dark:hover:bg-rose-950/40'
-            : 'bg-theme-card hover:bg-theme-card-elevated'
+            : 'bg-transparent hover:bg-theme-subtle'
         }`}
       >
         {/* Match Info Column */}

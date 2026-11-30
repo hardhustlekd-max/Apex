@@ -355,7 +355,7 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                                 ? 'bg-rose-500/[0.05] hover:bg-rose-500/[0.08]'
                                 : isMatchLive
                                 ? 'bg-rose-500/[0.04] hover:bg-rose-500/[0.07]'
-                                : 'bg-theme-card hover:bg-theme-card-elevated'
+                                : 'bg-theme-subtle/50 hover:bg-theme-subtle'
                             }`}
                           >
                             <div className="min-w-0 flex-1">

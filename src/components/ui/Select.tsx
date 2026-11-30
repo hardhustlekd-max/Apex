@@ -30,8 +30,8 @@ export const Select: React.FC<SelectProps> = ({
       : 'h-[2.125rem] min-h-[2.125rem] px-3 text-base pr-7';
   const bgCls =
     surface === 'card'
-      ? 'bg-theme-card border border-theme-subdued'
-      : 'bg-theme-subtle border border-transparent';
+      ? 'bg-theme-card glass-surface border border-theme-subdued'
+      : 'bg-theme-subtle border border-theme-subdued';
 
   return (
     <div className={`relative inline-flex items-center font-sans ${containerClassName}`}>
@@ -41,7 +41,7 @@ export const Select: React.FC<SelectProps> = ({
       >
         {options
           ? options.map((opt, idx) => (
-              <option key={`${opt.value}-${idx}`} value={opt.value} className="bg-theme-card text-theme-main">
+              <option key={`${opt.value}-${idx}`} value={opt.value} className="bg-[var(--bg-primary)] text-[var(--text-primary)]">
                 {opt.label}
               </option>
             ))

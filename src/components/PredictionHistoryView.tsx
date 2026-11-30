@@ -1249,7 +1249,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
               selectSize="sm"
               containerClassName="w-full"
             >
-              <option value="AUTO" className="bg-theme-card text-theme-main">
+              <option value="AUTO" className="bg-[var(--bg-primary)] text-[var(--text-primary)]">
                 Best Pick ({activeCategoryLabel})
               </option>
               {marketCategory === 'ALL' ? (
@@ -1261,7 +1261,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                       <option
                         key={opt.key}
                         value={opt.key}
-                        className="bg-theme-card text-theme-main"
+                        className="bg-[var(--bg-primary)] text-[var(--text-primary)]"
                       >
                         {opt.label}
                       </option>
@@ -1273,7 +1273,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                   <option
                     key={opt.key}
                     value={opt.key}
-                    className="bg-theme-card text-theme-main"
+                    className="bg-[var(--bg-primary)] text-[var(--text-primary)]"
                   >
                     {opt.label}
                   </option>

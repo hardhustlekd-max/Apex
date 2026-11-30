@@ -533,7 +533,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
         <div
           role="tablist"
           aria-label="Market filter categories"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 px-1 bg-theme-card rounded-full"
+          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 px-1 bg-theme-glass border border-theme-subdued rounded-full"
         >
           {compactMarketTabs.map((tab) => {
             const isTabActive = activeMarketTabKey === tab.key;
@@ -563,7 +563,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
         </div>
 
         {activeMarketTabKey === 'POPULAR' && popularMarkets.length > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap px-2.5 py-1.5 rounded-xl bg-theme-subtle text-xs">
+          <div className="flex items-center gap-1.5 flex-wrap px-2.5 py-1.5 rounded-xl bg-theme-subtle border border-theme-subdued text-xs">
             <span className="text-2xs font-semibold uppercase tracking-[0.05em] text-theme-sub inline-flex items-center gap-1 shrink-0">
               <Flame className="w-3.5 h-3.5 text-theme-warning" />
               <span>Top 3 Active:</span>
@@ -589,7 +589,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
 
       {/* Active Filter Chips Strip */}
       {activeFilterCount > 0 && (
-        <div className="flex items-center gap-1.5 flex-wrap py-1.5 px-2.5 bg-theme-card rounded-xl text-xs">
+        <div className="flex items-center gap-1.5 flex-wrap py-1.5 px-2.5 bg-theme-card glass-surface border border-theme-subdued rounded-xl text-xs">
           <span className="text-2xs font-medium uppercase tracking-[0.05em] text-theme-sub shrink-0">
             Filters:
           </span>
@@ -705,14 +705,14 @@ export const FixturesList: React.FC<FixturesListProps> = ({
               : group.fixtures;
 
             return (
-              <div key={group.headerKey} className="bg-theme-card rounded-2xl overflow-hidden">
+              <div key={group.headerKey} className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl overflow-hidden">
                 <button
                   type="button"
                   onClick={() => toggleLeagueExpand(group.headerKey)}
                   aria-expanded={isExpanded}
                   aria-controls={panelId}
                   className={`w-full min-h-[2.125rem] flex items-center justify-between gap-2 px-3 py-1.5 transition-colors cursor-pointer text-left select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
-                    isCollapsed ? 'bg-theme-card hover:bg-theme-card-elevated' : 'bg-theme-card-elevated'
+                    isCollapsed ? 'bg-transparent hover:bg-theme-card-elevated' : 'bg-theme-card-elevated border-b border-theme-subdued'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -741,7 +741,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                 </button>
 
                 {!isCollapsed && (
-                  <div id={panelId} className="bg-theme-card">
+                  <div id={panelId} className="bg-transparent">
                     <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
                       {visibleGroupFixtures.map((fixture, idx) => (
                         <FixtureCard

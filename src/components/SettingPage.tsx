@@ -1066,7 +1066,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   className={`h-[2.125rem] px-3.5 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'light'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
-                      : 'bg-theme-card text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
+                      : 'bg-theme-subtle/60 border border-theme-subdued text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
                   }`}
                 >
                   <span className="text-base">Light</span>
@@ -1078,7 +1078,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   className={`h-[2.125rem] px-3.5 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'dark'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
-                      : 'bg-theme-card text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
+                      : 'bg-theme-subtle/60 border border-theme-subdued text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
                   }`}
                 >
                   <span className="text-base">Dark</span>
@@ -1207,7 +1207,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                       className={`rounded-xl p-2 space-y-1.5 transition-all ${
                         isCurrentPalette
                           ? 'bg-theme-primary-subtle ring-2 ring-theme-accent'
-                          : 'bg-theme-card'
+                          : 'bg-theme-subtle/60 border border-theme-subdued'
                       }`}
                     >
                       <div className="text-2xs font-semibold text-theme-main truncate text-center">

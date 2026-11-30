@@ -29,9 +29,9 @@ const ICON_TONE_MAP = {
 };
 
 const SURFACE_MAP = {
-  card: 'bg-theme-card rounded-xl',
-  elevated: 'bg-theme-card-elevated rounded-xl',
-  subtle: 'bg-theme-subtle/80 rounded-xl',
+  card: 'bg-theme-card glass-surface border border-theme-subdued rounded-xl',
+  elevated: 'bg-theme-card-elevated glass-surface border border-theme-subdued rounded-xl',
+  subtle: 'bg-theme-subtle/70 border border-theme-subdued rounded-xl',
   flat: 'bg-transparent',
 };
 

@@ -52,8 +52,8 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
     <div
       className={
         embedded
-          ? 'px-3 py-2 bg-theme-card-elevated/60 flex flex-wrap items-center justify-between gap-2 text-xs font-sans'
-          : 'px-3 py-2 bg-theme-card border border-theme-subdued flex flex-wrap items-center justify-between gap-2 text-xs rounded-2xl font-sans'
+          ? 'px-3 py-2 bg-theme-card-elevated border-t border-theme-subdued flex flex-wrap items-center justify-between gap-2 text-xs font-sans'
+          : 'px-3 py-2 bg-theme-card glass-surface border border-theme-subdued flex flex-wrap items-center justify-between gap-2 text-xs rounded-2xl font-sans'
       }
     >
       <div className="flex items-center gap-2 flex-wrap min-w-0">

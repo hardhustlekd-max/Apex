@@ -1367,7 +1367,7 @@ const MatchDetailDrawerContent: React.FC<{
                           className={`min-h-[3.625rem] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
                             isSel('HOME_WIN')
                               ? 'bg-theme-primary-subtle ring-1 ring-[var(--accent-default)] cursor-pointer'
-                              : 'bg-theme-card hover:bg-theme-subtle cursor-pointer'
+                              : 'bg-theme-subtle/60 hover:bg-theme-subtle border border-theme-subdued cursor-pointer'
                           }`}
                         >
                           <span className="text-xs font-medium text-theme-sub block">1 (Home)</span>
@@ -1387,7 +1387,7 @@ const MatchDetailDrawerContent: React.FC<{
                           className={`min-h-[3.625rem] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
                             isSel('DRAW')
                               ? 'bg-theme-primary-subtle ring-1 ring-[var(--accent-default)] cursor-pointer'
-                              : 'bg-theme-card hover:bg-theme-subtle cursor-pointer'
+                              : 'bg-theme-subtle/60 hover:bg-theme-subtle border border-theme-subdued cursor-pointer'
                           }`}
                         >
                           <span className="text-xs font-medium text-theme-sub block">X (Draw)</span>
@@ -1407,7 +1407,7 @@ const MatchDetailDrawerContent: React.FC<{
                           className={`min-h-[3.625rem] py-2 px-2 rounded-xl flex flex-col justify-center transition-colors ${
                             isSel('AWAY_WIN')
                               ? 'bg-theme-primary-subtle ring-1 ring-[var(--accent-default)] cursor-pointer'
-                              : 'bg-theme-card hover:bg-theme-subtle cursor-pointer'
+                              : 'bg-theme-subtle/60 hover:bg-theme-subtle border border-theme-subdued cursor-pointer'
                           }`}
                         >
                           <span className="text-xs font-medium text-theme-sub block">2 (Away)</span>
@@ -1434,10 +1434,10 @@ const MatchDetailDrawerContent: React.FC<{
                               onClick={() => dc.val && handleAddBet(dc.key, dc.name, dc.val)}
                               className={`min-h-[2.125rem] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-1.5 transition-colors ${
                                 !dc.val || dc.val <= 1
-                                  ? 'bg-theme-card opacity-40 cursor-not-allowed'
+                                  ? 'bg-theme-subtle/35 border border-theme-subdued opacity-40 cursor-not-allowed'
                                   : isSel(dc.key)
                                   ? 'bg-theme-primary-subtle text-theme-primary cursor-pointer'
-                                  : 'bg-theme-card hover:bg-theme-subtle cursor-pointer'
+                                  : 'bg-theme-subtle/60 hover:bg-theme-subtle border border-theme-subdued cursor-pointer'
                               }`}
                             >
                               <span className="text-theme-sub font-medium">{dc.label}</span>
@@ -1466,7 +1466,7 @@ const MatchDetailDrawerContent: React.FC<{
                                 className={`min-h-[2.125rem] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
                                   isSel(item.key)
                                     ? 'bg-theme-primary-subtle text-theme-primary'
-                                    : 'bg-theme-card hover:bg-theme-subtle'
+                                    : 'bg-theme-subtle/60 hover:bg-theme-subtle border border-theme-subdued'
                                 }`}
                               >
                                 <span className="text-theme-sub font-medium">{item.label}</span>
@@ -1993,7 +1993,7 @@ const MatchDetailDrawerContent: React.FC<{
                   <div
                     role="tablist"
                     aria-label="Filter match predictions by market"
-                    className="px-2 flex items-center gap-1 overflow-x-auto no-scrollbar bg-theme-card"
+                    className="px-2 flex items-center gap-1 overflow-x-auto no-scrollbar bg-theme-subtle/50 border-b border-theme-subdued"
                   >
                     {availableMarketTabs.map((tab) => {
                       const isActive = marketCategoryFilter === tab.id;
@@ -2070,7 +2070,7 @@ const MatchDetailDrawerContent: React.FC<{
                               >
                                 {isCombosSection && section.items.length > 0 && (
                                   <div className="px-3 pb-2 flex items-center gap-1 overflow-x-auto no-scrollbar">
-                                    <div className="flex items-center gap-1 p-0.5 bg-theme-card rounded-full">
+                                    <div className="flex items-center gap-1 p-0.5 bg-theme-subtle/70 border border-theme-subdued rounded-full">
                                       {COMBO_SUBFILTER_META.map((sub) => {
                                         const subCount =
                                           sub.id === 'ALL'
@@ -2111,7 +2111,7 @@ const MatchDetailDrawerContent: React.FC<{
                                         className={`min-h-[2.375rem] px-2.5 py-1.5 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 text-left active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                                           item.isSelected
                                             ? 'bg-theme-primary text-theme-primary-text'
-                                            : 'bg-theme-card hover:bg-theme-subtle text-theme-main'
+                                            : 'bg-theme-subtle/55 hover:bg-theme-subtle border border-theme-subdued text-theme-main'
                                         }`}
                                       >
                                         <div className="min-w-0 flex items-center">
