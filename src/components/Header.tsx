@@ -413,10 +413,10 @@ export const Header: React.FC<HeaderProps> = ({
               id="team-search-suggestions-listbox"
               role="listbox"
               aria-label="Suggested teams"
-              className="fixed left-2.5 right-2.5 top-[2.875rem] sm:absolute sm:left-0 sm:right-0 sm:top-full sm:mt-1.5 sm:min-w-[22.5rem] z-50 rounded-2xl bg-theme-card-elevated glass-surface border border-theme-subdued shadow-theme-md overflow-hidden"
+              className="fixed left-2.5 right-2.5 top-[2.875rem] sm:absolute sm:left-0 sm:right-0 sm:top-full sm:mt-1.5 sm:min-w-[22.5rem] z-50 rounded-2xl bg-theme-popover border border-theme overflow-hidden"
             >
               {/* Compact Header Strip */}
-              <div className="flex items-center justify-between px-3 py-1.5 border-b border-theme-subdued text-2xs font-semibold uppercase tracking-[0.06em] text-theme-dim">
+              <div className="flex items-center justify-between px-3 py-1.5 bg-theme-card-elevated border-b border-theme-subdued text-2xs font-semibold uppercase tracking-[0.06em] text-theme-dim">
                 <span>Team Suggestions</span>
                 <span className="inline-flex items-center gap-1.5 tabular-nums">
                   {isFetchingSuggestions && (
@@ -462,7 +462,7 @@ export const Header: React.FC<HeaderProps> = ({
                         className={`w-full min-h-[2.75rem] px-3 py-2 flex items-center justify-between gap-2.5 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
                           isHighlighted
                             ? 'bg-theme-primary-subtle'
-                            : 'hover:bg-theme-subtle/70'
+                            : 'hover:bg-theme-subtle'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -537,7 +537,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* Subtle Keyboard Hint Footer (Desktop) */}
               {suggestions.length > 0 && (
-                <div className="hidden sm:flex items-center justify-between px-3 py-1.5 border-t border-theme-subdued bg-theme-subtle/40 text-2xs text-theme-dim">
+                <div className="hidden sm:flex items-center justify-between px-3 py-1.5 border-t border-theme-subdued bg-theme-subtle/70 text-2xs text-theme-dim">
                   <span>↑↓ Navigate · ↵ Select team · Esc Close</span>
                   <button
                     type="button"

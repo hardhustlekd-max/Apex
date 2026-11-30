@@ -900,6 +900,14 @@
     background-color: var(--bg-card-elevated);
     background-image: var(--gradient-card-elevated);
   }
+  .bg-theme-popover {
+    background-color: var(--bg-primary);
+    background-color: color-mix(in srgb, var(--bg-primary) 96%, transparent);
+    background-image: var(--gradient-card-elevated);
+    -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate));
+    box-shadow: var(--shadow-elevated);
+  }
   .bg-theme-subtle {
     background-color: var(--bg-subtle);
   }
