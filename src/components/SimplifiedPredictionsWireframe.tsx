@@ -121,7 +121,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
 
     const groupMap = new Map<string, LeagueGroupView>();
     for (const fixture of orderedFixtures) {
-      const leagueKey = fixture.league || 'Other';
+      const leagueKey = fixture.league || fixture.leagueName || 'Other';
       const leagueName = fixture.leagueName || fixture.league || 'Other Competition';
       const subDivision = fixture.stage || fixture.leagueName || fixture.league;
       const headerKey = `${leagueKey}_${subDivision}`;

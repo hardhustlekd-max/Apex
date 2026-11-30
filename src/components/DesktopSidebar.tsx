@@ -155,7 +155,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
               onClick={onOpenLeagueModal}
               className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs text-theme-sub hover:text-theme-main hover:bg-theme-subtle/70 transition-colors cursor-pointer flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             >
-              <Star className="w-3.5 h-3.5 text-theme-dim shrink-0" />
+              <Star strokeWidth={1.9} className="w-3 h-3 text-theme-dim shrink-0" />
               <span className="truncate">Star leagues to pin</span>
             </button>
           ) : (
@@ -173,7 +173,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                 }`}
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0">
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                  <Star strokeWidth={1.9} className="w-3 h-3 fill-current text-theme-primary shrink-0" />
                   <span className="truncate">All Favorites</span>
                 </span>
                 <span className="text-2xs tabular-nums text-theme-sub shrink-0">

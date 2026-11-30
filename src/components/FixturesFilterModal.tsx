@@ -131,7 +131,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
                   : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
               }`}
             >
-              <Star className={`w-3 h-3 ${selectedLeague === 'FAVORITES' ? 'fill-current' : 'fill-amber-400 text-amber-400'}`} />
+              <Star strokeWidth={1.9} className={`w-3 h-3 shrink-0 ${selectedLeague === 'FAVORITES' ? 'fill-current' : 'fill-current text-theme-primary'}`} />
               <span>Favorites ({favorites.length})</span>
             </button>
           )}

@@ -1,12 +1,121 @@
 import { useEffect, useState } from 'react';
 import { FavoriteLeagueEntry } from './types.js';
-import { cleanStr, getSlugForCode, matchesLeague } from './leagueMapper.js';
+import { cleanStr, getSlugForCode } from './leagueMapper.js';
 
 export const FAVORITE_LEAGUES_STORAGE_KEY = 'apex_favorite_leagues_v1';
 const FAVORITE_LEAGUES_EVENT = 'apex:favorite-leagues-updated';
 
+const SENTINEL_CODES = new Set([
+  '',
+  'all',
+  'other',
+  'other_competition',
+  'unknown',
+  'unknown_league',
+  'favorites',
+]);
+
+const GENERIC_COUNTRIES = new Set([
+  'global',
+  'international',
+  'world',
+]);
+
+// Strictly exact canonical IDs for leagues known under both short code and Flashscore slug.
+// Never uses substring matching so leagues like Premier League 2, LaLiga2, or Austria Bundesliga stay distinct.
+const EXACT_CANONICAL_LEAGUE_IDS: Record<string, string> = {
+  e0: 'england_premier_league',
+  eng_pl: 'england_premier_league',
+  england_premier_league: 'england_premier_league',
+  e1: 'england_championship',
+  england_championship: 'england_championship',
+  sp1: 'spain_la_liga',
+  esp_ll: 'spain_la_liga',
+  spain_la_liga: 'spain_la_liga',
+  spain_laliga: 'spain_la_liga',
+  d1: 'germany_bundesliga',
+  ger_bl: 'germany_bundesliga',
+  germany_bundesliga: 'germany_bundesliga',
+  d2: 'germany_2_bundesliga',
+  germany_2_bundesliga: 'germany_2_bundesliga',
+  d3: 'germany_3_liga',
+  germany_3_liga: 'germany_3_liga',
+  i1: 'italy_serie_a',
+  ita_sa: 'italy_serie_a',
+  italy_serie_a: 'italy_serie_a',
+  f1: 'france_ligue_1',
+  fra_l1: 'france_ligue_1',
+  france_ligue_1: 'france_ligue_1',
+  n1: 'netherlands_eredivisie',
+  nl1: 'netherlands_eredivisie',
+  netherlands_eredivisie: 'netherlands_eredivisie',
+  p1: 'portugal_primeira_liga',
+  po1: 'portugal_primeira_liga',
+  portugal_primeira_liga: 'portugal_primeira_liga',
+  portugal_liga_portugal: 'portugal_primeira_liga',
+  bra: 'brazil_serie_a',
+  brazil_serie_a: 'brazil_serie_a',
+  be1: 'belgium_jupiler_pro_league',
+  belgium_jupiler_pro_league: 'belgium_jupiler_pro_league',
+  bel2: 'belgium_challenger_pro_league',
+  belgium_challenger_pro_league: 'belgium_challenger_pro_league',
+  alg1: 'algeria_ligue_1',
+  algeria_ligue_1: 'algeria_ligue_1',
+  arg1: 'argentina_liga_profesional_clausura',
+  argentina_liga_profesional_clausura: 'argentina_liga_profesional_clausura',
+  aus1: 'australia_a_league',
+  australia_a_league: 'australia_a_league',
+  se1: 'sweden_allsvenskan',
+  sweden_allsvenskan: 'sweden_allsvenskan',
+  a1: 'austria_bundesliga',
+  austria_bundesliga: 'austria_bundesliga',
+  tur1: 'turkey_super_lig',
+  turkey_super_lig: 'turkey_super_lig',
+  sco1: 'scotland_premiership',
+  scotland_premiership: 'scotland_premiership',
+  ucl: 'europe_champions_league',
+  eur_cl: 'europe_champions_league',
+  europe_champions_league_league_phase: 'europe_champions_league',
+  europe_uefa_champions_league: 'europe_champions_league',
+  europe_champions_league: 'europe_champions_league',
+  uefa_champions_league: 'europe_champions_league',
+  uel: 'europe_europa_league',
+  eur_el: 'europe_europa_league',
+  europe_europa_league_league_phase: 'europe_europa_league',
+  europe_uefa_europa_league: 'europe_europa_league',
+  europe_europa_league: 'europe_europa_league',
+  uefa_europa_league: 'europe_europa_league',
+  uecl: 'europe_conference_league',
+  ucol: 'europe_conference_league',
+  eur_ecl: 'europe_conference_league',
+  europe_uefa_conference_league: 'europe_conference_league',
+  europe_conference_league: 'europe_conference_league',
+  europe_europa_conference_league: 'europe_conference_league',
+  uefa_conference_league: 'europe_conference_league',
+};
+
 let inMemoryFavorites: FavoriteLeagueEntry[] | null = null;
 let hasLocalMutation = false;
+
+function canonicalizeLeagueId(raw?: string): string {
+  if (!raw) return '';
+  const cleaned = cleanStr(raw);
+  if (!cleaned || SENTINEL_CODES.has(cleaned)) return '';
+  if (EXACT_CANONICAL_LEAGUE_IDS[cleaned]) {
+    return EXACT_CANONICAL_LEAGUE_IDS[cleaned];
+  }
+  const slug = cleanStr(getSlugForCode(raw));
+  if (slug && !SENTINEL_CODES.has(slug)) {
+    return EXACT_CANONICAL_LEAGUE_IDS[slug] || slug;
+  }
+  return cleaned;
+}
+
+function normalizeCountry(country?: string): string {
+  const cleaned = country ? cleanStr(country) : '';
+  if (!cleaned || GENERIC_COUNTRIES.has(cleaned)) return '';
+  return cleaned;
+}
 
 export function parseLeagueCountryAndName(
   rawName?: string,
@@ -40,8 +149,7 @@ export function formatFavoriteLeagueDisplayName(entry: {
   const country = (entry.country || '').trim();
   if (
     country &&
-    country.toLowerCase() !== 'global' &&
-    country.toLowerCase() !== 'international' &&
+    !GENERIC_COUNTRIES.has(cleanStr(country)) &&
     !name.toLowerCase().startsWith(country.toLowerCase())
   ) {
     return `${country}: ${name}`;
@@ -53,7 +161,7 @@ function sanitizeFavoriteEntry(raw: any): FavoriteLeagueEntry | null {
   if (!raw) return null;
   if (typeof raw === 'string') {
     const val = raw.trim();
-    if (!val) return null;
+    if (!val || SENTINEL_CODES.has(cleanStr(val))) return null;
     const parsed = parseLeagueCountryAndName(val);
     return {
       code: val,
@@ -63,13 +171,24 @@ function sanitizeFavoriteEntry(raw: any): FavoriteLeagueEntry | null {
     };
   }
   if (typeof raw !== 'object') return null;
-  const code = String(raw.code || raw.name || '').trim();
-  const rawName = String(raw.name || raw.code || '').trim();
-  if (!code && !rawName) return null;
-  const parsed = parseLeagueCountryAndName(rawName, raw.country, code);
+  const rawCode = String(raw.code || '').trim();
+  const rawName = String(raw.name || rawCode || '').trim();
+  const parsed = parseLeagueCountryAndName(rawName, raw.country, rawCode);
+  const fullName = formatFavoriteLeagueDisplayName({
+    name: parsed.name,
+    country: parsed.country,
+  });
+  const cleanRawCode = cleanStr(rawCode);
+  const safeCode =
+    cleanRawCode && !SENTINEL_CODES.has(cleanRawCode)
+      ? rawCode
+      : cleanStr(fullName) || parsed.name;
+
+  if (!safeCode || SENTINEL_CODES.has(cleanStr(safeCode))) return null;
+
   return {
-    code: code || rawName,
-    name: parsed.name || code,
+    code: safeCode,
+    name: parsed.name || safeCode,
     country: parsed.country,
     addedAt: typeof raw.addedAt === 'number' && Number.isFinite(raw.addedAt) ? raw.addedAt : Date.now(),
   };
@@ -111,7 +230,7 @@ function writeToStorage(entries: FavoriteLeagueEntry[]): void {
 }
 
 export function isSameFavoriteEntry(a: FavoriteLeagueEntry, b: FavoriteLeagueEntry): boolean {
-  return isFavoriteLeagueMatch(a, b.code, formatFavoriteLeagueDisplayName(b));
+  return isFavoriteLeagueMatch(a, b.code, b.name, b.country);
 }
 
 export function getFavoriteLeagues(): FavoriteLeagueEntry[] {
@@ -157,55 +276,58 @@ export function isFavoriteLeagueMatch(
   leagueName?: string,
   explicitCountry?: string
 ): boolean {
-  const favCodeClean = fav.code ? cleanStr(fav.code) : '';
-  const itemCodeClean = leagueCode ? cleanStr(leagueCode) : '';
+  const favParsed = parseLeagueCountryAndName(fav.name, fav.country, fav.code);
+  const itemParsed = parseLeagueCountryAndName(leagueName, explicitCountry, leagueCode);
 
-  if (favCodeClean && itemCodeClean && favCodeClean === itemCodeClean) {
+  const favCountry = normalizeCountry(favParsed.country);
+  const itemCountry = normalizeCountry(itemParsed.country);
+
+  // Explicit conflicting countries never match (e.g. England: Premier League vs Ukraine: Premier League)
+  if (favCountry && itemCountry && favCountry !== itemCountry) {
+    return false;
+  }
+
+  const favCodeCanon = canonicalizeLeagueId(fav.code);
+  const itemCodeCanon = canonicalizeLeagueId(leagueCode);
+
+  if (favCodeCanon && itemCodeCanon && favCodeCanon === itemCodeCanon) {
     return true;
   }
 
-  // Canonical slug equivalence (e.g. E0 <-> england_premier_league <-> ENG-PL)
-  if (fav.code && leagueCode) {
-    const favSlug = cleanStr(getSlugForCode(fav.code));
-    const itemSlug = cleanStr(getSlugForCode(leagueCode));
-    if (favSlug && itemSlug && favSlug === itemSlug) {
+  const favFullDisplay = formatFavoriteLeagueDisplayName(favParsed);
+  const itemFullDisplay = formatFavoriteLeagueDisplayName(itemParsed);
+
+  const favFullCanon = canonicalizeLeagueId(favFullDisplay);
+  const itemFullCanon = canonicalizeLeagueId(itemFullDisplay);
+
+  if (favFullCanon && itemFullCanon && favFullCanon === itemFullCanon) {
+    return true;
+  }
+
+  // Match code against full display canonical (e.g. fav.code = 'E0' vs item without code 'England: Premier League')
+  if (favCodeCanon && itemFullCanon && favCodeCanon === itemFullCanon) {
+    return true;
+  }
+  if (itemCodeCanon && favFullCanon && itemCodeCanon === favFullCanon) {
+    return true;
+  }
+
+  // Same explicit country + exact league name match
+  if (favCountry && itemCountry && favCountry === itemCountry) {
+    const favNameClean = cleanStr(favParsed.name);
+    const itemNameClean = cleanStr(itemParsed.name);
+    if (favNameClean && itemNameClean && favNameClean === itemNameClean) {
       return true;
     }
   }
 
-  const fullFavName = formatFavoriteLeagueDisplayName(fav);
-  const fullItemName =
-    explicitCountry && leagueName && !leagueName.toLowerCase().startsWith(explicitCountry.toLowerCase())
-      ? `${explicitCountry}: ${leagueName}`
-      : leagueName || '';
-
-  const favFullClean = cleanStr(fullFavName);
-  const itemFullClean = cleanStr(fullItemName);
-
-  if (favFullClean && itemFullClean && favFullClean === itemFullClean) {
-    return true;
-  }
-
-  // Country-safe name fallback: avoid matching "England: Premier League" to "Ukraine: Premier League"
-  if (fav.country && explicitCountry) {
-    if (cleanStr(fav.country) !== cleanStr(explicitCountry)) {
-      return false;
+  // When neither side carries a country prefix/field, require exact cleaned name match
+  if (!favCountry && !itemCountry) {
+    const favNameClean = cleanStr(favParsed.name);
+    const itemNameClean = cleanStr(itemParsed.name);
+    if (favNameClean && itemNameClean && favNameClean === itemNameClean) {
+      return true;
     }
-  } else if (fav.country && fullItemName.includes(':')) {
-    const itemPrefix = cleanStr(fullItemName.split(':')[0]);
-    const favCountryClean = cleanStr(fav.country);
-    if (itemPrefix && favCountryClean && itemPrefix !== favCountryClean) {
-      return false;
-    }
-  }
-
-  // Check canonical alias match using qualified query first, then code if distinct/canonical
-  if (favFullClean && matchesLeague(leagueCode, fullItemName, fullFavName)) {
-    return true;
-  }
-
-  if (fav.code && fav.code !== fav.name && matchesLeague(leagueCode, fullItemName, fav.code)) {
-    return true;
   }
 
   return false;
@@ -230,7 +352,12 @@ export function matchesAnyFavoriteLeague(
   if (!favorites || favorites.length === 0) return false;
   return favorites.some((fav) => {
     if (typeof fav === 'string') {
-      return matchesLeague(leagueCode, leagueName, fav);
+      const parsed = parseLeagueCountryAndName(fav);
+      return isFavoriteLeagueMatch(
+        { code: fav, name: parsed.name, country: parsed.country },
+        leagueCode,
+        leagueName
+      );
     }
     return isFavoriteLeagueMatch(fav, leagueCode, leagueName);
   });
@@ -242,17 +369,27 @@ export function toggleFavoriteLeague(input: {
   country?: string;
 }): { favorites: FavoriteLeagueEntry[]; added: boolean; entry: FavoriteLeagueEntry } {
   const parsed = parseLeagueCountryAndName(input.name || input.code, input.country, input.code);
+  const fullName = formatFavoriteLeagueDisplayName({
+    name: parsed.name,
+    country: parsed.country,
+  });
+  const rawCode = String(input.code || '').trim();
+  const cleanRawCode = cleanStr(rawCode);
+  const safeCode =
+    cleanRawCode && !SENTINEL_CODES.has(cleanRawCode)
+      ? rawCode
+      : cleanStr(fullName) || parsed.name;
+
   const candidate: FavoriteLeagueEntry = {
-    code: (input.code || parsed.name || '').trim(),
-    name: parsed.name || (input.code || '').trim(),
+    code: safeCode,
+    name: parsed.name || safeCode,
     country: parsed.country,
     addedAt: Date.now(),
   };
 
   const current = getFavoriteLeagues();
-  const fullCandidateName = formatFavoriteLeagueDisplayName(candidate);
   const existingIdx = current.findIndex((fav) =>
-    isFavoriteLeagueMatch(fav, candidate.code, fullCandidateName, candidate.country)
+    isFavoriteLeagueMatch(fav, candidate.code, candidate.name, candidate.country)
   );
 
   if (existingIdx >= 0) {
@@ -272,7 +409,7 @@ export function buildFavoriteFilterTokens(favorites?: FavoriteLeagueEntry[]): st
     .map((f) => {
       const code = (f.code || '').trim();
       const full = formatFavoriteLeagueDisplayName(f);
-      return code || full;
+      return code && !SENTINEL_CODES.has(cleanStr(code)) ? code : full;
     })
     .filter(Boolean);
 }

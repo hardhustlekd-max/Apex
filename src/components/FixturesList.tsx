@@ -386,7 +386,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
 
     const map = new Map<string, LeagueGroupView>();
     for (const f of displayedFixtures) {
-      const leagueKey = f.league || 'ALL';
+      const leagueKey = f.league || f.leagueName || 'ALL';
       const leagueName = f.leagueName || f.league || 'Other Competition';
       const subDivision = f.stage || f.leagueName || f.league;
       const headerKey = `${leagueKey}_${subDivision}`;
@@ -588,10 +588,11 @@ export const FixturesList: React.FC<FixturesListProps> = ({
               }`}
             >
               <Star
-                className={`w-3.5 h-3.5 shrink-0 ${
+                strokeWidth={1.9}
+                className={`w-3 h-3 shrink-0 ${
                   selectedLeague === 'FAVORITES'
                     ? 'fill-current'
-                    : 'fill-amber-400 text-amber-400'
+                    : 'fill-current text-theme-primary'
                 }`}
               />
               <span>Favorites</span>

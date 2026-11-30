@@ -167,7 +167,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
               }`}
             >
               <div className="flex items-center gap-2">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                <Star strokeWidth={1.9} className="w-3 h-3 fill-current text-theme-primary shrink-0" />
                 <span className="text-base">All Favorite Leagues</span>
               </div>
               <span className="text-xs tabular-nums text-theme-sub shrink-0">

@@ -331,8 +331,9 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
             }`}
           >
             <Star
-              className={`w-3.5 h-3.5 shrink-0 ${
-                favoritesOnly ? 'fill-current' : 'fill-amber-400 text-amber-400'
+              strokeWidth={1.9}
+              className={`w-3 h-3 shrink-0 ${
+                favoritesOnly ? 'fill-current' : 'fill-current text-theme-primary'
               }`}
             />
             <span>Favorites</span>

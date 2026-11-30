@@ -214,7 +214,6 @@ export function getLeagueAliases(query: string): string[] {
     found.add(fromCode.code.toUpperCase());
     found.add(cleanStr(fromCode.name).toUpperCase());
     if (fromCode.country) {
-      found.add(cleanStr(fromCode.country).toUpperCase());
       found.add(cleanStr(`${fromCode.country}_${fromCode.name}`).toUpperCase());
     }
     if (fromCode.reep_id) found.add(fromCode.reep_id.toUpperCase());
@@ -225,7 +224,6 @@ export function getLeagueAliases(query: string): string[] {
     found.add(fromName.code.toUpperCase());
     found.add(cleanStr(fromName.name).toUpperCase());
     if (fromName.country) {
-      found.add(cleanStr(fromName.country).toUpperCase());
       found.add(cleanStr(`${fromName.country}_${fromName.name}`).toUpperCase());
     }
   }
@@ -233,7 +231,7 @@ export function getLeagueAliases(query: string): string[] {
   for (const group of ALIAS_GROUPS) {
     const matchesGroup = group.some((item) => {
       const it = cleanStr(item).toUpperCase();
-      return it === cleanQ || cleanQ.includes(it) || it.includes(cleanQ);
+      return it === cleanQ;
     });
     if (matchesGroup) {
       for (const g of group) {
@@ -273,21 +271,27 @@ export function matchesLeague(
   const cleanItem = itemLeague ? cleanStr(itemLeague) : '';
   const cleanName = itemLeagueName ? cleanStr(itemLeagueName) : '';
 
-  if (cleanItem === cleanTarget || cleanName === cleanTarget) return true;
+  if ((cleanItem && cleanItem === cleanTarget) || (cleanName && cleanName === cleanTarget)) return true;
 
   const aliases = getCleanLeagueAliases(targetQuery);
   for (const alias of aliases) {
-    if (cleanItem === alias) return true;
-    if (cleanName === alias) return true;
-    if (alias.length >= 3 && (cleanItem.includes(alias) || alias.includes(cleanItem))) return true;
-    if (alias.length >= 3 && (cleanName.includes(alias) || alias.includes(cleanName))) return true;
+    if (cleanItem && cleanItem === alias) return true;
+    if (cleanName && cleanName === alias) return true;
+    if (alias.length >= 3 && cleanItem && (cleanItem.includes(alias) || alias.includes(cleanItem))) return true;
+    if (alias.length >= 3 && cleanName && (cleanName.includes(alias) || alias.includes(cleanName))) return true;
   }
 
   // Check if target matches global dataset reference
   const ref = DATASET_BY_CODE.get(targetQuery.toUpperCase().trim()) || DATASET_BY_CLEAN_NAME.get(cleanTarget);
   if (ref) {
     const refName = cleanStr(ref.name);
-    if (refName && (cleanItem.includes(refName) || cleanName.includes(refName))) return true;
+    const refCountryName = ref.country ? cleanStr(`${ref.country}_${ref.name}`) : '';
+    if (refCountryName && ((cleanItem && cleanItem === refCountryName) || (cleanName && cleanName === refCountryName))) {
+      return true;
+    }
+    if (!ref.country && refName && ((cleanItem && cleanItem === refName) || (cleanName && cleanName === refName))) {
+      return true;
+    }
   }
 
   return false;

@@ -18,14 +18,14 @@ export const FavoriteStarButton: React.FC<FavoriteStarButtonProps> = ({
 }) => {
   const sizeClasses =
     size === 'xs'
-      ? 'w-6 h-6'
+      ? 'w-5 h-5'
       : size === 'md'
-      ? 'w-8 h-8'
-      : 'w-7 h-7';
+      ? 'w-7 h-7'
+      : 'w-6 h-6';
 
   const iconClasses =
     size === 'xs'
-      ? 'w-3.5 h-3.5'
+      ? 'w-3 h-3'
       : size === 'md'
       ? 'w-4 h-4'
       : 'w-3.5 h-3.5';
@@ -53,15 +53,16 @@ export const FavoriteStarButton: React.FC<FavoriteStarButtonProps> = ({
       aria-pressed={isFavorite}
       aria-label={actionText}
       title={actionText}
-      className={`${sizeClasses} rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+      className={`${sizeClasses} rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
         isFavorite
-          ? 'text-amber-400 hover:bg-amber-400/15'
-          : 'text-theme-dim hover:text-amber-400 hover:bg-theme-subtle'
+          ? 'text-theme-primary hover:bg-theme-primary-subtle'
+          : 'text-theme-dim hover:text-theme-primary hover:bg-theme-subtle'
       } ${className}`}
     >
       <Star
+        strokeWidth={1.9}
         className={`${iconClasses} transition-transform duration-150 ${
-          isFavorite ? 'fill-amber-400 text-amber-400 scale-105' : ''
+          isFavorite ? 'fill-current text-theme-primary scale-105' : ''
         }`}
       />
     </button>

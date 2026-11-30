@@ -511,7 +511,7 @@ function buildSlimFixture(
 function buildGroupsForFixtures(fixtures: Fixture[]): LeagueGroupDTO[] {
   const map = new Map<string, LeagueGroupDTO>();
   for (const f of fixtures) {
-    const leagueKey = f.league || 'ALL';
+    const leagueKey = f.league || f.leagueName || 'ALL';
     const leagueName = f.leagueName || f.league || 'Other Competition';
     const subDivision = f.stage || f.leagueName || f.league;
     const headerKey = `${leagueKey}_${subDivision}`;
