@@ -2,17 +2,30 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { app } from './src/app.js';
-import { getSqliteGateState } from './src/core/sqliteClient.js';
+import { getSqliteGateState, restoreLoadDataGateIfPersisted } from './src/core/sqliteClient.js';
+import { db } from './src/core/db.js';
+import { predictionsDb } from './src/core/predictionsDb.js';
+import { ServerEngine } from './src/core/serverEngine.js';
 
 async function startServer() {
   const parsedPort = Number.parseInt(process.env.PORT ?? '', 10);
   const PORT = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
 
-  // SQLite DB initialization is intentionally blocked at startup unless switched on manually
-  const gate = getSqliteGateState();
-  console.log(
-    `[SQLite] Startup initialization blocked (enabled=${gate.enabled}, dbExists=${gate.dbExists}). Waiting for manual switch.`
-  );
+  // Restore persisted Load Data & scraping gate state only if previously switched on manually
+  const restored = restoreLoadDataGateIfPersisted();
+  if (restored.enabled) {
+    await db.init().catch(() => {});
+    await predictionsDb.init().catch(() => {});
+    ServerEngine.scheduleCalibrationBootstrapIfNeeded();
+    console.log(
+      `[SQLite] Restored persisted Load Data state (sqlite=${restored.sqliteGate.enabled}, scraping=${restored.scrapingGate.enabled}).`
+    );
+  } else {
+    const gate = getSqliteGateState();
+    console.log(
+      `[SQLite] Startup initialization blocked (enabled=${gate.enabled}, dbExists=${gate.dbExists}). Waiting for manual switch.`
+    );
+  }
 
   const distPath = path.join(process.cwd(), 'dist');
   const distIndexPath = path.join(distPath, 'index.html');

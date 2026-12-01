@@ -5,6 +5,7 @@ import { isZeroFiveGoalsKey } from '../core/marketEvaluator.js';
 import { db } from '../core/db.js';
 import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { getLeaguePriority } from '../core/leaguePriority.js';
+import { powerDevig2Way, powerDevig3Way, powerDevigOdds } from '../core/oddsMath.js';
 import { loggerService } from './loggerService.js';
 
 const ALLOWLISTED_MELBET_ORIGINS = [
@@ -80,12 +81,7 @@ function approxEq(a: unknown, b: number, eps = 0.0004): boolean {
 }
 
 function removeVig2Way(o1?: number, o2?: number): [number | undefined, number | undefined] {
-  if (!o1 || !o2 || o1 <= 1.01 || o2 <= 1.01) return [undefined, undefined];
-  const p1 = 1 / o1;
-  const p2 = 1 / o2;
-  const tot = p1 + p2;
-  if (tot <= 0) return [undefined, undefined];
-  return [Number((p1 / tot).toFixed(4)), Number((p2 / tot).toFixed(4))];
+  return powerDevig2Way(o1, o2);
 }
 
 function removeVig3Way(
@@ -93,19 +89,7 @@ function removeVig3Way(
   o2?: number,
   o3?: number
 ): [number | undefined, number | undefined, number | undefined] {
-  if (!o1 || !o2 || !o3 || o1 <= 1.01 || o2 <= 1.01 || o3 <= 1.01) {
-    return [undefined, undefined, undefined];
-  }
-  const p1 = 1 / o1;
-  const p2 = 1 / o2;
-  const p3 = 1 / o3;
-  const tot = p1 + p2 + p3;
-  if (tot <= 0) return [undefined, undefined, undefined];
-  return [
-    Number((p1 / tot).toFixed(4)),
-    Number((p2 / tot).toFixed(4)),
-    Number((p3 / tot).toFixed(4)),
-  ];
+  return powerDevig3Way(o1, o2, o3);
 }
 
 function parseTargetTimestampSec(lookup: MelbetFixtureLookup): number | undefined {
@@ -648,18 +632,24 @@ export class MelbetOddsService {
     const dc12Odds = marketOddsByKey.DOUBLE_CHANCE_12;
     const dcX2Odds = marketOddsByKey.DOUBLE_CHANCE_X2;
 
-    const dc1XImpliedProb =
+    let dc1XImpliedProb: number | undefined =
       homeImpliedProb !== undefined && drawImpliedProb !== undefined
         ? Number(Math.min(0.99, homeImpliedProb + drawImpliedProb).toFixed(4))
-        : dc1XOdds && dc1XOdds > 1
-        ? Number(Math.min(0.99, (1 / dc1XOdds) * 0.94).toFixed(4))
         : undefined;
-    const dcX2ImpliedProb =
+    let dcX2ImpliedProb: number | undefined =
       awayImpliedProb !== undefined && drawImpliedProb !== undefined
         ? Number(Math.min(0.99, awayImpliedProb + drawImpliedProb).toFixed(4))
-        : dcX2Odds && dcX2Odds > 1
-        ? Number(Math.min(0.99, (1 / dcX2Odds) * 0.94).toFixed(4))
         : undefined;
+
+    if ((dc1XImpliedProb === undefined || dcX2ImpliedProb === undefined) && dc1XOdds && dc12Odds && dcX2Odds) {
+      // Complementary Double Chance implied probabilities sum to 2.0 (2*(H+D+A))
+      const devig = powerDevigOdds([dc1XOdds, dc12Odds, dcX2Odds]);
+      if (devig.every((v) => v > 0)) {
+        // Each normalized share represents (pair / 2), so double back and clamp
+        if (dc1XImpliedProb === undefined) dc1XImpliedProb = Number(Math.min(0.98, devig[0] * 2).toFixed(4));
+        if (dcX2ImpliedProb === undefined) dcX2ImpliedProb = Number(Math.min(0.98, devig[2] * 2).toFixed(4));
+      }
+    }
 
     const over15Odds = marketOddsByKey.OVER_15;
     const under15Odds = marketOddsByKey.UNDER_15;
@@ -733,6 +723,11 @@ export class MelbetOddsService {
       marketOddsByKey,
       correctScores: Object.keys(correctScores).length > 0 ? correctScores : undefined,
       topCorrectScores: topCorrectScores.length > 0 ? topCorrectScores : undefined,
+      openingHomeOdds: homeOdds,
+      openingDrawOdds: drawOdds,
+      openingAwayOdds: awayOdds,
+      openingOver25Odds: over25Odds,
+      oddsUpdatedAt: new Date().toISOString(),
     };
   }
 

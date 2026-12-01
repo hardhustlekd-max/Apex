@@ -79,7 +79,20 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
     ? `${pick.label} (${pick.probabilityFormatted})`
     : null;
 
-  const isHighConfidence = Boolean(pick && pick.probabilityPercent >= 65);
+  const convictionTier = marketFilter === 'MOST_LIKELY' ? fixture.mostLikelyOutcome?.convictionTier : undefined;
+  const convictionReason = marketFilter === 'MOST_LIKELY' ? fixture.mostLikelyOutcome?.selectionReason : undefined;
+  const convictionLabel =
+    convictionTier === 'ELITE'
+      ? { text: 'Elite', cls: 'text-theme-primary font-semibold' }
+      : convictionTier === 'HIGH'
+      ? { text: 'High Conf.', cls: 'text-theme-success font-semibold' }
+      : convictionTier === 'MEDIUM'
+      ? { text: 'Moderate', cls: 'text-theme-warning font-medium' }
+      : convictionTier === 'SKIP'
+      ? { text: 'Low Conf.', cls: 'text-theme-dim font-normal' }
+      : pick && pick.probabilityPercent >= 65
+      ? { text: 'High Conf.', cls: 'text-theme-primary font-semibold' }
+      : null;
   const { dateStr: localDate, timeStr: localTime } = formatMatchDateTime(fixture.matchDate, fixture.kickOffTime, fixture.timestamp);
 
   return (
@@ -123,9 +136,12 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-            {isHighConfidence && (
-              <span className="text-xs font-semibold text-theme-primary tracking-wide">
-                High Conf.
+            {convictionLabel && (
+              <span
+                className={`text-xs tracking-wide ${convictionLabel.cls}`}
+                title={convictionReason || undefined}
+              >
+                {convictionLabel.text}
               </span>
             )}
           </div>

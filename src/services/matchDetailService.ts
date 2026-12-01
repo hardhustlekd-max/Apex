@@ -213,6 +213,37 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
     }
   }
 
+  let scrapedHomeMissing = 0;
+  let scrapedAwayMissing = 0;
+  let tacticalSummaryAdded = false;
+
+  if (stored.status !== 'FINISHED') {
+    const hasMissingOrVenue = (stored.information || []).some((i) =>
+      /missing|injury|referee|venue/i.test(i.category || '')
+    );
+    if (!hasMissingOrVenue) {
+      const summary = await flashscoreScraperService
+        .getMatchTacticalSummary(cleanId, stored.homeTeam, stored.awayTeam)
+        .catch(() => null);
+      if (summary) {
+        scrapedHomeMissing = summary.homeMissingCount || 0;
+        scrapedAwayMissing = summary.awayMissingCount || 0;
+        if (summary.information.length > 0) {
+          const existingKeys = new Set(
+            (stored.information || []).map((x) => `${x.category}::${x.value}`)
+          );
+          const freshItems = summary.information.filter(
+            (x) => !existingKeys.has(`${x.category}::${x.value}`)
+          );
+          if (freshItems.length > 0) {
+            stored.information = [...(stored.information || []), ...freshItems];
+            tacticalSummaryAdded = true;
+          }
+        }
+      }
+    }
+  }
+
   if (!stored.information || stored.information.length === 0) {
     stored.information = [
       { category: 'Match Date', value: stored.matchDate },
@@ -246,16 +277,33 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
     );
   }
 
-  // When newly fetched Melbet odds upgrade a match whose stored prediction wasn't calibrated with Melbet yet,
-  // re-run the unified Poisson engine so probabilities, xG, markets, and EV edges incorporate Melbet directly.
+  // Re-run the unified Poisson engine when:
+  // 1) Newly fetched Melbet odds upgrade a match without Melbet anchoring, OR
+  // 2) Live Melbet line steam updated since the stored prediction's odds snapshot, OR
+  // 3) Newly fetched missing-player tactical absences have not yet been reflected in tacticalNotes.
   const needsMelbetRepredict = Boolean(
     stored.prediction &&
       stored.status !== 'FINISHED' &&
       stored.marketOdds?.provider === 'MELBET' &&
-      stored.prediction?.marketOdds?.provider !== 'MELBET'
+      (stored.prediction?.marketOdds?.provider !== 'MELBET' ||
+        (stored.marketOdds.oddsUpdatedAt &&
+          stored.prediction?.marketOdds?.oddsUpdatedAt !== stored.marketOdds.oddsUpdatedAt &&
+          (Math.abs(stored.marketOdds.steamDeltaHome ?? 0) >= 0.02 ||
+            Math.abs(stored.marketOdds.steamDeltaOver25 ?? 0) >= 0.02)))
+  );
+  const existingNotesHaveMissing = Boolean(
+    stored.prediction?.tacticalContext?.tacticalNotes?.some((n) =>
+      /missing|absence/i.test(n)
+    )
+  );
+  const needsTacticalRepredict = Boolean(
+    stored.prediction &&
+      stored.status !== 'FINISHED' &&
+      (scrapedHomeMissing > 0 || scrapedAwayMissing > 0) &&
+      !existingNotesHaveMissing
   );
 
-  if (needsMelbetRepredict) {
+  if (needsMelbetRepredict || needsTacticalRepredict) {
     try {
       const settings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
       const allMatches = ServerEngine.getUnifiedHistoricalUniverse();
@@ -263,7 +311,13 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
         stored,
         allMatches,
         settings,
-        stored.measurements?.h2h || null
+        stored.measurements?.h2h || null,
+        {
+          information: stored.information,
+          stage: stored.stage,
+          ...(scrapedHomeMissing > 0 ? { homeMissingCount: scrapedHomeMissing } : {}),
+          ...(scrapedAwayMissing > 0 ? { awayMissingCount: scrapedAwayMissing } : {}),
+        }
       );
       if (repredicted.prediction) {
         repredicted.marketOdds = stored.marketOdds;
@@ -285,8 +339,14 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
         level: 'WARN',
         category: 'ENGINE',
         source: 'MatchDetail',
-        message: `Melbet prediction calibration fallback for ${stored.homeTeam} vs ${stored.awayTeam}: ${repredErr?.message || repredErr}`,
+        message: `Melbet/Tactical prediction calibration fallback for ${stored.homeTeam} vs ${stored.awayTeam}: ${repredErr?.message || repredErr}`,
       });
+    }
+  } else if (tacticalSummaryAdded) {
+    try {
+      db.saveUpcomingFixturesSync([stored]);
+    } catch {
+      // Non-fatal persistence safeguard
     }
   }
 

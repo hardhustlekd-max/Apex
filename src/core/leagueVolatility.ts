@@ -1,4 +1,4 @@
-import { cleanStr, classifyLeagueTier, getLeagueAliases } from './leagueMapper.js';
+import { cleanStr, classifyLeagueTier, getCompetitionHomeAdvantageScale, getLeagueAliases } from './leagueMapper.js';
 import { ApexEngine } from './poisson.js';
 import { HistoricalMatch, LeagueVolatilityRecord } from './types.js';
 
@@ -307,17 +307,22 @@ function runChronologicalWalkForward(
       awayGoals: 0,
       teamElos: new Map<string, number>(),
     };
-    const lPriorW = 20;
-    const avgHome = (lStat.homeGoals + lPriorW * 1.48) / (lStat.count + lPriorW);
-    const avgAway = (lStat.awayGoals + lPriorW * 1.18) / (lStat.count + lPriorW);
+    const lPriorW = 12;
+    const avgHome = (lStat.homeGoals + lPriorW * 1.56) / (lStat.count + lPriorW);
+    const avgAway = (lStat.awayGoals + lPriorW * 1.24) / (lStat.count + lPriorW);
 
-    const hElo = teamElo.get(hKey) ?? 1500;
-    const aElo = teamElo.get(aKey) ?? 1500;
+    const leaguePrior = ApexEngine.getLeagueEloPrior(m.div, m.leagueName);
+    const haScale = getCompetitionHomeAdvantageScale(m.div, m.leagueName);
+    const compWeight = ApexEngine.getEloCompetitionWeight(m.div, m.leagueName);
+    const matchHA = 40 * haScale;
+
+    const hElo = teamElo.get(hKey) ?? leaguePrior;
+    const aElo = teamElo.get(aKey) ?? leaguePrior;
 
     const hSt = teamStats.get(hKey) || { wN: 0, wGfSum: 0, wGaSum: 0, count: 0 };
     const aSt = teamStats.get(aKey) || { wN: 0, wGfSum: 0, wGaSum: 0, count: 0 };
 
-    // Point B: Early-season prior shrinkage scaled by V_L (ApexEngine W_prior = 5)
+    // Point B: Early-season prior shrinkage scaled by V_L
     const wPrior = useCalibration ? 5 * vL : 5;
     const avgLeaguePerTeam = (avgHome + avgAway) / 2;
     const hAttackAdj = ((hSt.wGfSum + wPrior * avgLeaguePerTeam) / (hSt.wN + wPrior)) / avgLeaguePerTeam;
@@ -327,11 +332,11 @@ function runChronologicalWalkForward(
 
     const lambda = Math.max(
       0.22,
-      Math.min(4.0, avgHome * Math.pow(hAttackAdj * aDefenseAdj, 0.90))
+      Math.min(4.0, avgHome * Math.pow(hAttackAdj * aDefenseAdj, 0.88))
     );
     const mu = Math.max(
       0.22,
-      Math.min(4.0, avgAway * Math.pow(aAttackAdj * hDefenseAdj, 0.90))
+      Math.min(4.0, avgAway * Math.pow(aAttackAdj * hDefenseAdj, 0.88))
     );
 
     // Bivariate Dixon-Coles 7x7 raw probabilities
@@ -339,7 +344,7 @@ function runChronologicalWalkForward(
     let pD = 0;
     let pA = 0;
     let totalP = 0;
-    const RHO = -0.11;
+    const RHO = -0.105;
     for (let hg = 0; hg <= 6; hg++) {
       const phg = ApexEngine.poissonProb(hg, lambda);
       for (let ag = 0; ag <= 6; ag++) {
@@ -354,10 +359,10 @@ function runChronologicalWalkForward(
     pD /= totalP || 1;
     pA /= totalP || 1;
 
-    const eloExp = ApexEngine.getEloWinExpectancy(hElo, aElo, 55);
-    let mixH = 0.75 * pH + 0.25 * eloExp.homeWinProb;
-    let mixD = 0.75 * pD + 0.25 * eloExp.drawProb;
-    let mixA = 0.75 * pA + 0.25 * eloExp.awayWinProb;
+    const eloExp = ApexEngine.getEloWinExpectancy(hElo, aElo, matchHA);
+    let mixH = 0.85 * pH + 0.15 * eloExp.homeWinProb;
+    let mixD = 0.85 * pD + 0.15 * eloExp.drawProb;
+    let mixA = 0.85 * pA + 0.15 * eloExp.awayWinProb;
 
     if (useCalibration) {
       // Point C: Post-processing temperature scaling T = V_L ^ alpha
@@ -377,12 +382,12 @@ function runChronologicalWalkForward(
       pAway: mixA,
     });
 
-    // Post-match state updates (Point A: K_eff = K_base / V_L)
+    // Post-match state updates (Point A: K_eff = (28 * compWeight) / V_L)
     const gd = Math.abs(m.fthg - m.ftag);
-    const marginMult = gd >= 3 ? 1.5 : gd === 2 ? 1.25 : 1.0;
+    const marginMult = Math.min(1.65, 1.0 + 0.35 * Math.log1p(gd));
     const actualHomeScore = m.ftr === 'H' ? 1.0 : m.ftr === 'D' ? 0.5 : 0.0;
-    const expHome = 1 / (1 + Math.pow(10, (aElo - (hElo + 55)) / 400));
-    const effectiveK = useCalibration ? 28 / vL : 28;
+    const expHome = 1 / (1 + Math.pow(10, (aElo - (hElo + matchHA)) / 400));
+    const effectiveK = (28 * compWeight) / (useCalibration ? vL : 1.0);
     const eloDelta = effectiveK * marginMult * (actualHomeScore - expHome);
     const nextHElo = hElo + eloDelta;
     const nextAElo = aElo - eloDelta;

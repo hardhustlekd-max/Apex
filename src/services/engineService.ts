@@ -1336,4 +1336,34 @@ export class EngineService {
 
     return { success: false, teams: [] };
   }
+
+  public static async getCalibrationStats(): Promise<{
+    success: boolean;
+    sqliteBlocked?: boolean;
+    calibration?: {
+      settledAudit?: {
+        totalPredictions: number;
+        settledCount: number;
+        overallHitRate: number;
+        gatedActionableHitRate: number;
+        gatedActionableCount: number;
+        tierStats?: Record<string, { total: number; hits: number; hitRate: number }>;
+      };
+      latestWalkForward?: {
+        modelVersion: string;
+        matchesEvaluated: number;
+        createdAt: string;
+        summary?: {
+          oneX2?: { logLoss: number; brier: number; ece: number; hitRate: number };
+          tipMarket?: { total: number; hits: number; hitRate: number };
+        };
+      } | null;
+    } | null;
+  }> {
+    const res = await this.safeJsonFetch('/api/stats/calibration');
+    if (res && res.success) {
+      return res;
+    }
+    return { success: false, calibration: null };
+  }
 }

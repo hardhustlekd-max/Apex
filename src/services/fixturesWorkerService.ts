@@ -167,9 +167,19 @@ function getFeaturedMarketCategory(key: MarketOption['key']): string {
 }
 
 const WORKER_TRIVIAL_EXTREME_KEYS = new Set<MarketOption['key']>([
+  'DOUBLE_CHANCE_12',
+  'DNB_HOME',
+  'DNB_AWAY',
   'UNDER_45',
+  'OVER_45',
   'HOME_UNDER_25',
   'AWAY_UNDER_25',
+  'HOME_OVER_25',
+  'AWAY_OVER_25',
+  'GOALS_ODD',
+  'GOALS_EVEN',
+  'HANDICAP_HOME_MINUS_1',
+  'HANDICAP_AWAY_MINUS_1',
 ]);
 
 function getShortMarketLabel(key: MarketOption['key'], fallbackName?: string): string {
@@ -370,14 +380,29 @@ function computePrecomputedFields(
     .slice()
     .sort((a, b) => b.probability - a.probability)[0];
 
-  const highestProb = bestMarket ? bestMarket.probability : authProb;
+  const useCalcMostLikely = Boolean(
+    calcMostLikely?.marketKey &&
+      !isZeroFiveGoalsKey(calcMostLikely.marketKey) &&
+      !WORKER_TRIVIAL_EXTREME_KEYS.has(calcMostLikely.marketKey)
+  );
+  const mlMarketMatch = useCalcMostLikely
+    ? resolvedMarkets.find((m) => m.key === calcMostLikely!.marketKey)
+    : undefined;
+
+  const highestProb = useCalcMostLikely
+    ? (mlMarketMatch?.probability ?? calcMostLikely!.probability)
+    : (bestMarket ? bestMarket.probability : authProb);
   const highestPercent = round1(highestProb);
-  const highestKey = bestMarket ? bestMarket.key : authKey;
-  const highestLabel = bestMarket ? bestMarket.name : authLabel;
+  const highestKey = useCalcMostLikely
+    ? calcMostLikely!.marketKey
+    : (bestMarket ? bestMarket.key : authKey);
+  const highestLabel = useCalcMostLikely
+    ? (mlMarketMatch?.name || calcMostLikely!.selection)
+    : (bestMarket ? bestMarket.name : authLabel);
 
   const highestPick: Fixture['highestPick'] = {
     key: highestKey,
-    type: bestMarket ? mapMarketToPickType(bestMarket.key) : authType,
+    type: mapMarketToPickType(highestKey),
     label: highestLabel,
     shortLabel: getShortMarketLabel(highestKey, highestLabel),
     probability: highestProb,
@@ -450,6 +475,9 @@ function computePrecomputedFields(
     over35Prob: pred.over35Prob,
     bttsProb: pred.bttsProb,
     mostLikelyOutcome: calcMostLikely,
+    bestValueBet: pred.bestValueBet,
+    calibrationApplied: pred.calibrationApplied,
+    calibrationVersion: pred.calibrationVersion,
     volatilityContext: pred.volatilityContext
       ? {
           volatilityCoefficient: pred.volatilityContext.volatilityCoefficient,
@@ -1518,22 +1546,52 @@ class FixturesWorkerService {
       }
     }
 
-    const tips: FeaturedTipDTO[] = qualifyingEntries.map((entry) => ({
-      fixture: entry.record.slimFixture,
-      market: entry.market,
-      odds: entry.odds,
-      hasScrapedOdds: true,
-      evEdge: entry.evEdge,
-      fairOdds: entry.fairOdds,
-      impliedProb: entry.impliedProb,
-      kellyStakeFraction: entry.kellyStakeFraction,
-      minEvRequired: entry.minEvRequired,
-      leagueAccuracy: entry.leagueAccuracy,
-      leagueSettledMatches: entry.leagueSettledMatches,
-      leagueWonMatches: entry.leagueWonMatches,
-      isHighestAccuracyLeague:
-        entry.leagueAccuracy !== undefined && maxLeagueAccuracy > 0 && entry.leagueAccuracy === maxLeagueAccuracy,
-    }));
+    const resolvePickSteamDelta = (
+      marketKey: MarketOption['key'],
+      odds?: ScrapedMarketOdds
+    ): number | undefined => {
+      if (!odds) return undefined;
+      const sh = odds.steamDeltaHome;
+      const so = odds.steamDeltaOver25;
+      if (marketKey === 'HOME_WIN' || marketKey === 'DOUBLE_CHANCE_1X' || marketKey === 'COMBO_1_OVER_15' || marketKey === 'COMBO_1_OVER_25' || marketKey === 'COMBO_1X_OVER_15' || marketKey === 'COMBO_1X_BTTS') {
+        return sh;
+      }
+      if (marketKey === 'AWAY_WIN' || marketKey === 'DOUBLE_CHANCE_X2' || marketKey === 'COMBO_2_OVER_15' || marketKey === 'COMBO_2_OVER_25' || marketKey === 'COMBO_X2_OVER_15' || marketKey === 'COMBO_X2_BTTS') {
+        return sh !== undefined ? Number((-sh).toFixed(4)) : undefined;
+      }
+      if (marketKey === 'OVER_25' || marketKey === 'OVER_15' || marketKey === 'OVER_35' || marketKey === 'BTTS_YES' || marketKey === 'COMBO_BTTS_OVER_25') {
+        return so;
+      }
+      if (marketKey === 'UNDER_25' || marketKey === 'UNDER_35' || marketKey === 'BTTS_NO') {
+        return so !== undefined ? Number((-so).toFixed(4)) : undefined;
+      }
+      return undefined;
+    };
+
+    const tips: FeaturedTipDTO[] = qualifyingEntries.map((entry) => {
+      const f = entry.record.slimFixture;
+      const ml = f.mostLikelyOutcome || f.prediction?.mostLikelyOutcome;
+      const steamDelta = resolvePickSteamDelta(entry.market.key, entry.record.marketOdds);
+      return {
+        fixture: f,
+        market: entry.market,
+        odds: entry.odds,
+        hasScrapedOdds: true,
+        evEdge: entry.evEdge,
+        fairOdds: entry.fairOdds,
+        impliedProb: entry.impliedProb,
+        kellyStakeFraction: entry.kellyStakeFraction,
+        minEvRequired: entry.minEvRequired,
+        leagueAccuracy: entry.leagueAccuracy,
+        leagueSettledMatches: entry.leagueSettledMatches,
+        leagueWonMatches: entry.leagueWonMatches,
+        isHighestAccuracyLeague:
+          entry.leagueAccuracy !== undefined && maxLeagueAccuracy > 0 && entry.leagueAccuracy === maxLeagueAccuracy,
+        convictionTier: ml?.convictionTier,
+        convictionScore: ml?.convictionScore,
+        ...(steamDelta !== undefined ? { steamDelta } : {}),
+      };
+    });
 
     // Rank strictly by highest positive EV% edge first, then probability, then historical model accuracy
     tips.sort((a, b) => {

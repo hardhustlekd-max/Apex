@@ -98,10 +98,35 @@ export class PredictionsDB {
   private sanitizeFixtureForStorage(f: Fixture): string {
     const validOdds = f.marketOdds?.provider === 'MELBET' ? f.marketOdds : undefined;
     const validPredOdds = f.prediction?.marketOdds?.provider === 'MELBET' ? f.prediction.marketOdds : validOdds;
-    const lean = {
+    const resolvedMeasurements = f.prediction?.measurements || f.measurements;
+
+    // De-duplicate nested objects (marketOdds, mostLikelyOutcome, measurements, h2hMatches) before persisting
+    let leanPrediction: any = undefined;
+    if (f.prediction) {
+      const { marketOdds: _mo, mostLikelyOutcome: _mlo, ...restPred } = f.prediction;
+      leanPrediction = {
+        ...restPred,
+        measurements: resolvedMeasurements,
+      };
+    }
+
+    const trimStats = (stats: any) =>
+      stats && Array.isArray(stats.recentMatches) && stats.recentMatches.length > 8
+        ? { ...stats, recentMatches: stats.recentMatches.slice(0, 8) }
+        : stats;
+
+    const lean: any = {
       ...f,
-      marketOdds: validOdds,
-      prediction: f.prediction ? { ...f.prediction, marketOdds: validPredOdds } : undefined,
+      marketOdds: validOdds || validPredOdds,
+      homeStats: trimStats(f.homeStats),
+      awayStats: trimStats(f.awayStats),
+      // Top-level measurements & h2hMatches already live inside prediction.measurements(.h2h.recentH2H)
+      measurements: undefined,
+      h2hMatches:
+        resolvedMeasurements?.h2h?.recentH2H && resolvedMeasurements.h2h.recentH2H.length > 0
+          ? undefined
+          : f.h2hMatches,
+      prediction: leanPrediction,
     };
     return JSON.stringify(lean);
   }
@@ -111,8 +136,22 @@ export class PredictionsDB {
     if (fixture.marketOdds && fixture.marketOdds.provider !== 'MELBET') {
       fixture.marketOdds = undefined;
     }
-    if (fixture.prediction?.marketOdds && fixture.prediction.marketOdds.provider !== 'MELBET') {
-      fixture.prediction.marketOdds = undefined;
+    if (fixture.prediction) {
+      if (fixture.prediction.marketOdds && fixture.prediction.marketOdds.provider !== 'MELBET') {
+        fixture.prediction.marketOdds = undefined;
+      }
+      if (!fixture.prediction.marketOdds && fixture.marketOdds) {
+        fixture.prediction.marketOdds = fixture.marketOdds;
+      }
+      if (!fixture.prediction.mostLikelyOutcome && fixture.mostLikelyOutcome) {
+        fixture.prediction.mostLikelyOutcome = fixture.mostLikelyOutcome;
+      }
+      if (!fixture.measurements && fixture.prediction.measurements) {
+        fixture.measurements = fixture.prediction.measurements;
+      }
+    }
+    if (!fixture.h2hMatches && fixture.measurements?.h2h?.recentH2H) {
+      fixture.h2hMatches = fixture.measurements.h2h.recentH2H;
     }
     if (row.status) {
       fixture.status = row.status;

@@ -1,0 +1,932 @@
+import { db } from './db.js';
+import { predictionsDb } from './predictionsDb.js';
+import { ApexEngine } from './poisson.js';
+import { ServerEngine } from './serverEngine.js';
+import {
+  buildLeagueVolatilityLookup,
+  computeTierMetrics,
+  resolveLeagueVolatility,
+  TierBacktestMetrics,
+  VolatilityEvaluationSample,
+} from './leagueVolatility.js';
+import {
+  ConvictionTier,
+  DEFAULT_ENGINE_SETTINGS,
+  Fixture,
+  HistoricalMatch,
+  MarketKey,
+} from './types.js';
+import { evaluateMarketOutcome, getHistoryMarketCategory } from './marketEvaluator.js';
+import { normalizeDateStr } from './dateUtils.js';
+import { getTeamHistoricalMatches } from './feedParser.js';
+import { cleanStr, isSimulationLeague } from './leagueMapper.js';
+import { isSqliteEnabled } from './sqliteClient.js';
+import {
+  BinaryCalibrationSample,
+  CalibrationProfile,
+  fitCalibrationProfileFromSamples,
+  OneX2CalibrationSample,
+} from './calibration.js';
+
+export interface BinaryMarketCalibrationMetrics {
+  marketKey: string;
+  count: number;
+  wins: number;
+  actualRate: number;
+  avgPredictedProb: number;
+  bias: number; // avgPredictedProb - actualRate
+  brierScore: number;
+  logLoss: number;
+  hitRateAt50: number;
+}
+
+export interface ConfidenceBucketMetrics {
+  bucket: string;
+  minProb: number;
+  maxProb: number;
+  count: number;
+  won: number;
+  hitRate: number;
+  avgPredictedProb: number;
+  calibrationGap: number; // hitRate - avgPredictedProb
+}
+
+export interface SampleDepthBucketMetrics {
+  bucket: string;
+  count: number;
+  won: number;
+  hitRate: number;
+  oneX2LogLoss: number;
+}
+
+export interface ConvictionTierMetrics {
+  tier: ConvictionTier;
+  count: number;
+  won: number;
+  hitRate: number;
+  avgPredictedProb: number;
+}
+
+export interface GatedTipPerformanceSummary {
+  actionableCount: number;
+  actionableWon: number;
+  actionableHitRate: number;
+  eliteCount: number;
+  eliteWon: number;
+  eliteHitRate: number;
+  abstainedCount: number;
+  coverageRate: number;
+}
+
+export interface WalkForwardRealModelReport {
+  modelVersion: string;
+  createdAt: string;
+  totalUniverseMatches: number;
+  warmupMatches: number;
+  evaluatedMatches: number;
+  calibrationProfile?: CalibrationProfile | null;
+  oneX2: TierBacktestMetrics & {
+    hitRate: number;
+    predictedAvg: { home: number; draw: number; away: number };
+    actualRate: { home: number; draw: number; away: number };
+    bias: { home: number; draw: number; away: number };
+  };
+  binaryMarkets: BinaryMarketCalibrationMetrics[];
+  tipPerformance: {
+    overallCount: number;
+    overallWon: number;
+    overallHitRate: number;
+    byConfidenceTier: ConfidenceBucketMetrics[];
+    byConvictionTier: ConvictionTierMetrics[];
+    gatedTipPerformance: GatedTipPerformanceSummary;
+    bySampleDepth: SampleDepthBucketMetrics[];
+    byCategory: Array<{ category: string; count: number; won: number; hitRate: number }>;
+  };
+}
+
+export interface SettledPredictionsAuditReport {
+  createdAt: string;
+  totalSettled: number;
+  oneX2: {
+    evaluated: number;
+    hitRate: number;
+    logLoss: number;
+    brierScore: number;
+    predictedAvg: { home: number; draw: number; away: number };
+    actualRate: { home: number; draw: number; away: number };
+    bias: { home: number; draw: number; away: number };
+  };
+  binaryMarkets: BinaryMarketCalibrationMetrics[];
+  tipPerformance: {
+    overallCount: number;
+    overallWon: number;
+    overallLost: number;
+    overallVoid: number;
+    overallHitRate: number;
+    byConfidenceTier: ConfidenceBucketMetrics[];
+    byConvictionTier: ConvictionTierMetrics[];
+    gatedTipPerformance: GatedTipPerformanceSummary;
+    byCategory: Array<{ category: string; count: number; won: number; hitRate: number }>;
+  };
+}
+
+interface BinarySample {
+  prob: number;
+  actual: 0 | 1;
+}
+
+function computeBinaryMarketStats(marketKey: string, samples: BinarySample[]): BinaryMarketCalibrationMetrics {
+  const n = samples.length;
+  if (n === 0) {
+    return {
+      marketKey,
+      count: 0,
+      wins: 0,
+      actualRate: 0,
+      avgPredictedProb: 0,
+      bias: 0,
+      brierScore: 0,
+      logLoss: 0,
+      hitRateAt50: 0,
+    };
+  }
+  let wins = 0;
+  let probSum = 0;
+  let brierSum = 0;
+  let llSum = 0;
+  let acc50 = 0;
+
+  for (const s of samples) {
+    const p = Math.max(1e-5, Math.min(1 - 1e-5, s.prob));
+    const y = s.actual;
+    if (y === 1) wins++;
+    probSum += p;
+    brierSum += (p - y) ** 2;
+    llSum += -(y * Math.log(p) + (1 - y) * Math.log(1 - p));
+    if ((p >= 0.5 && y === 1) || (p < 0.5 && y === 0)) {
+      acc50++;
+    }
+  }
+
+  const actualRate = wins / n;
+  const avgPredictedProb = probSum / n;
+  return {
+    marketKey,
+    count: n,
+    wins,
+    actualRate: Number(actualRate.toFixed(4)),
+    avgPredictedProb: Number(avgPredictedProb.toFixed(4)),
+    bias: Number((avgPredictedProb - actualRate).toFixed(4)),
+    brierScore: Number((brierSum / n).toFixed(4)),
+    logLoss: Number((llSum / n).toFixed(4)),
+    hitRateAt50: Number((acc50 / n).toFixed(4)),
+  };
+}
+
+const CONFIDENCE_BUCKETS: Array<{ label: string; min: number; max: number }> = [
+  { label: '<55%', min: 0, max: 0.55 },
+  { label: '55-65%', min: 0.55, max: 0.65 },
+  { label: '65-75%', min: 0.65, max: 0.75 },
+  { label: '>=75%', min: 0.75, max: 1.01 },
+];
+
+function summarizeConfidenceBuckets(
+  items: Array<{ prob: number; won: boolean }>
+): ConfidenceBucketMetrics[] {
+  return CONFIDENCE_BUCKETS.map((b) => {
+    const sub = items.filter((x) => x.prob >= b.min && x.prob < b.max);
+    const count = sub.length;
+    const won = sub.filter((x) => x.won).length;
+    const avgPred = count > 0 ? sub.reduce((acc, x) => acc + x.prob, 0) / count : 0;
+    const hitRate = count > 0 ? won / count : 0;
+    return {
+      bucket: b.label,
+      minProb: b.min,
+      maxProb: b.max,
+      count,
+      won,
+      hitRate: Number(hitRate.toFixed(4)),
+      avgPredictedProb: Number(avgPred.toFixed(4)),
+      calibrationGap: Number((hitRate - avgPred).toFixed(4)),
+    };
+  });
+}
+
+const CONVICTION_TIERS: ConvictionTier[] = ['ELITE', 'HIGH', 'MEDIUM', 'SKIP'];
+
+function summarizeConvictionTiers(
+  items: Array<{ tier: ConvictionTier; prob: number; won: boolean }>
+): {
+  byConvictionTier: ConvictionTierMetrics[];
+  gatedTipPerformance: GatedTipPerformanceSummary;
+} {
+  const byConvictionTier = CONVICTION_TIERS.map((tier) => {
+    const sub = items.filter((x) => x.tier === tier);
+    const count = sub.length;
+    const won = sub.filter((x) => x.won).length;
+    const avgPred = count > 0 ? sub.reduce((acc, x) => acc + x.prob, 0) / count : 0;
+    return {
+      tier,
+      count,
+      won,
+      hitRate: count > 0 ? Number((won / count).toFixed(4)) : 0,
+      avgPredictedProb: Number(avgPred.toFixed(4)),
+    };
+  });
+
+  const elite = byConvictionTier.find((t) => t.tier === 'ELITE')!;
+  const actionable = items.filter((x) => x.tier === 'ELITE' || x.tier === 'HIGH');
+  const actionableCount = actionable.length;
+  const actionableWon = actionable.filter((x) => x.won).length;
+  const totalCount = items.length;
+  const abstainedCount = Math.max(0, totalCount - actionableCount);
+
+  return {
+    byConvictionTier,
+    gatedTipPerformance: {
+      actionableCount,
+      actionableWon,
+      actionableHitRate: actionableCount > 0 ? Number((actionableWon / actionableCount).toFixed(4)) : 0,
+      eliteCount: elite.count,
+      eliteWon: elite.won,
+      eliteHitRate: elite.hitRate,
+      abstainedCount,
+      coverageRate: totalCount > 0 ? Number((actionableCount / totalCount).toFixed(4)) : 0,
+    },
+  };
+}
+
+/**
+ * Evaluates all real settled predictions saved in SQLite (`predictions` table)
+ * to produce ground-truth baseline metrics across 1X2, binary markets, and tip tiers.
+ */
+export function auditSettledPredictions(options?: {
+  league?: string;
+  limit?: number;
+}): SettledPredictionsAuditReport {
+  const emptyReport: SettledPredictionsAuditReport = {
+    createdAt: new Date().toISOString(),
+    totalSettled: 0,
+    oneX2: {
+      evaluated: 0,
+      hitRate: 0,
+      logLoss: 0,
+      brierScore: 0,
+      predictedAvg: { home: 0, draw: 0, away: 0 },
+      actualRate: { home: 0, draw: 0, away: 0 },
+      bias: { home: 0, draw: 0, away: 0 },
+    },
+    binaryMarkets: [],
+    tipPerformance: {
+      overallCount: 0,
+      overallWon: 0,
+      overallLost: 0,
+      overallVoid: 0,
+      overallHitRate: 0,
+      byConfidenceTier: summarizeConfidenceBuckets([]),
+      ...summarizeConvictionTiers([]),
+      byCategory: [],
+    },
+  };
+
+  if (!isSqliteEnabled()) return emptyReport;
+
+  const settled = predictionsDb.getHistoricalPredictions({
+    league: options?.league,
+    limit: options?.limit,
+  });
+
+  const finished = settled.filter(
+    (f) =>
+      f.status === 'FINISHED' &&
+      f.score &&
+      typeof f.score.home === 'number' &&
+      typeof f.score.away === 'number' &&
+      !isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)
+  );
+
+  if (finished.length === 0) return emptyReport;
+
+  const oneX2Samples: VolatilityEvaluationSample[] = [];
+  let oneX2Hits = 0;
+  let sumPredH = 0;
+  let sumPredD = 0;
+  let sumPredA = 0;
+  let actH = 0;
+  let actD = 0;
+  let actA = 0;
+
+  const trackedBinaryKeys: MarketKey[] = [
+    'OVER_15',
+    'OVER_25',
+    'OVER_35',
+    'BTTS_YES',
+    'DOUBLE_CHANCE_1X',
+    'DOUBLE_CHANCE_X2',
+  ];
+  const binarySamplesMap = new Map<MarketKey, BinarySample[]>(
+    trackedBinaryKeys.map((k) => [k, []])
+  );
+
+  let tipWon = 0;
+  let tipLost = 0;
+  let tipVoid = 0;
+  const tipBucketItems: Array<{ prob: number; won: boolean }> = [];
+  const tipConvictionItems: Array<{ tier: ConvictionTier; prob: number; won: boolean }> = [];
+  const categoryCounters = new Map<string, { count: number; won: number }>();
+
+  for (const f of finished) {
+    const hG = Number(f.score!.home);
+    const aG = Number(f.score!.away);
+    const actualFtr: 'H' | 'D' | 'A' = hG > aG ? 'H' : aG > hG ? 'A' : 'D';
+
+    const pred = f.prediction;
+    if (pred && typeof pred.homeWinProb === 'number' && typeof pred.drawProb === 'number' && typeof pred.awayWinProb === 'number') {
+      const pSum = pred.homeWinProb + pred.drawProb + pred.awayWinProb || 1;
+      const pH = pred.homeWinProb / pSum;
+      const pD = pred.drawProb / pSum;
+      const pA = pred.awayWinProb / pSum;
+
+      oneX2Samples.push({
+        leagueId: f.league || 'DEFAULT',
+        leagueName: f.leagueName || f.league || 'DEFAULT',
+        actual: actualFtr,
+        pHome: pH,
+        pDraw: pD,
+        pAway: pA,
+      });
+
+      const predPick: 'H' | 'D' | 'A' = pH >= pD && pH >= pA ? 'H' : pA >= pD ? 'A' : 'D';
+      if (predPick === actualFtr) oneX2Hits++;
+
+      sumPredH += pH;
+      sumPredD += pD;
+      sumPredA += pA;
+      if (actualFtr === 'H') actH++;
+      else if (actualFtr === 'D') actD++;
+      else actA++;
+
+      const marketProbMap = new Map<string, number>();
+      if (Array.isArray(f.markets)) {
+        for (const m of f.markets) {
+          marketProbMap.set(m.key, m.probability);
+        }
+      }
+      if (typeof pred.over15Prob === 'number') marketProbMap.set('OVER_15', pred.over15Prob);
+      if (typeof pred.over25Prob === 'number') marketProbMap.set('OVER_25', pred.over25Prob);
+      if (typeof pred.over35Prob === 'number') marketProbMap.set('OVER_35', pred.over35Prob);
+      if (typeof pred.bttsProb === 'number') marketProbMap.set('BTTS_YES', pred.bttsProb);
+      marketProbMap.set('DOUBLE_CHANCE_1X', Math.min(0.99, pH + pD));
+      marketProbMap.set('DOUBLE_CHANCE_X2', Math.min(0.99, pA + pD));
+
+      for (const mk of trackedBinaryKeys) {
+        const p = marketProbMap.get(mk);
+        if (typeof p === 'number' && Number.isFinite(p)) {
+          const outcome = evaluateMarketOutcome(mk, hG, aG);
+          if (outcome === 'WON' || outcome === 'LOST') {
+            binarySamplesMap.get(mk)!.push({ prob: p, actual: outcome === 'WON' ? 1 : 0 });
+          }
+        }
+      }
+    }
+
+    const tip = f.mostLikelyOutcome || pred?.mostLikelyOutcome;
+    if (tip?.marketKey) {
+      const outcome = evaluateMarketOutcome(tip.marketKey, hG, aG);
+      if (outcome === 'VOID') {
+        tipVoid++;
+      } else {
+        const won = outcome === 'WON';
+        const prob = Number(tip.probability || 0);
+        const inferredTier: ConvictionTier =
+          tip.convictionTier ||
+          (prob >= 0.78 ? 'ELITE' : prob >= 0.72 ? 'HIGH' : prob >= 0.63 ? 'MEDIUM' : 'SKIP');
+        if (won) tipWon++;
+        else tipLost++;
+        tipBucketItems.push({ prob, won });
+        tipConvictionItems.push({ tier: inferredTier, prob, won });
+
+        const cat = getHistoryMarketCategory(tip.marketKey);
+        const cur = categoryCounters.get(cat) || { count: 0, won: 0 };
+        cur.count++;
+        if (won) cur.won++;
+        categoryCounters.set(cat, cur);
+      }
+    }
+  }
+
+  const oneX2Metrics = computeTierMetrics(oneX2Samples);
+  const n1X2 = oneX2Samples.length || 1;
+  const predAvgH = sumPredH / n1X2;
+  const predAvgD = sumPredD / n1X2;
+  const predAvgA = sumPredA / n1X2;
+  const actRateH = actH / n1X2;
+  const actRateD = actD / n1X2;
+  const actRateA = actA / n1X2;
+
+  const tipSettled = tipWon + tipLost;
+
+  return {
+    createdAt: new Date().toISOString(),
+    totalSettled: finished.length,
+    oneX2: {
+      evaluated: oneX2Samples.length,
+      hitRate: oneX2Samples.length > 0 ? Number((oneX2Hits / oneX2Samples.length).toFixed(4)) : 0,
+      logLoss: oneX2Metrics.logLoss,
+      brierScore: oneX2Metrics.brierScore,
+      predictedAvg: {
+        home: Number(predAvgH.toFixed(4)),
+        draw: Number(predAvgD.toFixed(4)),
+        away: Number(predAvgA.toFixed(4)),
+      },
+      actualRate: {
+        home: Number(actRateH.toFixed(4)),
+        draw: Number(actRateD.toFixed(4)),
+        away: Number(actRateA.toFixed(4)),
+      },
+      bias: {
+        home: Number((predAvgH - actRateH).toFixed(4)),
+        draw: Number((predAvgD - actRateD).toFixed(4)),
+        away: Number((predAvgA - actRateA).toFixed(4)),
+      },
+    },
+    binaryMarkets: trackedBinaryKeys.map((mk) =>
+      computeBinaryMarketStats(mk, binarySamplesMap.get(mk) || [])
+    ),
+    tipPerformance: {
+      overallCount: tipSettled,
+      overallWon: tipWon,
+      overallLost: tipLost,
+      overallVoid: tipVoid,
+      overallHitRate: tipSettled > 0 ? Number((tipWon / tipSettled).toFixed(4)) : 0,
+      byConfidenceTier: summarizeConfidenceBuckets(tipBucketItems),
+      ...summarizeConvictionTiers(tipConvictionItems),
+      byCategory: Array.from(categoryCounters.entries())
+        .map(([category, v]) => ({
+          category,
+          count: v.count,
+          won: v.won,
+          hitRate: v.count > 0 ? Number((v.won / v.count).toFixed(4)) : 0,
+        }))
+        .sort((a, b) => b.count - a.count),
+    },
+  };
+}
+
+/**
+ * Strictly causal chronological walk-forward evaluation executing the REAL production
+ * `ApexEngine.predictMatch()` + `ApexEngine.calculateMarkets()` across historical matches.
+ * Zero look-ahead leakage: same-day matches never enter the prior universe until the date advances.
+ */
+export function runRealModelWalkForwardBacktest(
+  matchesOverride?: HistoricalMatch[],
+  options?: {
+    maxEvalMatches?: number;
+    warmupFraction?: number;
+    modelVersion?: string;
+    persist?: boolean;
+  }
+): WalkForwardRealModelReport {
+  const modelVersion = options?.modelVersion || 'baseline_v1';
+  const rawUniverse = matchesOverride ?? ServerEngine.getUnifiedHistoricalUniverse();
+  const validSorted = rawUniverse
+    .filter(
+      (m) =>
+        m.homeTeam &&
+        m.awayTeam &&
+        Number.isFinite(m.fthg) &&
+        Number.isFinite(m.ftag) &&
+        !isSimulationLeague(m.div, m.leagueName, undefined, undefined, undefined, m.homeTeam, m.awayTeam)
+    )
+    .slice()
+    .sort((a, b) => normalizeDateStr(a.matchDate).localeCompare(normalizeDateStr(b.matchDate)));
+
+  const settings = db.getSettings() || { ...DEFAULT_ENGINE_SETTINGS };
+  const volatilityLookup = buildLeagueVolatilityLookup(db.getAllLeagueVolatilities());
+  const volFn = (div?: string, lName?: string) =>
+    resolveLeagueVolatility(volatilityLookup, div, lName).volatilityCoefficient;
+
+  const nTotal = validSorted.length;
+  const warmupFraction = Math.max(0.25, Math.min(0.95, options?.warmupFraction ?? 0.45));
+  const warmupCount = Math.min(Math.max(40, Math.floor(nTotal * warmupFraction)), Math.max(0, nTotal - 20));
+  const maxEval = Math.max(25, Math.min(1000, options?.maxEvalMatches ?? 350));
+
+  // Sample evaluation indices evenly across the post-warmup tail so runtime stays fast while remaining representative
+  const candidateCount = Math.max(0, nTotal - warmupCount);
+  const evalStride = candidateCount > maxEval ? candidateCount / maxEval : 1;
+  const evalIndexSet = new Set<number>();
+  if (candidateCount > 0) {
+    for (let k = 0; k < Math.min(maxEval, candidateCount); k++) {
+      const idx = Math.min(nTotal - 1, warmupCount + Math.floor(k * evalStride));
+      evalIndexSet.add(idx);
+    }
+  }
+
+  // Group indices by normalized date so same-day matches share the exact pre-day causal universe.
+  // Phase 5: First fit an out-of-sample CalibrationProfile across the full pre-eval span
+  // [calStart .. warmupCount - 1] with ZERO overlap into [warmupCount .. nTotal - 1].
+  const calStart = Math.min(350, Math.floor(warmupCount * 0.25));
+  const priorMatches: HistoricalMatch[] = validSorted.slice(0, calStart);
+  let causalEloMap = ApexEngine.computeAugmentedEloRatings(priorMatches, volFn);
+  let lastEloRefreshCount = priorMatches.length;
+
+  const leaguePriorIndex = new Map<string, HistoricalMatch[]>();
+  const registerMatchToLeagueIndex = (m: HistoricalMatch) => {
+    const keys = new Set<string>([cleanStr(m.div), cleanStr(m.leagueName || '')].filter(Boolean));
+    for (const k of keys) {
+      let arr = leaguePriorIndex.get(k);
+      if (!arr) {
+        arr = [];
+        leaguePriorIndex.set(k, arr);
+      }
+      arr.push(m);
+    }
+  };
+  for (const pm of priorMatches) {
+    registerMatchToLeagueIndex(pm);
+  }
+
+  const calOneX2Samples: OneX2CalibrationSample[] = [];
+  const calBinaryMap = new Map<MarketKey, BinaryCalibrationSample[]>([
+    ['OVER_15', []],
+    ['OVER_25', []],
+    ['OVER_35', []],
+    ['BTTS_YES', []],
+  ]);
+
+  const preEvalCandidateCount = Math.max(0, warmupCount - calStart);
+  const maxCalSamples = 550;
+  const calStride = preEvalCandidateCount > maxCalSamples ? preEvalCandidateCount / maxCalSamples : 1;
+  const calIndexSet = new Set<number>();
+  if (preEvalCandidateCount >= 40) {
+    for (let k = 0; k < Math.min(maxCalSamples, preEvalCandidateCount); k++) {
+      calIndexSet.add(Math.min(warmupCount - 1, calStart + Math.floor(k * calStride)));
+    }
+  }
+
+  let preCursor = calStart;
+  while (preCursor < warmupCount) {
+    const batchDate = normalizeDateStr(validSorted[preCursor].matchDate);
+    let batchEnd = preCursor + 1;
+    while (batchEnd < warmupCount && normalizeDateStr(validSorted[batchEnd].matchDate) === batchDate) {
+      batchEnd++;
+    }
+
+    let hasCalInBatch = false;
+    for (let idx = preCursor; idx < batchEnd; idx++) {
+      if (calIndexSet.has(idx)) {
+        hasCalInBatch = true;
+        break;
+      }
+    }
+
+    if (hasCalInBatch) {
+      const priorSnapshot = priorMatches.slice();
+      if (priorSnapshot.length - lastEloRefreshCount >= 45) {
+        causalEloMap = ApexEngine.computeAugmentedEloRatings(priorSnapshot, volFn);
+        lastEloRefreshCount = priorSnapshot.length;
+      }
+
+      for (let idx = preCursor; idx < batchEnd; idx++) {
+        if (!calIndexSet.has(idx)) continue;
+        const m = validSorted[idx];
+        const lKey = cleanStr(m.leagueName || m.div);
+        const divKey = cleanStr(m.div);
+        const leagueHist = (leaguePriorIndex.get(divKey) || leaguePriorIndex.get(lKey) || []).slice();
+        const resolvedVol = resolveLeagueVolatility(volatilityLookup, m.div, m.leagueName);
+        const { prediction } = ApexEngine.predictMatch(
+          m.homeTeam,
+          m.awayTeam,
+          leagueHist,
+          settings,
+          null,
+          priorSnapshot,
+          undefined,
+          null,
+          causalEloMap,
+          null,
+          {
+            leagueId: resolvedVol.record?.league_id || m.div || 'DEFAULT',
+            leagueName: resolvedVol.record?.league_name || m.leagueName || m.div,
+            volatilityCoefficient: resolvedVol.volatilityCoefficient,
+            temperatureAlpha: resolvedVol.temperatureAlpha,
+            isFallback: resolvedVol.isFallback,
+          },
+          null,
+          { calibrationProfile: null }
+        );
+
+        const pSum = prediction.homeWinProb + prediction.drawProb + prediction.awayWinProb || 1;
+        calOneX2Samples.push({
+          pHome: prediction.homeWinProb / pSum,
+          pDraw: prediction.drawProb / pSum,
+          pAway: prediction.awayWinProb / pSum,
+          actual: m.ftr,
+        });
+        const tot = m.fthg + m.ftag;
+        calBinaryMap.get('OVER_15')!.push({ prob: prediction.over15Prob, actual: tot >= 2 ? 1 : 0 });
+        calBinaryMap.get('OVER_25')!.push({ prob: prediction.over25Prob, actual: tot >= 3 ? 1 : 0 });
+        calBinaryMap.get('OVER_35')!.push({ prob: prediction.over35Prob, actual: tot >= 4 ? 1 : 0 });
+        calBinaryMap.get('BTTS_YES')!.push({ prob: prediction.bttsProb, actual: m.fthg > 0 && m.ftag > 0 ? 1 : 0 });
+      }
+    }
+
+    for (let idx = preCursor; idx < batchEnd; idx++) {
+      const m = validSorted[idx];
+      priorMatches.push(m);
+      registerMatchToLeagueIndex(m);
+    }
+    preCursor = batchEnd;
+  }
+
+  const causalCalibrationProfile =
+    calOneX2Samples.length >= 40
+      ? fitCalibrationProfileFromSamples(calOneX2Samples, calBinaryMap, `${modelVersion}_platt`)
+      : null;
+
+  causalEloMap = ApexEngine.computeAugmentedEloRatings(priorMatches, volFn);
+  lastEloRefreshCount = priorMatches.length;
+
+  const oneX2Samples: VolatilityEvaluationSample[] = [];
+  let oneX2Hits = 0;
+  let sumPredH = 0;
+  let sumPredD = 0;
+  let sumPredA = 0;
+  let actH = 0;
+  let actD = 0;
+  let actA = 0;
+
+  const trackedBinaryKeys: MarketKey[] = [
+    'OVER_15',
+    'OVER_25',
+    'OVER_35',
+    'BTTS_YES',
+    'DOUBLE_CHANCE_1X',
+    'COMBO_1X_OVER_15',
+  ];
+  const binarySamplesMap = new Map<MarketKey, BinarySample[]>(
+    trackedBinaryKeys.map((k) => [k, []])
+  );
+
+  const tipBucketItems: Array<{ prob: number; won: boolean }> = [];
+  const tipConvictionItems: Array<{ tier: ConvictionTier; prob: number; won: boolean }> = [];
+  const categoryCounters = new Map<string, { count: number; won: number }>();
+  const depthCounters: Record<'<4_matches' | '4_5_matches' | '>=6_matches', { samples: VolatilityEvaluationSample[]; won: number; count: number }> = {
+    '<4_matches': { samples: [], won: 0, count: 0 },
+    '4_5_matches': { samples: [], won: 0, count: 0 },
+    '>=6_matches': { samples: [], won: 0, count: 0 },
+  };
+  let tipWon = 0;
+  let tipCount = 0;
+
+  let cursor = warmupCount;
+  while (cursor < nTotal) {
+    const batchDate = normalizeDateStr(validSorted[cursor].matchDate);
+    let batchEnd = cursor + 1;
+    while (batchEnd < nTotal && normalizeDateStr(validSorted[batchEnd].matchDate) === batchDate) {
+      batchEnd++;
+    }
+
+    // Refresh Elo strictly from priorMatches every >= 45 new matches (maintaining causality)
+    let hasEvalInBatch = false;
+    for (let idx = cursor; idx < batchEnd; idx++) {
+      if (evalIndexSet.has(idx)) {
+        hasEvalInBatch = true;
+        break;
+      }
+    }
+
+    if (hasEvalInBatch) {
+      const priorSnapshot = priorMatches.slice();
+      if (priorSnapshot.length - lastEloRefreshCount >= 45) {
+        causalEloMap = ApexEngine.computeAugmentedEloRatings(priorSnapshot, volFn);
+        lastEloRefreshCount = priorSnapshot.length;
+      }
+
+      for (let idx = cursor; idx < batchEnd; idx++) {
+        if (!evalIndexSet.has(idx)) continue;
+        const m = validSorted[idx];
+        const lKey = cleanStr(m.leagueName || m.div);
+        const divKey = cleanStr(m.div);
+        const leagueHist = (leaguePriorIndex.get(divKey) || leaguePriorIndex.get(lKey) || []).slice();
+
+        const homePriorCount = getTeamHistoricalMatches(m.homeTeam, priorSnapshot).length;
+        const awayPriorCount = getTeamHistoricalMatches(m.awayTeam, priorSnapshot).length;
+        const minTeamHistory = Math.min(homePriorCount, awayPriorCount);
+        const depthBucketKey: '<4_matches' | '4_5_matches' | '>=6_matches' =
+          minTeamHistory < 4 ? '<4_matches' : minTeamHistory < 6 ? '4_5_matches' : '>=6_matches';
+
+        const resolvedVol = resolveLeagueVolatility(volatilityLookup, m.div, m.leagueName);
+        const { prediction } = ApexEngine.predictMatch(
+          m.homeTeam,
+          m.awayTeam,
+          leagueHist,
+          settings,
+          null,
+          priorSnapshot,
+          undefined,
+          null,
+          causalEloMap,
+          null,
+          {
+            leagueId: resolvedVol.record?.league_id || m.div || 'DEFAULT',
+            leagueName: resolvedVol.record?.league_name || m.leagueName || m.div,
+            volatilityCoefficient: resolvedVol.volatilityCoefficient,
+            temperatureAlpha: resolvedVol.temperatureAlpha,
+            isFallback: resolvedVol.isFallback,
+          },
+          null,
+          { calibrationProfile: causalCalibrationProfile, effectiveMinDepth: minTeamHistory }
+        );
+
+        const { markets, mostLikelyOutcome } = ApexEngine.calculateMarkets(
+          prediction,
+          settings,
+          m.homeTeam,
+          m.awayTeam,
+          null,
+          { effectiveMinDepth: minTeamHistory }
+        );
+
+        const pSum = prediction.homeWinProb + prediction.drawProb + prediction.awayWinProb || 1;
+        const pH = prediction.homeWinProb / pSum;
+        const pD = prediction.drawProb / pSum;
+        const pA = prediction.awayWinProb / pSum;
+
+        const volSample: VolatilityEvaluationSample = {
+          leagueId: String(m.div || 'DEFAULT'),
+          leagueName: String(m.leagueName || m.div || 'DEFAULT'),
+          actual: m.ftr,
+          pHome: pH,
+          pDraw: pD,
+          pAway: pA,
+        };
+        oneX2Samples.push(volSample);
+        depthCounters[depthBucketKey].samples.push(volSample);
+
+        const predPick: 'H' | 'D' | 'A' = pH >= pD && pH >= pA ? 'H' : pA >= pD ? 'A' : 'D';
+        if (predPick === m.ftr) oneX2Hits++;
+
+        sumPredH += pH;
+        sumPredD += pD;
+        sumPredA += pA;
+        if (m.ftr === 'H') actH++;
+        else if (m.ftr === 'D') actD++;
+        else actA++;
+
+        const marketMap = new Map<string, number>();
+        for (const mkOpt of markets) {
+          marketMap.set(mkOpt.key, mkOpt.probability);
+        }
+        for (const mk of trackedBinaryKeys) {
+          const prob = marketMap.get(mk);
+          if (typeof prob === 'number' && Number.isFinite(prob)) {
+            const out = evaluateMarketOutcome(mk, m.fthg, m.ftag);
+            if (out === 'WON' || out === 'LOST') {
+              binarySamplesMap.get(mk)!.push({ prob, actual: out === 'WON' ? 1 : 0 });
+            }
+          }
+        }
+
+        if (mostLikelyOutcome?.marketKey) {
+          const tipOut = evaluateMarketOutcome(mostLikelyOutcome.marketKey, m.fthg, m.ftag);
+          if (tipOut === 'WON' || tipOut === 'LOST') {
+            const won = tipOut === 'WON';
+            const tier: ConvictionTier = mostLikelyOutcome.convictionTier || 'MEDIUM';
+            tipCount++;
+            if (won) tipWon++;
+            tipBucketItems.push({ prob: mostLikelyOutcome.probability, won });
+            tipConvictionItems.push({ tier, prob: mostLikelyOutcome.probability, won });
+            depthCounters[depthBucketKey].count++;
+            if (won) depthCounters[depthBucketKey].won++;
+
+            const cat = getHistoryMarketCategory(mostLikelyOutcome.marketKey);
+            const cur = categoryCounters.get(cat) || { count: 0, won: 0 };
+            cur.count++;
+            if (won) cur.won++;
+            categoryCounters.set(cat, cur);
+          }
+        }
+      }
+    }
+
+    // Advance causal window after the entire date batch completes
+    for (let idx = cursor; idx < batchEnd; idx++) {
+      const m = validSorted[idx];
+      priorMatches.push(m);
+      registerMatchToLeagueIndex(m);
+    }
+
+    cursor = batchEnd;
+  }
+
+  const oneX2Metrics = computeTierMetrics(oneX2Samples);
+  const n1X2 = oneX2Samples.length || 1;
+  const predAvgH = sumPredH / n1X2;
+  const predAvgD = sumPredD / n1X2;
+  const predAvgA = sumPredA / n1X2;
+  const actRateH = actH / n1X2;
+  const actRateD = actD / n1X2;
+  const actRateA = actA / n1X2;
+
+  const report: WalkForwardRealModelReport = {
+    modelVersion,
+    createdAt: new Date().toISOString(),
+    totalUniverseMatches: nTotal,
+    warmupMatches: warmupCount,
+    evaluatedMatches: oneX2Samples.length,
+    calibrationProfile: causalCalibrationProfile,
+    oneX2: {
+      ...oneX2Metrics,
+      hitRate: oneX2Samples.length > 0 ? Number((oneX2Hits / oneX2Samples.length).toFixed(4)) : 0,
+      predictedAvg: {
+        home: Number(predAvgH.toFixed(4)),
+        draw: Number(predAvgD.toFixed(4)),
+        away: Number(predAvgA.toFixed(4)),
+      },
+      actualRate: {
+        home: Number(actRateH.toFixed(4)),
+        draw: Number(actRateD.toFixed(4)),
+        away: Number(actRateA.toFixed(4)),
+      },
+      bias: {
+        home: Number((predAvgH - actRateH).toFixed(4)),
+        draw: Number((predAvgD - actRateD).toFixed(4)),
+        away: Number((predAvgA - actRateA).toFixed(4)),
+      },
+    },
+    binaryMarkets: trackedBinaryKeys.map((mk) =>
+      computeBinaryMarketStats(mk, binarySamplesMap.get(mk) || [])
+    ),
+    tipPerformance: {
+      overallCount: tipCount,
+      overallWon: tipWon,
+      overallHitRate: tipCount > 0 ? Number((tipWon / tipCount).toFixed(4)) : 0,
+      byConfidenceTier: summarizeConfidenceBuckets(tipBucketItems),
+      ...summarizeConvictionTiers(tipConvictionItems),
+      bySampleDepth: (['<4_matches', '4_5_matches', '>=6_matches'] as const).map((bucket) => {
+        const d = depthCounters[bucket];
+        const m = computeTierMetrics(d.samples);
+        return {
+          bucket,
+          count: d.count,
+          won: d.won,
+          hitRate: d.count > 0 ? Number((d.won / d.count).toFixed(4)) : 0,
+          oneX2LogLoss: m.logLoss,
+        };
+      }),
+      byCategory: Array.from(categoryCounters.entries())
+        .map(([category, v]) => ({
+          category,
+          count: v.count,
+          won: v.won,
+          hitRate: v.count > 0 ? Number((v.won / v.count).toFixed(4)) : 0,
+        }))
+        .sort((a, b) => b.count - a.count),
+    },
+  };
+
+  if (options?.persist !== false && isSqliteEnabled() && report.evaluatedMatches > 0) {
+    db.saveModelBacktestReport({
+      id: `wf_${modelVersion}_${Date.now()}`,
+      scope: 'WALK_FORWARD_REAL',
+      modelVersion,
+      matchesEvaluated: report.evaluatedMatches,
+      summary: report,
+      createdAt: report.createdAt,
+    });
+  }
+
+  return report;
+}
+
+/**
+ * Fits a fresh out-of-sample CalibrationProfile from recent chronological history
+ * and persists it into SQLite app_settings for live upcoming fixture predictions.
+ */
+export function recalibrateAndSaveLiveProfile(matchesOverride?: HistoricalMatch[]): CalibrationProfile | null {
+  const report = runRealModelWalkForwardBacktest(matchesOverride, {
+    maxEvalMatches: 100,
+    warmupFraction: 0.90,
+    modelVersion: 'live_platt_fit',
+    persist: false,
+  });
+  const profile = report.calibrationProfile;
+  if (profile && isSqliteEnabled()) {
+    db.saveCalibrationProfile(profile);
+  }
+  return profile || null;
+}
+
+export function auditSingleFixturePredictionCoherence(f: Fixture): {
+  coherent: boolean;
+  oneX2Sum: number;
+} {
+  const p = f.prediction;
+  if (!p) return { coherent: true, oneX2Sum: 0 };
+  const s = (p.homeWinProb || 0) + (p.drawProb || 0) + (p.awayWinProb || 0);
+  return {
+    coherent: Math.abs(s - 1.0) <= 0.02,
+    oneX2Sum: Number(s.toFixed(4)),
+  };
+}

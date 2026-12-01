@@ -96,6 +96,7 @@ const toggleLoadDataHandler = async (req: any, res: any) => {
       await fixturesWorkerService.ensureIndexReady(true).catch(() => {});
       flashscoreScraperService.clearCaches();
       fixturesWorkerService.clearLiveCache();
+      ServerEngine.scheduleCalibrationBootstrapIfNeeded();
 
       const merged = getLoadDataGateState();
       const stats = getSqliteDbStats();

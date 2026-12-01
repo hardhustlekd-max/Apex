@@ -340,29 +340,41 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
         {/* Prediction Data Columns */}
         <div className="flex items-center justify-end gap-1 sm:gap-2.5 shrink-0">
           {/* Section 1: Highest Probability Pick */}
-          <div
-            className="w-[3.75rem] sm:w-[6.25rem] flex items-center justify-center shrink-0"
-            title={
-              pick
-                ? `Model Pick: ${pick.label} (${pick.probabilityFormatted})`
-                : 'No Prediction in Database'
-            }
-          >
-            {pick && hasPred ? (
-              <div className="flex items-center justify-center gap-1 tabular-nums">
-                <span className="min-w-[2rem] max-w-[3.75rem] sm:max-w-[4.625rem] truncate px-1.5 h-[1.3125rem] flex items-center justify-center rounded-full bg-theme-model-pick text-theme-model-pick-text text-2xs leading-none font-bold whitespace-nowrap shrink-0 tabular-nums">
-                  {pick.shortLabel || pick.type || '1'}
-                </span>
-                <span className="hidden sm:inline-block w-[1.5625rem] text-right text-xs font-semibold text-theme-main tabular-nums">
-                  {pick.probabilityPercent.toFixed(0)}%
-                </span>
+          {(() => {
+            const tier = marketFilter === 'MOST_LIKELY' ? fixture.mostLikelyOutcome?.convictionTier : undefined;
+            const reason = marketFilter === 'MOST_LIKELY' ? fixture.mostLikelyOutcome?.selectionReason : undefined;
+            return (
+              <div
+                className="w-[3.75rem] sm:w-[6.25rem] flex items-center justify-center shrink-0"
+                title={
+                  pick
+                    ? `Model Pick: ${pick.label} (${pick.probabilityFormatted})${tier ? ` [${tier}]` : ''}${reason ? ` — ${reason}` : ''}`
+                    : 'No Prediction in Database'
+                }
+              >
+                {pick && hasPred ? (
+                  <div className={`flex items-center justify-center gap-1 tabular-nums ${tier === 'SKIP' ? 'opacity-65' : ''}`}>
+                    <span
+                      className={`min-w-[2rem] max-w-[3.75rem] sm:max-w-[4.625rem] truncate px-1.5 h-[1.3125rem] flex items-center justify-center rounded-full text-2xs leading-none font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                        tier === 'SKIP'
+                          ? 'bg-theme-subtle text-theme-sub'
+                          : 'bg-theme-model-pick text-theme-model-pick-text'
+                      }`}
+                    >
+                      {pick.shortLabel || pick.type || '1'}
+                    </span>
+                    <span className="hidden sm:inline-block w-[1.5625rem] text-right text-xs font-semibold text-theme-main tabular-nums">
+                      {pick.probabilityPercent.toFixed(0)}%
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-sm font-normal text-theme-dim">
+                    -
+                  </span>
+                )}
               </div>
-            ) : (
-              <span className="text-sm font-normal text-theme-dim">
-                -
-              </span>
-            )}
-          </div>
+            );
+          })()}
 
           {/* Section 2: Borderless Tabular Probabilities */}
           <div className="flex items-center justify-end gap-0.5 tabular-nums text-sm shrink-0 whitespace-nowrap">

@@ -281,6 +281,8 @@ export class FlashscoreScraperService {
                 fthg: m.homeScore,
                 ftag: m.awayScore,
                 ftr,
+                hthg: m.homeHtScore !== undefined && Number.isFinite(m.homeHtScore) ? m.homeHtScore : undefined,
+                htag: m.awayHtScore !== undefined && Number.isFinite(m.awayHtScore) ? m.awayHtScore : undefined,
               });
               statusUpdates.push({
                 id: `fs_${m.matchId}`,
@@ -1022,6 +1024,8 @@ export class FlashscoreScraperService {
                 const matchDateObj = ts ? new Date(ts * 1000) : new Date();
                 const matchDate = normalizeDateStr(getStandardDateStr(matchDateObj));
                 const ftr = homeScore > awayScore ? 'H' : homeScore < awayScore ? 'A' : 'D';
+                const htHomeRaw = data['BC'] !== undefined && data['BC'] !== '' ? parseInt(data['BC'], 10) : NaN;
+                const htAwayRaw = data['BD'] !== undefined && data['BD'] !== '' ? parseInt(data['BD'], 10) : NaN;
 
                 historicalMatches.push({
                   id: `fs_hist_${matchId}`,
@@ -1033,6 +1037,8 @@ export class FlashscoreScraperService {
                   fthg: homeScore,
                   ftag: awayScore,
                   ftr,
+                  hthg: Number.isFinite(htHomeRaw) ? htHomeRaw : undefined,
+                  htag: Number.isFinite(htAwayRaw) ? htAwayRaw : undefined,
                 });
                 seasonMatchesExtracted++;
               }
@@ -1132,17 +1138,37 @@ export class FlashscoreScraperService {
         const awayScore = m.awayScore!;
         const ftr = homeScore > awayScore ? 'H' : homeScore < awayScore ? 'A' : 'D';
 
-        // Extract shots from statistics
-        let hs, asShots, hst, ast;
-        if (m.statistics) {
-          const shots = m.statistics.find((s: any) => s.category.toLowerCase().includes('shots'));
-          if (shots) {
-            const h = shots.homeValue?.split('-') || [];
-            const a = shots.awayValue?.split('-') || [];
-            hs = parseInt(h[0], 10);
-            asShots = parseInt(a[0], 10);
-            hst = parseInt(h[1], 10);
-            ast = parseInt(a[1], 10);
+        // Extract shots from statistics (supports both "total-onTarget" and separate Flashscore stat categories)
+        let hs: number | undefined;
+        let asShots: number | undefined;
+        let hst: number | undefined;
+        let ast: number | undefined;
+        if (Array.isArray(m.statistics) && m.statistics.length > 0) {
+          for (const st of m.statistics) {
+            const cat = String(st?.category || '').toLowerCase();
+            const hRaw = String(st?.homeValue ?? '').trim();
+            const aRaw = String(st?.awayValue ?? '').trim();
+            if (!cat) continue;
+            if (cat.includes('shots on goal') || cat.includes('shots on target')) {
+              const pH = parseInt(hRaw, 10);
+              const pA = parseInt(aRaw, 10);
+              if (Number.isFinite(pH)) hst = pH;
+              if (Number.isFinite(pA)) ast = pA;
+            } else if (cat.includes('goal attempts') || cat === 'shots' || cat.includes('total shots')) {
+              if (hRaw.includes('-') && aRaw.includes('-')) {
+                const [hTot, hOn] = hRaw.split('-').map((x) => parseInt(x, 10));
+                const [aTot, aOn] = aRaw.split('-').map((x) => parseInt(x, 10));
+                if (Number.isFinite(hTot)) hs = hTot;
+                if (Number.isFinite(aTot)) asShots = aTot;
+                if (Number.isFinite(hOn) && hst === undefined) hst = hOn;
+                if (Number.isFinite(aOn) && ast === undefined) ast = aOn;
+              } else {
+                const pH = parseInt(hRaw, 10);
+                const pA = parseInt(aRaw, 10);
+                if (Number.isFinite(pH)) hs = pH;
+                if (Number.isFinite(pA)) asShots = pA;
+              }
+            }
           }
         }
 
@@ -1156,6 +1182,8 @@ export class FlashscoreScraperService {
           fthg: homeScore,
           ftag: awayScore,
           ftr,
+          hthg: m.homeHtScore !== undefined && Number.isFinite(m.homeHtScore) ? m.homeHtScore : undefined,
+          htag: m.awayHtScore !== undefined && Number.isFinite(m.awayHtScore) ? m.awayHtScore : undefined,
           hs,
           asShots,
           hst,
@@ -1378,6 +1406,118 @@ export class FlashscoreScraperService {
       }
     }
     return count;
+  }
+
+  /**
+   * Scrapes match summary / lineups feed (df_li_1_{id} / df_su_1_{id}) for missing players,
+   * injuries/suspensions, referee, and venue metadata.
+   */
+  async getMatchTacticalSummary(
+    matchId: string,
+    homeTeam?: string,
+    awayTeam?: string
+  ): Promise<{
+    information: Array<{ category: string; value: string }>;
+    homeMissingCount: number;
+    awayMissingCount: number;
+  }> {
+    const cleanId = String(matchId || '').replace(/^fs_/, '').replace(/^hist_/, '').trim();
+    const empty = { information: [], homeMissingCount: 0, awayMissingCount: 0 };
+    if (!cleanId || !isScrapingEnabled()) return empty;
+
+    try {
+      const [lineupFeed, summaryFeed] = await Promise.all([
+        this.fetchFlashscoreFeed(`df_li_1_${cleanId}`).catch(() => null),
+        this.fetchFlashscoreFeed(`df_su_1_${cleanId}`).catch(() => null),
+      ]);
+
+      const info: Array<{ category: string; value: string }> = [];
+      let homeMissingCount = 0;
+      let awayMissingCount = 0;
+
+      if (lineupFeed) {
+        const sections = lineupFeed.split('~');
+        let inMissingSection = false;
+        let activeSide: 'HOME' | 'AWAY' | null = null;
+        const missingHomeNames: string[] = [];
+        const missingAwayNames: string[] = [];
+
+        for (const sec of sections) {
+          if (!sec) continue;
+          if (/missing players|injured|suspensions|will not play/i.test(sec)) {
+            inMissingSection = true;
+          } else if (/starting lineups|substitutes|coaches/i.test(sec)) {
+            inMissingSection = false;
+          }
+
+          const pairs = sec.split('¬');
+          let playerName = '';
+          let teamFlag = '';
+          let reason = '';
+          for (const p of pairs) {
+            const idx = p.indexOf('÷');
+            if (idx <= 0) continue;
+            const k = p.slice(0, idx);
+            const v = p.slice(idx + 1).trim();
+            if (k === 'LC' || k === 'LE') {
+              if (v === '1') activeSide = 'HOME';
+              else if (v === '2') activeSide = 'AWAY';
+            } else if (k === 'LI' || k === 'NM' || k === 'LJ') {
+              playerName = v;
+            } else if (k === 'LM' || k === 'LP' || k === 'LN') {
+              reason = v;
+            } else if (k === 'LA') {
+              teamFlag = v;
+            }
+          }
+
+          if (inMissingSection && playerName && playerName.length >= 2) {
+            const label = reason ? `${playerName} (${reason})` : playerName;
+            if (teamFlag === '2' || activeSide === 'AWAY') {
+              if (missingAwayNames.length < 11) missingAwayNames.push(label);
+            } else {
+              if (missingHomeNames.length < 11) missingHomeNames.push(label);
+            }
+          }
+        }
+
+        homeMissingCount = missingHomeNames.length;
+        awayMissingCount = missingAwayNames.length;
+
+        if (missingHomeNames.length > 0 && homeTeam) {
+          info.push({
+            category: 'Missing Players',
+            value: `${homeTeam}: ${missingHomeNames.slice(0, 5).join(', ')}`,
+          });
+        }
+        if (missingAwayNames.length > 0 && awayTeam) {
+          info.push({
+            category: 'Missing Players',
+            value: `${awayTeam}: ${missingAwayNames.slice(0, 5).join(', ')}`,
+          });
+        }
+      }
+
+      if (summaryFeed) {
+        const pairs = summaryFeed.split(/[¬~]/);
+        for (const p of pairs) {
+          const idx = p.indexOf('÷');
+          if (idx <= 0) continue;
+          const k = p.slice(0, idx);
+          const v = p.slice(idx + 1).trim();
+          if (!v) continue;
+          if (k === 'MG' && !info.some((x) => x.category === 'Referee')) {
+            info.push({ category: 'Referee', value: v });
+          } else if (k === 'MF' && !info.some((x) => x.category === 'Venue')) {
+            info.push({ category: 'Venue', value: v });
+          }
+        }
+      }
+
+      return { information: info, homeMissingCount, awayMissingCount };
+    } catch {
+      return empty;
+    }
   }
 
   private normalizeLeagueBasePath(rawPath?: string): string | undefined {

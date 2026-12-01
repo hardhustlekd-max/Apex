@@ -39,7 +39,7 @@ export function computeTeamEloTrend(
 
   const limit = Math.max(1, Math.min(10, options?.limit ?? 5));
   const vL = Math.max(0.75, Math.min(1.35, options?.volatilityCoefficient ?? 1.0));
-  const kEffective = 24 / vL;
+  const kEffective = 28 / vL;
 
   // Sort newest-first, slice the last N matches, then reverse to chronological order (oldest -> newest)
   const newestFirst = [...recentMatches]
@@ -57,7 +57,7 @@ export function computeTeamEloTrend(
     const gd = Math.abs((m.goalsFor ?? 0) - (m.goalsAgainst ?? 0));
     const marginMult = gd >= 3 ? 1.5 : gd === 2 ? 1.25 : 1.0;
     const actual = m.result === 'W' ? 1.0 : m.result === 'D' ? 0.5 : 0.0;
-    const homeAdv = m.isHome ? 55 : -55;
+    const homeAdv = m.isHome ? 40 : -40;
 
     // Fixed-point inversion for eloBefore given eloAfter = eloBefore + K_eff * marginMult * (actual - E(eloBefore))
     let eb = runningAfter;

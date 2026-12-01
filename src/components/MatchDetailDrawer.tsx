@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, History, Target, Trophy, Copy, Check } from 'lucide-react';
+import { ArrowLeft, History, Target, Trophy, Copy, Check, ShieldCheck, TrendingUp } from 'lucide-react';
 import { Fixture, HeadToHeadMeasurement, LeagueStandingEntry, LeagueStandingTable, MarketOption, BetSelection } from '../core/types.js';
 import { TacticalAnalysis } from './TacticalAnalysis.js';
 import { parseDynamicStatistics, StatCategoryGroup } from '../core/statisticsParser.js';
@@ -721,6 +721,22 @@ const MatchDetailDrawerContent: React.FC<{
   }, [allMarketsList]);
 
   const recommendedPick = useMemo(() => {
+    const ml = currentFixture.mostLikelyOutcome || pred?.mostLikelyOutcome;
+    if (ml?.marketKey) {
+      const matchedMarket = allMarketsList.find((m) => m.key === ml.marketKey);
+      const resolvedProb = matchedMarket?.probability ?? ml.probability;
+      const pct = getProbValue(resolvedProb, 1);
+      return {
+        key: ml.marketKey,
+        label: matchedMarket?.name || ml.selection,
+        probability: resolvedProb,
+        probabilityPercent: pct,
+        probabilityFormatted: `${pct.toFixed(1)}%`,
+        convictionTier: ml.convictionTier,
+        convictionScore: ml.convictionScore,
+        selectionReason: ml.selectionReason,
+      };
+    }
     if (bestMarketsPerGroup.length > 0) {
       const sorted = bestMarketsPerGroup.slice().sort((a, b) => b.probability - a.probability);
       const top = sorted[0];
@@ -731,17 +747,9 @@ const MatchDetailDrawerContent: React.FC<{
         probability: top.probability,
         probabilityPercent: pct,
         probabilityFormatted: `${pct.toFixed(1)}%`,
-      };
-    }
-    const ml = currentFixture.mostLikelyOutcome || pred?.mostLikelyOutcome;
-    if (ml?.marketKey) {
-      const pct = getProbValue(ml.probability, 1);
-      return {
-        key: ml.marketKey,
-        label: ml.selection,
-        probability: ml.probability,
-        probabilityPercent: pct,
-        probabilityFormatted: `${pct.toFixed(1)}%`,
+        convictionTier: undefined,
+        convictionScore: undefined,
+        selectionReason: undefined,
       };
     }
     if (currentFixture.highestPick?.key) {
@@ -751,13 +759,21 @@ const MatchDetailDrawerContent: React.FC<{
         probability: currentFixture.highestPick.probability,
         probabilityPercent: currentFixture.highestPick.probabilityPercent,
         probabilityFormatted: currentFixture.highestPick.probabilityFormatted,
+        convictionTier: undefined,
+        convictionScore: undefined,
+        selectionReason: undefined,
       };
     }
     if (currentFixture.authoritativePick) {
-      return currentFixture.authoritativePick;
+      return {
+        ...currentFixture.authoritativePick,
+        convictionTier: undefined,
+        convictionScore: undefined,
+        selectionReason: undefined,
+      };
     }
     return null;
-  }, [bestMarketsPerGroup, currentFixture.mostLikelyOutcome, pred?.mostLikelyOutcome, currentFixture.highestPick, currentFixture.authoritativePick]);
+  }, [bestMarketsPerGroup, currentFixture.mostLikelyOutcome, pred?.mostLikelyOutcome, currentFixture.highestPick, currentFixture.authoritativePick, allMarketsList]);
 
   const rawH2H: HeadToHeadMeasurement = useMemo(() => (
     scrapedH2H ||
@@ -1357,6 +1373,29 @@ const MatchDetailDrawerContent: React.FC<{
                             </div>
                           </div>
                         )}
+
+                        {pred?.tacticalContext?.tacticalNotes && pred.tacticalContext.tacticalNotes.length > 0 && (
+                          <div className="px-3 py-2 space-y-1">
+                            <span className="text-theme-sub font-normal block">Tactical Signals</span>
+                            <div className="space-y-0.5 text-xs text-theme-main">
+                              {pred.tacticalContext.tacticalNotes.slice(0, 3).map((note, idx) => (
+                                <div key={idx} className="leading-snug">
+                                  · {note}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {pred?.calibrationApplied && (
+                          <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between gap-2">
+                            <span className="text-theme-sub font-normal">Probability Calibration</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-theme-success shrink-0 text-xs">
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>Calibrated (Platt + IPF)</span>
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </Card>
                   );
@@ -1503,6 +1542,33 @@ const MatchDetailDrawerContent: React.FC<{
                                 <span className="font-bold text-theme-main">{item.val!.toFixed(2)}</span>
                               </button>
                             ))}
+                        </div>
+                      )}
+                      {((enrichedFixture.marketOdds.steamDeltaHome !== undefined &&
+                        Math.abs(enrichedFixture.marketOdds.steamDeltaHome) >= 0.015) ||
+                        (enrichedFixture.marketOdds.steamDeltaOver25 !== undefined &&
+                          Math.abs(enrichedFixture.marketOdds.steamDeltaOver25) >= 0.015)) && (
+                        <div className="pt-1 border-t border-[var(--border-subdued)] flex items-center justify-between gap-2 flex-wrap text-xs tabular-nums text-theme-sub">
+                          <span className="inline-flex items-center gap-1 font-medium">
+                            <TrendingUp className="w-3.5 h-3.5 text-theme-primary" />
+                            <span>Line Steam</span>
+                          </span>
+                          <div className="flex items-center gap-2 font-semibold text-theme-main">
+                            {enrichedFixture.marketOdds.steamDeltaHome !== undefined &&
+                              Math.abs(enrichedFixture.marketOdds.steamDeltaHome) >= 0.015 && (
+                                <span>
+                                  {enrichedFixture.marketOdds.steamDeltaHome > 0 ? 'Home' : 'Away'} +
+                                  {(Math.abs(enrichedFixture.marketOdds.steamDeltaHome) * 100).toFixed(1)}%
+                                </span>
+                              )}
+                            {enrichedFixture.marketOdds.steamDeltaOver25 !== undefined &&
+                              Math.abs(enrichedFixture.marketOdds.steamDeltaOver25) >= 0.015 && (
+                                <span>
+                                  {enrichedFixture.marketOdds.steamDeltaOver25 > 0 ? 'O2.5' : 'U2.5'} +
+                                  {(Math.abs(enrichedFixture.marketOdds.steamDeltaOver25) * 100).toFixed(1)}%
+                                </span>
+                              )}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1973,6 +2039,27 @@ const MatchDetailDrawerContent: React.FC<{
                 const authKey = recommendedPick.key;
                 const { odds: authOdds } = getOddsForMarket(authKey, recommendedPick.probability);
                 const isAuthSelected = isSel(authKey);
+                const tier = recommendedPick.convictionTier;
+                const tierLabel =
+                  tier === 'ELITE'
+                    ? 'Elite Conviction'
+                    : tier === 'HIGH'
+                    ? 'High Conviction'
+                    : tier === 'MEDIUM'
+                    ? 'Moderate'
+                    : tier === 'SKIP'
+                    ? 'Low Conviction'
+                    : null;
+                const tierCls = isAuthSelected
+                  ? 'text-theme-primary-text/90'
+                  : tier === 'ELITE'
+                  ? 'text-theme-primary'
+                  : tier === 'HIGH'
+                  ? 'text-theme-success'
+                  : tier === 'MEDIUM'
+                  ? 'text-theme-warning'
+                  : 'text-theme-dim';
+
                 return (
                   <button
                     type="button"
@@ -1982,20 +2069,52 @@ const MatchDetailDrawerContent: React.FC<{
                     className={`w-full rounded-2xl px-3.5 py-2.5 text-left transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                       isAuthSelected
                         ? 'bg-theme-primary text-theme-primary-text'
-                        : 'bg-theme-card-elevated hover:bg-theme-subtle text-theme-main'
+                        : 'bg-theme-card-elevated hover:bg-theme-subtle text-theme-main border border-theme-subdued'
                     }`}
                   >
                     <div className="min-w-0 flex-1">
-                      <span
-                        className={`text-2xs font-bold uppercase tracking-[0.06em] block ${
-                          isAuthSelected ? 'text-theme-primary-text/90' : 'text-theme-primary'
-                        }`}
-                      >
-                        Model Recommendation
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-2xs font-bold uppercase tracking-[0.06em] ${
+                            isAuthSelected ? 'text-theme-primary-text/90' : 'text-theme-primary'
+                          }`}
+                        >
+                          Model Recommendation
+                        </span>
+                        {tierLabel && (
+                          <>
+                            <span aria-hidden="true" className={isAuthSelected ? 'text-theme-primary-text/50 text-2xs' : 'text-theme-dim text-2xs'}>·</span>
+                            <span className={`text-2xs font-semibold uppercase tracking-[0.05em] ${tierCls}`}>
+                              {tierLabel}
+                            </span>
+                          </>
+                        )}
+                        {pred?.calibrationApplied && (
+                          <>
+                            <span aria-hidden="true" className={isAuthSelected ? 'text-theme-primary-text/50 text-2xs' : 'text-theme-dim text-2xs'}>·</span>
+                            <span
+                              className={`inline-flex items-center gap-0.5 text-2xs font-medium ${
+                                isAuthSelected ? 'text-theme-primary-text/85' : 'text-theme-success'
+                              }`}
+                            >
+                              <ShieldCheck className="w-3 h-3" />
+                              <span>Calibrated</span>
+                            </span>
+                          </>
+                        )}
+                      </div>
                       <div className="text-base font-bold tracking-[-0.01em] truncate mt-0.5">
                         {recommendedPick.label}
                       </div>
+                      {recommendedPick.selectionReason && (
+                        <p
+                          className={`text-xs leading-snug mt-0.5 line-clamp-2 ${
+                            isAuthSelected ? 'text-theme-primary-text/80' : 'text-theme-sub'
+                          }`}
+                        >
+                          {recommendedPick.selectionReason}
+                        </p>
+                      )}
                     </div>
 
                     <div className="text-right tabular-nums shrink-0 leading-tight">
@@ -2010,6 +2129,67 @@ const MatchDetailDrawerContent: React.FC<{
                         className={`block text-xs font-semibold mt-0.5 ${getProbTextClass(recommendedPick.probability, isAuthSelected)}`}
                       >
                         {recommendedPick.probabilityFormatted}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })()}
+
+              {/* Best Melbet Value Edge Callout */}
+              {pred?.bestValueBet && pred.bestValueBet.evEdge > 0 && (() => {
+                const vb = pred.bestValueBet;
+                const isVbSelected = isSel(vb.key);
+                const evPct = (vb.evEdge * 100).toFixed(1);
+                const kellyPct = (vb.kellyFraction * 100).toFixed(1);
+                const probPct = (vb.probability * 100).toFixed(1);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => handleAddBet(vb.key, vb.name, vb.marketOdds)}
+                    aria-pressed={isVbSelected}
+                    className={`w-full rounded-2xl px-3.5 py-2 text-left transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      isVbSelected
+                        ? 'bg-theme-primary text-theme-primary-text'
+                        : 'bg-theme-card hover:bg-theme-subtle text-theme-main border border-theme-subdued'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
+                        <span
+                          className={`text-2xs font-bold uppercase tracking-[0.06em] ${
+                            isVbSelected ? 'text-theme-primary-text/90' : 'text-theme-success'
+                          }`}
+                        >
+                          Melbet Value Edge (+{evPct}% EV)
+                        </span>
+                        {vb.kellyFraction > 0 && (
+                          <>
+                            <span aria-hidden="true" className={isVbSelected ? 'text-theme-primary-text/50 text-2xs' : 'text-theme-dim text-2xs'}>·</span>
+                            <span className={`text-2xs font-medium ${isVbSelected ? 'text-theme-primary-text/80' : 'text-theme-sub'}`}>
+                              Kelly {kellyPct}%
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="text-sm font-semibold truncate mt-0.5">
+                        {vb.name}
+                      </div>
+                    </div>
+
+                    <div className="text-right tabular-nums shrink-0 leading-tight">
+                      <span
+                        className={`block text-sm font-bold ${
+                          isVbSelected ? 'text-theme-primary-text' : 'text-theme-primary'
+                        }`}
+                      >
+                        @{vb.marketOdds.toFixed(2)}
+                      </span>
+                      <span
+                        className={`block text-2xs font-semibold mt-0.5 ${
+                          isVbSelected ? 'text-theme-primary-text/90' : 'text-theme-sub'
+                        }`}
+                      >
+                        {probPct}% model
                       </span>
                     </div>
                   </button>

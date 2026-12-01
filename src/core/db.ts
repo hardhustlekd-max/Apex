@@ -15,6 +15,7 @@ import {
   checkpointSqliteWal,
   notifyDbMutation,
 } from './sqliteClient.js';
+import { CalibrationProfile, setActiveCalibrationProfile } from './calibration.js';
 
 export type DbClearOrigin = 'fullsync' | 'update_predictions';
 
@@ -46,6 +47,8 @@ function mapHistoricalMatchRow(r: any): HistoricalMatch {
     fthg: Number(r.fthg),
     ftag: Number(r.ftag),
     ftr: (r.ftr as 'H' | 'D' | 'A') || 'D',
+    hthg: r.hthg !== null && r.hthg !== undefined ? Number(r.hthg) : undefined,
+    htag: r.htag !== null && r.htag !== undefined ? Number(r.htag) : undefined,
     hs: r.hs !== null && r.hs !== undefined ? Number(r.hs) : undefined,
     asShots: r.as_shots !== null && r.as_shots !== undefined ? Number(r.as_shots) : undefined,
     hst: r.hst !== null && r.hst !== undefined ? Number(r.hst) : undefined,
@@ -89,12 +92,17 @@ export class FootballDB {
     try {
       initSqliteSchema();
       
-      // Load settings only
+      // Load settings & persisted out-of-sample calibration profile
       const settingsRow = sqliteDb.prepare("SELECT value FROM app_settings WHERE key = 'engine_settings'").get() as any;
       if (settingsRow && settingsRow.value) {
         try {
           this.fallbackSettings = JSON.parse(settingsRow.value);
         } catch {}
+      }
+
+      const calProfile = this.getCalibrationProfile();
+      if (calProfile) {
+        setActiveCalibrationProfile(calProfile);
       }
 
       // Remove any stale Russian/Cyrillic rows previously ingested from /46/ mirrors
@@ -180,8 +188,8 @@ export class FootballDB {
       const insertStmt = sqliteDb.prepare(`
         INSERT INTO historical_matches (
           id, div, season, match_date, home_team, away_team,
-          fthg, ftag, ftr, hs, as_shots, hst, ast
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          fthg, ftag, ftr, hthg, htag, hs, as_shots, hst, ast
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           div = COALESCE(NULLIF(excluded.div, ''), historical_matches.div),
           season = COALESCE(NULLIF(excluded.season, ''), historical_matches.season),
@@ -191,6 +199,8 @@ export class FootballDB {
           fthg = excluded.fthg,
           ftag = excluded.ftag,
           ftr = excluded.ftr,
+          hthg = COALESCE(excluded.hthg, historical_matches.hthg),
+          htag = COALESCE(excluded.htag, historical_matches.htag),
           hs = COALESCE(excluded.hs, historical_matches.hs),
           as_shots = COALESCE(excluded.as_shots, historical_matches.as_shots),
           hst = COALESCE(excluded.hst, historical_matches.hst),
@@ -209,6 +219,8 @@ export class FootballDB {
             m.fthg,
             m.ftag,
             m.ftr,
+            m.hthg ?? null,
+            m.htag ?? null,
             m.hs ?? null,
             m.asShots ?? null,
             m.hst ?? null,
@@ -357,6 +369,12 @@ export class FootballDB {
       const now = new Date().toISOString();
       const insertMany = sqliteDb.transaction((rows: Fixture[]) => {
         for (const f of rows) {
+          const resolvedMeasurements = f.measurements || f.prediction?.measurements;
+          let leanPredictionJson: string | null = null;
+          if (f.prediction) {
+            const { measurements: _pm, marketOdds: _pmo, mostLikelyOutcome: _pml, ...restPred } = f.prediction;
+            leanPredictionJson = JSON.stringify(restPred);
+          }
           insertStmt.run(
             f.id,
             f.providerId || 'FLASHSCORE',
@@ -374,12 +392,12 @@ export class FootballDB {
             f.restDaysAway ?? null,
             f.status || 'SCHEDULED',
             f.score ? JSON.stringify(f.score) : null,
-            f.prediction ? JSON.stringify(f.prediction) : null,
+            leanPredictionJson,
             f.markets ? JSON.stringify(f.markets) : null,
             f.mostLikelyOutcome ? JSON.stringify(f.mostLikelyOutcome) : null,
             f.homeStats ? JSON.stringify(f.homeStats) : null,
             f.awayStats ? JSON.stringify(f.awayStats) : null,
-            f.measurements ? JSON.stringify(f.measurements) : null,
+            resolvedMeasurements ? JSON.stringify(resolvedMeasurements) : null,
             f.h2hMatches ? JSON.stringify(f.h2hMatches) : null,
             f.information ? JSON.stringify(f.information) : null,
             f.statistics ? JSON.stringify(f.statistics) : null,
@@ -745,7 +763,17 @@ export class FootballDB {
           restDaysAway: row.rest_days_away !== null ? Number(row.rest_days_away) : undefined,
           status: (row.status as any) || 'SCHEDULED',
           score: safeJsonParse(row.score_json, undefined),
-          prediction: safeJsonParse(row.prediction_json, undefined),
+          prediction: (() => {
+            const pred = safeJsonParse<any>(row.prediction_json, undefined);
+            if (!pred) return undefined;
+            const meas = safeJsonParse(row.measurements_json, undefined);
+            const mlo = safeJsonParse(row.best_value_market_json, undefined);
+            const odds = parseMelbetOdds(row.market_odds_json);
+            if (!pred.measurements && meas) pred.measurements = meas;
+            if (!pred.mostLikelyOutcome && mlo) pred.mostLikelyOutcome = mlo;
+            if (!pred.marketOdds && odds) pred.marketOdds = odds;
+            return pred;
+          })(),
           markets: safeJsonParse(row.markets_json, undefined),
           mostLikelyOutcome: safeJsonParse(row.best_value_market_json, undefined),
           homeStats: safeJsonParse(row.home_stats_json, undefined),
@@ -895,6 +923,15 @@ export class FootballDB {
         if (isSimulationLeague(rowLeague, rowLeagueName, undefined, rowLeagueUrl, rowStage, rowHome, rowAway)) {
           continue;
         }
+        const hydratedMeas = skipPredictionBlobs ? undefined : (row.measurements_json ? safeJsonParse(row.measurements_json, undefined) : undefined);
+        const hydratedMlo = skipPredictionBlobs ? undefined : (row.best_value_market_json ? safeJsonParse(row.best_value_market_json, undefined) : undefined);
+        const hydratedOdds = row.market_odds_json ? parseMelbetOdds(row.market_odds_json) : undefined;
+        const hydratedPred = skipPredictionBlobs ? undefined : safeJsonParse<any>(row.prediction_json, undefined);
+        if (hydratedPred) {
+          if (!hydratedPred.measurements && hydratedMeas) hydratedPred.measurements = hydratedMeas;
+          if (!hydratedPred.mostLikelyOutcome && hydratedMlo) hydratedPred.mostLikelyOutcome = hydratedMlo;
+          if (!hydratedPred.marketOdds && hydratedOdds) hydratedPred.marketOdds = hydratedOdds;
+        }
         const f: Fixture & { _hasExistingPrediction?: boolean } = {
           id: String(row.id),
           providerId: (row.provider_id as any) || 'FLASHSCORE',
@@ -917,16 +954,16 @@ export class FootballDB {
           restDaysAway: row.rest_days_away !== null && row.rest_days_away !== undefined ? Number(row.rest_days_away) : undefined,
           status: (row.status as any) || 'SCHEDULED',
           score: row.score_json ? safeJsonParse(row.score_json, undefined) : undefined,
-          prediction: skipPredictionBlobs ? undefined : safeJsonParse(row.prediction_json, undefined),
+          prediction: hydratedPred,
           markets: skipPredictionBlobs ? undefined : safeJsonParse(row.markets_json, undefined),
-          mostLikelyOutcome: skipPredictionBlobs ? undefined : safeJsonParse(row.best_value_market_json, undefined),
+          mostLikelyOutcome: hydratedMlo,
           homeStats: skipPredictionBlobs ? undefined : safeJsonParse(row.home_stats_json, undefined),
           awayStats: skipPredictionBlobs ? undefined : safeJsonParse(row.away_stats_json, undefined),
-          measurements: skipPredictionBlobs ? undefined : safeJsonParse(row.measurements_json, undefined),
+          measurements: hydratedMeas,
           h2hMatches: row.h2h_matches_json ? safeJsonParse(row.h2h_matches_json, undefined) : undefined,
           information: row.information_json ? safeJsonParse(row.information_json, undefined) : undefined,
           statistics: row.statistics_json ? safeJsonParse(row.statistics_json, undefined) : undefined,
-          marketOdds: row.market_odds_json ? parseMelbetOdds(row.market_odds_json) : undefined,
+          marketOdds: hydratedOdds,
         };
         if (skipPredictionBlobs && row.has_prediction) {
           f._hasExistingPrediction = true;
@@ -1103,13 +1140,15 @@ export class FootballDB {
     }
   }
 
-  getAllHistoricalMatches(limit = 5000): HistoricalMatch[] {
+  getAllHistoricalMatches(limit?: number): HistoricalMatch[] {
     if (!isSqliteEnabled()) return [];
     try {
-      const rows = sqliteDb.prepare(`
-        SELECT * FROM historical_matches 
-        ORDER BY match_date DESC LIMIT ?
-      `).all(limit) as any[];
+      const hasLimit = typeof limit === 'number' && limit > 0;
+      const rows = (
+        hasLimit
+          ? sqliteDb.prepare("SELECT * FROM historical_matches ORDER BY match_date DESC LIMIT ?").all(limit)
+          : sqliteDb.prepare("SELECT * FROM historical_matches ORDER BY match_date DESC").all()
+      ) as any[];
 
       return rows
         .map(mapHistoricalMatchRow)
@@ -1156,6 +1195,31 @@ export class FootballDB {
         message: `Error saving settings: ${err?.message}`,
         details: { stack: err?.stack },
       });
+    }
+  }
+
+  getCalibrationProfile(): CalibrationProfile | null {
+    if (!isSqliteEnabled()) return null;
+    try {
+      const row = sqliteDb
+        .prepare("SELECT value FROM app_settings WHERE key = 'calibration_profile'")
+        .get() as { value?: string } | undefined;
+      if (!row?.value) return null;
+      return safeJsonParse<CalibrationProfile | null>(row.value, null);
+    } catch {
+      return null;
+    }
+  }
+
+  saveCalibrationProfile(profile: CalibrationProfile): void {
+    setActiveCalibrationProfile(profile);
+    if (!isSqliteEnabled()) return;
+    try {
+      sqliteDb
+        .prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('calibration_profile', ?)")
+        .run(JSON.stringify(profile));
+    } catch (err: any) {
+      console.warn('[FootballDB] Error saving calibration profile:', err?.message);
     }
   }
 
@@ -1295,14 +1359,19 @@ export class FootballDB {
     }
   }
 
-  getFlashscoreScrapedMatches(limit = 1000, options?: { includeJsonBlobs?: boolean }): any[] {
+  getFlashscoreScrapedMatches(limit?: number, options?: { includeJsonBlobs?: boolean }): any[] {
     if (!isSqliteEnabled()) return [];
     try {
       const includeJsonBlobs = options?.includeJsonBlobs ?? true;
       const cols = includeJsonBlobs
         ? '*'
         : 'match_id, stage, status, match_date, country, league_name, home_name, home_image, away_name, away_image, home_score, away_score, regulation_time, penalties, scraped_at';
-      const rows = sqliteDb.prepare(`SELECT ${cols} FROM flashscore_scraped_matches ORDER BY scraped_at DESC LIMIT ?`).all(limit) as any[];
+      const hasLimit = typeof limit === 'number' && limit > 0;
+      const rows = (
+        hasLimit
+          ? sqliteDb.prepare(`SELECT ${cols} FROM flashscore_scraped_matches ORDER BY scraped_at DESC LIMIT ?`).all(limit)
+          : sqliteDb.prepare(`SELECT ${cols} FROM flashscore_scraped_matches ORDER BY scraped_at DESC`).all()
+      ) as any[];
       return rows
         .map((row) => mapScrapedMatchRow(row, includeJsonBlobs))
         .filter(
@@ -1424,14 +1493,53 @@ export class FootballDB {
     return measurements;
   }
 
+  private mergeOddsLineMovement(existingJson: string | undefined, incoming: ScrapedMarketOdds, now: string): ScrapedMarketOdds {
+    const prev = existingJson ? parseMelbetOdds(existingJson) : undefined;
+    const openH = prev?.openingHomeOdds ?? prev?.homeOdds ?? incoming.openingHomeOdds ?? incoming.homeOdds;
+    const openD = prev?.openingDrawOdds ?? prev?.drawOdds ?? incoming.openingDrawOdds ?? incoming.drawOdds;
+    const openA = prev?.openingAwayOdds ?? prev?.awayOdds ?? incoming.openingAwayOdds ?? incoming.awayOdds;
+    const openO25 = prev?.openingOver25Odds ?? prev?.over25Odds ?? incoming.openingOver25Odds ?? incoming.over25Odds;
+
+    let steamDeltaHome: number | undefined = prev?.steamDeltaHome;
+    if (openH && openD && openA && incoming.homeOdds && incoming.drawOdds && incoming.awayOdds) {
+      const pOpenSum = 1 / openH + 1 / openD + 1 / openA;
+      const pOpenH = pOpenSum > 0 ? (1 / openH) / pOpenSum : 0;
+      const pCurrH = incoming.homeImpliedProb ?? ((1 / incoming.homeOdds) / (1 / incoming.homeOdds + 1 / incoming.drawOdds + 1 / incoming.awayOdds));
+      if (pOpenH > 0 && pCurrH > 0) {
+        steamDeltaHome = Number((pCurrH - pOpenH).toFixed(4));
+      }
+    }
+
+    let steamDeltaOver25: number | undefined = prev?.steamDeltaOver25;
+    if (openO25 && incoming.over25Odds && openO25 > 1.01 && incoming.over25Odds > 1.01) {
+      steamDeltaOver25 = Number(((1 / incoming.over25Odds) - (1 / openO25)).toFixed(4));
+    }
+
+    return {
+      ...incoming,
+      openingHomeOdds: openH,
+      openingDrawOdds: openD,
+      openingAwayOdds: openA,
+      openingOver25Odds: openO25,
+      oddsUpdatedAt: now,
+      ...(steamDeltaHome !== undefined ? { steamDeltaHome } : {}),
+      ...(steamDeltaOver25 !== undefined ? { steamDeltaOver25 } : {}),
+    };
+  }
+
   saveMatchOddsCache(fixtureId: string, odds: ScrapedMarketOdds): void {
     if (!isSqliteEnabled() || !fixtureId || !odds || odds.provider !== 'MELBET') return;
     const cleanId = fixtureId.replace(/^fs_/, '').replace(/^hist_/, '').trim();
     if (!cleanId) return;
     const now = new Date().toISOString();
-    const serialized = JSON.stringify(odds);
 
     try {
+      const existingRow = sqliteDb.prepare(
+        "SELECT odds_json FROM match_odds_cache WHERE fixture_id = ?"
+      ).get(cleanId) as { odds_json?: string } | undefined;
+      const merged = this.mergeOddsLineMovement(existingRow?.odds_json, odds, now);
+      const serialized = JSON.stringify(merged);
+
       sqliteDb.prepare(`
         INSERT INTO match_odds_cache (fixture_id, odds_json, fetched_at)
         VALUES (?, ?, ?)
@@ -1462,6 +1570,9 @@ export class FootballDB {
     if (!isSqliteEnabled() || !items || items.length === 0) return;
     const now = new Date().toISOString();
     try {
+      const selectStmt = sqliteDb.prepare(
+        "SELECT odds_json FROM match_odds_cache WHERE fixture_id = ?"
+      );
       const cacheStmt = sqliteDb.prepare(`
         INSERT INTO match_odds_cache (fixture_id, odds_json, fetched_at)
         VALUES (?, ?, ?)
@@ -1479,7 +1590,9 @@ export class FootballDB {
         for (const item of entries) {
           const cleanId = item.fixtureId.replace(/^fs_/, '').replace(/^hist_/, '').trim();
           if (!cleanId || !item.odds || item.odds.provider !== 'MELBET') continue;
-          const serialized = JSON.stringify(item.odds);
+          const existingRow = selectStmt.get(cleanId) as { odds_json?: string } | undefined;
+          const merged = this.mergeOddsLineMovement(existingRow?.odds_json, item.odds, now);
+          const serialized = JSON.stringify(merged);
           cacheStmt.run(cleanId, serialized, now);
           upStmt.run(serialized, now, cleanId, `fs_${cleanId}`);
         }
@@ -2001,6 +2114,82 @@ export class FootballDB {
       console.error('[FootballDB] Error getting league volatility:', err?.message);
     }
     return null;
+  }
+
+  saveModelBacktestReport(report: {
+    id: string;
+    scope: string;
+    modelVersion: string;
+    matchesEvaluated: number;
+    summary: any;
+    createdAt?: string;
+  }): void {
+    if (!isSqliteEnabled()) return;
+    try {
+      sqliteDb.prepare(`
+        INSERT OR REPLACE INTO model_backtests (
+          id, scope, model_version, matches_evaluated, summary_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        report.id,
+        report.scope,
+        report.modelVersion,
+        Math.max(0, Math.round(report.matchesEvaluated || 0)),
+        JSON.stringify(report.summary || {}),
+        report.createdAt || new Date().toISOString()
+      );
+      notifyDbMutation();
+    } catch (err: any) {
+      console.warn('[FootballDB] Error saving model backtest report:', err?.message);
+    }
+  }
+
+  getLatestModelBacktestReport(scope = 'WALK_FORWARD_REAL'): any | null {
+    if (!isSqliteEnabled()) return null;
+    try {
+      const row = sqliteDb
+        .prepare("SELECT * FROM model_backtests WHERE scope = ? ORDER BY created_at DESC LIMIT 1")
+        .get(scope) as any;
+      if (!row) return null;
+      return {
+        id: String(row.id),
+        scope: String(row.scope),
+        modelVersion: String(row.model_version),
+        matchesEvaluated: Number(row.matches_evaluated || 0),
+        summary: safeJsonParse(row.summary_json, null),
+        createdAt: String(row.created_at),
+      };
+    } catch (err: any) {
+      console.warn('[FootballDB] Error loading latest model backtest report:', err?.message);
+      return null;
+    }
+  }
+
+  getModelBacktestHistory(limit = 10): Array<{
+    id: string;
+    scope: string;
+    modelVersion: string;
+    matchesEvaluated: number;
+    summary: any;
+    createdAt: string;
+  }> {
+    if (!isSqliteEnabled()) return [];
+    try {
+      const rows = sqliteDb
+        .prepare("SELECT * FROM model_backtests ORDER BY created_at DESC LIMIT ?")
+        .all(limit) as any[];
+      return rows.map((row) => ({
+        id: String(row.id),
+        scope: String(row.scope),
+        modelVersion: String(row.model_version),
+        matchesEvaluated: Number(row.matches_evaluated || 0),
+        summary: safeJsonParse(row.summary_json, null),
+        createdAt: String(row.created_at),
+      }));
+    } catch (err: any) {
+      console.warn('[FootballDB] Error loading model backtest history:', err?.message);
+      return [];
+    }
   }
 
   getDiscoveredTournamentsFromDb(): Array<FlashscoreTournamentMeta & { leagueCode?: string }> {

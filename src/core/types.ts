@@ -10,6 +10,8 @@ export interface HistoricalMatch {
   fthg: number; // Full Time Home Goals
   ftag: number; // Full Time Away Goals
   ftr: 'H' | 'D' | 'A'; // Full Time Result
+  hthg?: number; // Half Time Home Goals
+  htag?: number; // Half Time Away Goals
   hs?: number; // Home Shots
   asShots?: number; // Away Shots
   hst?: number; // Home Shots on Target
@@ -57,6 +59,13 @@ export interface ScrapedMarketOdds {
     odds: number;
     impliedProb: number;
   }>;
+  openingHomeOdds?: number;
+  openingDrawOdds?: number;
+  openingAwayOdds?: number;
+  openingOver25Odds?: number;
+  oddsUpdatedAt?: string;
+  steamDeltaHome?: number;
+  steamDeltaOver25?: number;
 }
 
 export type MarketKey =
@@ -302,11 +311,17 @@ export interface TacticalContextBreakdown {
   tacticalNotes: string[];
 }
 
+export type ConvictionTier = 'ELITE' | 'HIGH' | 'MEDIUM' | 'SKIP';
+
 export interface MostLikelyOutcome {
   selection: string;
   marketKey: MarketOption['key'];
   probability: number;
   commentary: string;
+  convictionTier?: ConvictionTier;
+  convictionScore?: number;
+  effectiveMinDepth?: number;
+  selectionReason?: string;
 }
 
 export interface DixonColesParams {
@@ -328,6 +343,8 @@ export interface MatchTacticalContextInput {
   }[];
   stage?: string;
   venue?: string;
+  homeMissingCount?: number;
+  awayMissingCount?: number;
 }
 
 export interface TeamStandingsSnapshot {
@@ -456,6 +473,8 @@ export interface PoissonPrediction {
   volatilityContext?: VolatilityCalibrationContext;
   monteCarlo?: MonteCarloSimulationSummary;
   bestValueBet?: ValueBetRecommendation;
+  calibrationApplied?: boolean;
+  calibrationVersion?: string;
 }
 
 export interface TeamFormTrendSummary {
@@ -645,6 +664,9 @@ export interface FeaturedTipDTO {
   leagueSettledMatches?: number;
   leagueWonMatches?: number;
   isHighestAccuracyLeague?: boolean;
+  convictionTier?: ConvictionTier;
+  convictionScore?: number;
+  steamDelta?: number;
 }
 
 export interface FeaturedTipsResponse {

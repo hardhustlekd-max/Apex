@@ -660,6 +660,14 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importedEvaluation, setImportedEvaluation] = useState<ImportedEvaluationData | null>(null);
+  const [calibrationTelemetry, setCalibrationTelemetry] = useState<{
+    settledCount: number;
+    overallHitRate: number;
+    gatedActionableHitRate: number;
+    gatedActionableCount: number;
+    wfEce?: number;
+    wfTipHit?: number;
+  } | null>(null);
 
   const fetchHistory = async (showRefreshing = false) => {
     if (showRefreshing) {
@@ -696,6 +704,31 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
   useEffect(() => {
     fetchHistory(false);
   }, [refreshKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (importedEvaluation) return;
+    EngineService.getCalibrationStats()
+      .then((res) => {
+        if (cancelled || !res.success || !res.calibration) return;
+        const audit = res.calibration.settledAudit;
+        const wf = res.calibration.latestWalkForward?.summary;
+        if (audit || wf) {
+          setCalibrationTelemetry({
+            settledCount: audit?.settledCount ?? 0,
+            overallHitRate: audit?.overallHitRate ?? 0,
+            gatedActionableHitRate: audit?.gatedActionableHitRate ?? 0,
+            gatedActionableCount: audit?.gatedActionableCount ?? 0,
+            wfEce: wf?.oneX2?.ece,
+            wfTipHit: wf?.tipMarket?.hitRate,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey, importedEvaluation]);
 
   // Reset pagination to page 1 when filters, sort, or mode change
   useEffect(() => {
@@ -1551,6 +1584,42 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
             tone={importedEvaluation && metrics.pendingCount > 0 ? 'warning' : 'default'}
             surface="card"
           />
+        </div>
+      )}
+
+      {!importedEvaluation && calibrationTelemetry && (calibrationTelemetry.settledCount > 0 || calibrationTelemetry.wfEce !== undefined) && (
+        <div className="px-3 py-2 rounded-xl bg-theme-card border border-theme-subdued flex items-center justify-between gap-2 flex-wrap text-xs tabular-nums text-theme-sub">
+          <div className="flex items-center gap-1.5 font-medium text-theme-main">
+            <ShieldCheck className="w-3.5 h-3.5 text-theme-primary shrink-0" />
+            <span>Calibration Telemetry</span>
+          </div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {calibrationTelemetry.gatedActionableCount > 0 && (
+              <span>
+                Gated Actionable:{' '}
+                <strong className="text-theme-primary font-semibold">
+                  {(calibrationTelemetry.gatedActionableHitRate * 100).toFixed(1)}%
+                </strong>{' '}
+                <span className="text-theme-dim">({calibrationTelemetry.gatedActionableCount})</span>
+              </span>
+            )}
+            {calibrationTelemetry.wfTipHit !== undefined && (
+              <span>
+                Walk-Forward Tip:{' '}
+                <strong className="text-theme-main font-semibold">
+                  {(calibrationTelemetry.wfTipHit * 100).toFixed(1)}%
+                </strong>
+              </span>
+            )}
+            {calibrationTelemetry.wfEce !== undefined && (
+              <span>
+                1X2 ECE:{' '}
+                <strong className="text-theme-success font-semibold">
+                  {calibrationTelemetry.wfEce.toFixed(4)}
+                </strong>
+              </span>
+            )}
+          </div>
         </div>
       )}
 

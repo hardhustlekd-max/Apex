@@ -9,6 +9,7 @@ import {
   enableScrapingManually,
   getScrapingGateState,
   isScrapingEnabled,
+  setScrapingGateEnabled,
   type ScrapingGateState,
 } from './scrapingGate.js';
 
@@ -31,6 +32,34 @@ export function notifyDbMutation(): void {
 export const DATA_DIR =
   process.env.DB_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(process.cwd(), 'data');
 export const DB_PATH = path.join(DATA_DIR, 'football_engine.db');
+const GATE_STATE_PATH = path.join(DATA_DIR, '.load_data_gate.json');
+
+function persistLoadDataGateFile(enabled: boolean, scrapingEnabled: boolean): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(
+      GATE_STATE_PATH,
+      JSON.stringify({ enabled, scrapingEnabled, updatedAt: new Date().toISOString() }),
+      'utf-8'
+    );
+  } catch {}
+}
+
+function readPersistedLoadDataGateFile(): { enabled: boolean; scrapingEnabled: boolean } | null {
+  try {
+    if (!fs.existsSync(GATE_STATE_PATH)) return null;
+    const raw = fs.readFileSync(GATE_STATE_PATH, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return {
+      enabled: Boolean(parsed?.enabled),
+      scrapingEnabled: parsed?.scrapingEnabled !== undefined ? Boolean(parsed.scrapingEnabled) : Boolean(parsed?.enabled),
+    };
+  } catch {
+    return null;
+  }
+}
 
 export class SqliteBlockedError extends Error {
   public readonly sqliteBlocked = true;
@@ -103,15 +132,27 @@ export function getLoadDataGateState(): LoadDataGateState {
   };
 }
 
-export function enableSqliteManually(): SqliteGateState {
+export function enableSqliteManually(options?: { persist?: boolean }): SqliteGateState {
   sqliteManualEnabled = true;
   enableScrapingManually();
   initSqliteSchema();
+  if (options?.persist !== false) {
+    try {
+      rawDbInstance?.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('scraping_gate_enabled', 'true')").run();
+    } catch {}
+    persistLoadDataGateFile(true, true);
+  }
   notifyDbMutation();
   return getSqliteGateState();
 }
 
-export function disableSqliteManually(): SqliteGateState {
+export function disableSqliteManually(options?: { persist?: boolean }): SqliteGateState {
+  if (options?.persist !== false) {
+    try {
+      rawDbInstance?.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('scraping_gate_enabled', 'false')").run();
+    } catch {}
+    persistLoadDataGateFile(false, false);
+  }
   sqliteManualEnabled = false;
   disableScrapingManually();
   closeSqliteDb();
@@ -121,12 +162,28 @@ export function disableSqliteManually(): SqliteGateState {
 }
 
 export function enableLoadDataManually(): LoadDataGateState {
-  enableSqliteManually();
+  enableSqliteManually({ persist: true });
   return getLoadDataGateState();
 }
 
 export function disableLoadDataManually(): LoadDataGateState {
-  disableSqliteManually();
+  disableSqliteManually({ persist: true });
+  return getLoadDataGateState();
+}
+
+export function restoreLoadDataGateIfPersisted(): LoadDataGateState {
+  const persisted = readPersistedLoadDataGateFile();
+  if (persisted?.enabled && fs.existsSync(DB_PATH)) {
+    sqliteManualEnabled = true;
+    setScrapingGateEnabled(persisted.scrapingEnabled);
+    initSqliteSchema();
+    try {
+      const row = rawDbInstance?.prepare("SELECT value FROM app_settings WHERE key = 'scraping_gate_enabled'").get() as { value?: string } | undefined;
+      if (row?.value === 'true' || row?.value === 'false') {
+        setScrapingGateEnabled(row.value === 'true');
+      }
+    } catch {}
+  }
   return getLoadDataGateState();
 }
 
@@ -150,6 +207,7 @@ const RECOVERY_TABLES = [
   'flashscore_scraped_matches',
   'league_standings',
   'league_volatility',
+  'model_backtests',
   'bets',
 ];
 
@@ -601,10 +659,13 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
       hs INTEGER,
       as_shots INTEGER,
       hst INTEGER,
-      ast INTEGER
+      ast INTEGER,
+      hthg INTEGER,
+      htag INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_hist_div ON historical_matches(div);
     CREATE INDEX IF NOT EXISTS idx_hist_date ON historical_matches(match_date);
+    CREATE INDEX IF NOT EXISTS idx_hist_div_date ON historical_matches(div, match_date);
     CREATE INDEX IF NOT EXISTS idx_hist_home ON historical_matches(home_team);
     CREATE INDEX IF NOT EXISTS idx_hist_away ON historical_matches(away_team);
 
@@ -768,6 +829,16 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_league_vol_name ON league_volatility(league_name);
 
+    CREATE TABLE IF NOT EXISTS model_backtests (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL,
+      model_version TEXT NOT NULL,
+      matches_evaluated INTEGER NOT NULL DEFAULT 0,
+      summary_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_model_backtests_created ON model_backtests(scope, created_at DESC);
+
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -796,6 +867,14 @@ export function initSqliteSchema(): void {
       }
     }
     initSqliteSchemaInternal(db);
+
+    // Schema Migration: Ensure halftime columns exist in historical_matches
+    try {
+      db.exec("ALTER TABLE historical_matches ADD COLUMN hthg INTEGER;");
+    } catch {}
+    try {
+      db.exec("ALTER TABLE historical_matches ADD COLUMN htag INTEGER;");
+    } catch {}
 
     // Schema Migration: Ensure new columns exist in upcoming_fixtures
     try {

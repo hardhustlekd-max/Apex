@@ -488,6 +488,18 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                           </span>
                         </>
                       )}
+                      {(tipItem.convictionTier === 'ELITE' || tipItem.convictionTier === 'HIGH') && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`font-semibold ${
+                              tipItem.convictionTier === 'ELITE' ? 'text-theme-primary' : 'text-theme-success'
+                            }`}
+                          >
+                            {tipItem.convictionTier === 'ELITE' ? 'Elite Match' : 'High Conf.'}
+                          </span>
+                        </>
+                      )}
                     </div>
                     <div className="text-base font-semibold text-theme-main truncate mt-0.5 tracking-[-0.01em] group-hover:text-theme-primary transition-colors">
                       {fixture.homeTeam} <span className="text-theme-sub font-normal">vs</span> {fixture.awayTeam}
@@ -509,6 +521,20 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                           <span aria-hidden="true" className="text-theme-dim">·</span>
                           <span className="text-xs text-theme-sub font-medium">
                             Kelly {kellyPct}%
+                          </span>
+                        </>
+                      )}
+                      {tipItem.steamDelta !== undefined && Math.abs(tipItem.steamDelta) >= 0.015 && (
+                        <>
+                          <span aria-hidden="true" className="text-theme-dim">·</span>
+                          <span
+                            className={`text-xs font-medium ${
+                              tipItem.steamDelta > 0 ? 'text-theme-success' : 'text-theme-dim'
+                            }`}
+                            title="Melbet implied probability change since opening line"
+                          >
+                            Steam {tipItem.steamDelta > 0 ? '+' : ''}
+                            {(tipItem.steamDelta * 100).toFixed(1)}%
                           </span>
                         </>
                       )}

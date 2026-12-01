@@ -16,6 +16,11 @@ export function getScrapingGateState(): ScrapingGateState {
   };
 }
 
+export function setScrapingGateEnabled(enabled: boolean): ScrapingGateState {
+  scrapingManualEnabled = Boolean(enabled);
+  return getScrapingGateState();
+}
+
 export function enableScrapingManually(): ScrapingGateState {
   scrapingManualEnabled = true;
   return getScrapingGateState();
