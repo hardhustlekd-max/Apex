@@ -53,8 +53,7 @@ const EXACT_CANONICAL_LEAGUE_IDS: Record<string, string> = {
   po1: 'portugal_primeira_liga',
   portugal_primeira_liga: 'portugal_primeira_liga',
   portugal_liga_portugal: 'portugal_primeira_liga',
-  bra: 'brazil_serie_a',
-  brazil_serie_a: 'brazil_serie_a',
+
   be1: 'belgium_jupiler_pro_league',
   belgium_jupiler_pro_league: 'belgium_jupiler_pro_league',
   bel2: 'belgium_challenger_pro_league',

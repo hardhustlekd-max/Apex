@@ -1895,8 +1895,7 @@ export class FootballDB {
       'p1': ['portugal_primeira_liga'],
       'po1': ['portugal_primeira_liga'],
       'portugal_primeira_liga': ['p1', 'po1'],
-      'bra': ['brazil_serie_a'],
-      'brazil_serie_a': ['bra'],
+
       'ucl': ['europe_champions_league_league_phase', 'europe_champions_league', 'europe_uefa_champions_league'],
       'europe_champions_league': ['europe_champions_league_league_phase', 'ucl'],
       'europe_champions_league_league_phase': ['europe_champions_league', 'ucl'],

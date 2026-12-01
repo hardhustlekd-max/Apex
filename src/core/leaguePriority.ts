@@ -313,17 +313,6 @@ function computeLeaguePopularityScore(
     return 755;
   }
 
-  const isBrazilian = stageCountry === '' || stageCountry === 'brazil';
-  if (
-    isBrazilian &&
-    (code === 'BRA' ||
-      full.includes('brazil: serie a') ||
-      full.includes('campeonato brasileiro série a') ||
-      full.includes('campeonato brasileiro serie a')) &&
-    !full.includes('serie b')
-  ) {
-    return 750;
-  }
 
   const isTurkish = stageCountry === '' || stageCountry === 'turkey';
   if (
@@ -438,8 +427,6 @@ function computeLeaguePopularityScore(
   }
 
   if (
-    full.includes('brazil: serie b') ||
-    full.includes('campeonato brasileiro série b') ||
     full.includes('eerste divisie') ||
     full.includes('liga portugal 2') ||
     full.includes('scottish championship') ||

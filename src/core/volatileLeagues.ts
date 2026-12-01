@@ -79,15 +79,7 @@ export const KNOWN_VOLATILE_LEAGUES: VolatileLeagueEntry[] = [
     reason: '42-round marathon with heavy draw frequency and minimal xG separation across mid-table.',
     aliases: ['sp2', 'spain_laliga2', 'spain_laliga_2', 'spain_segunda_division', 'spain laliga2', 'spain laliga 2', 'laliga2', 'laliga 2', 'segunda division'],
   },
-  {
-    id: 'brazil_serie_a',
-    name: 'Brasileirão Série A',
-    country: 'Brazil',
-    code: 'BRA',
-    typicalVl: 1.15,
-    reason: 'Multi-competition travel load, frequent squad rotation, and strong home-field parity.',
-    aliases: ['bra', 'brazil_serie_a', 'brazil serie a', 'brasileirao', 'brasileirao serie a', 'campeonato brasileiro', 'serie a betano'],
-  },
+
   {
     id: 'argentina_liga_profesional',
     name: 'Liga Profesional',
@@ -143,7 +135,7 @@ const VOLATILE_PATTERNS: RegExp[] = [
   /^f2$/,
   /^sp2$/,
   /^tur1$/,
-  /^bra$/,
+
   /^arg1$/,
   /^aus1$/,
   /^mls1?$/,
@@ -160,8 +152,7 @@ const VOLATILE_PATTERNS: RegExp[] = [
   /\bligue\s+2\b(?!\s+women)/,
   /\blaliga\s*2\b/,
   /\bsegunda\s+division\b(?!.*rfef)(?!\s+women)/,
-  /\bbrazil\s+serie\s+a\b/,
-  /\bbrasileirao\b/,
+
   /\bargentina\s+liga\s+profesional\b/,
   /\baustralia\s+a\s+league\b/,
   /\ba\s+league\s+men\b/,

@@ -15,7 +15,7 @@ const MAPPING: Record<string, string> = {
   'FRA-L1': 'france_ligue_1',
   'N1': 'netherlands_eredivisie',
   'P1': 'portugal_primeira_liga',
-  'BRA': 'brazil_serie_a',
+
   'UCL': 'europe_champions_league_league_phase',
   'EUR-CL': 'europe_champions_league_league_phase',
   'UEL': 'europe_europa_league_league_phase',
@@ -126,13 +126,6 @@ const ALIAS_GROUPS: string[][] = [
     'PRIMEIRA_LIGA',
     'PRIMEIRA LIGA',
     'LIGA PORTUGAL',
-  ],
-  [
-    'BRA',
-    'BRAZIL_SERIE_A',
-    'BRAZIL_SERIE_A',
-    'CAMPEONATO_BRASILEIRO',
-    'CAMPEONATO BRASILEIRO',
   ],
   [
     'BE1',
@@ -347,6 +340,30 @@ export function isExcludedLeague(
   if (
     countryLower === 'usa' &&
     (/\bmls\b/i.test(nameLower) || /\bmsl\b/i.test(nameLower) || nameLower.includes('major league soccer'))
+  ) {
+    return true;
+  }
+
+  // Completely exclude Brazil, Liberia, Cameroon, and Iraq everywhere
+  if (
+    countryLower === 'brazil' ||
+    countryLower === 'liberia' ||
+    countryLower === 'cameroon' ||
+    countryLower === 'iraq' ||
+    codeLower.startsWith('bra') ||
+    codeLower.startsWith('lbr') ||
+    codeLower.startsWith('cmr') ||
+    codeLower.startsWith('irq') ||
+    urlLower.includes('/football/brazil') ||
+    urlLower.includes('/football/liberia') ||
+    urlLower.includes('/football/cameroon') ||
+    urlLower.includes('/football/iraq') ||
+    nameLower.includes('brazil') ||
+    nameLower.includes('brasileirao') ||
+    nameLower.includes('campeonato brasileiro') ||
+    nameLower.includes('liberia') ||
+    nameLower.includes('cameroon') ||
+    nameLower.includes('iraq')
   ) {
     return true;
   }
