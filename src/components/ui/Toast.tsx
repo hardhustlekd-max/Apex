@@ -35,7 +35,7 @@ export const Toast: React.FC<ToastProps> = ({
               e.stopPropagation();
               onDismiss?.();
             }}
-            className={`bg-theme-glass border rounded-2xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full shadow-theme-md ${
+            className={`bg-theme-glass border rounded-3xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full shadow-theme-md ${
               type === 'danger' ? 'border-rose-500/45' : 'border-theme-accent'
             }`}
           >

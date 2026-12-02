@@ -36,7 +36,7 @@ export const LoadDataOverlayCard: React.FC<LoadDataOverlayCardProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.92, y: -8 }}
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-            className="bg-theme-glass border border-theme-accent shadow-theme-md rounded-2xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full font-sans"
+            className="bg-theme-glass border border-theme-accent shadow-theme-md rounded-3xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full font-sans"
           >
             <motion.div
               key={isLoading ? 'loading' : 'idle'}

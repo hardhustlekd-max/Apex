@@ -2,7 +2,7 @@ import React from 'react';
 
 export type CardSurface = 'default' | 'elevated' | 'subtle' | 'interactive' | 'selected';
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
-export type CardRadius = 'xl' | '2xl' | '3xl';
+export type CardRadius = 'lg' | 'xl' | '2xl' | '3xl';
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode;
@@ -31,6 +31,7 @@ const PADDING_CLASSES: Record<CardPadding, string> = {
 };
 
 const RADIUS_CLASSES: Record<CardRadius, string> = {
+  lg: 'rounded-lg',
   xl: 'rounded-xl',
   '2xl': 'rounded-2xl',
   '3xl': 'rounded-3xl',

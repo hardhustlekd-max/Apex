@@ -814,7 +814,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                       </div>
                       <div className="shrink-0">
                         <span
-                          className={`text-2xs font-semibold px-2.5 py-0.5 rounded-full ${
+                          className={`text-2xs font-semibold px-2 py-0.5 rounded-sm ${
                             excludeVolatileLeaguesLocal
                               ? 'bg-emerald-500/12 text-theme-success'
                               : 'bg-amber-500/12 text-theme-warning'
@@ -1063,7 +1063,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => theme !== 'light' && onToggleTheme()}
-                  className={`h-[2.125rem] px-3.5 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[2.125rem] px-3.5 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'light'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
                       : 'bg-theme-subtle/60 border border-theme-subdued text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
@@ -1075,7 +1075,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => theme !== 'dark' && onToggleTheme()}
-                  className={`h-[2.125rem] px-3.5 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[2.125rem] px-3.5 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'dark'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
                       : 'bg-theme-subtle/60 border border-theme-subdued text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
@@ -1109,7 +1109,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                           handleSelectColorTheme(t.id);
                         }
                       }}
-                      className={`group relative rounded-2xl overflow-hidden transition-all duration-150 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      className={`group relative rounded-xl overflow-hidden transition-all duration-150 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         isSelected
                           ? 'bg-theme-card glass-surface ring-2 ring-theme-accent'
                           : 'bg-theme-card glass-surface border border-theme-subdued hover:bg-theme-subtle/50'

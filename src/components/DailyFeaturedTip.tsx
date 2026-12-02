@@ -324,7 +324,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
             onClick={() => setFavoritesOnly((prev) => !prev)}
             aria-pressed={favoritesOnly}
             title={favoritesOnly ? 'Show EV+ tips from all leagues' : 'Show EV+ tips only from favorite leagues'}
-            className={`h-[2.125rem] px-3 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+            className={`h-[2.125rem] px-3 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               favoritesOnly
                 ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
                 : 'bg-theme-card border-theme-subdued text-theme-main hover:bg-theme-card-elevated font-medium'
@@ -390,7 +390,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                       }))
                     )
                   }
-                  className={`h-[1.875rem] px-3 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
+                  className={`h-[1.875rem] px-3 rounded-xl text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
                     allInSlip
                       ? 'bg-theme-primary text-theme-primary-text'
                       : 'bg-theme-primary/15 text-theme-primary hover:bg-theme-primary hover:text-theme-primary-text'
@@ -413,7 +413,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                 <button
                   type="button"
                   onClick={() => setFavoritesOnly(false)}
-                  className="text-xs font-semibold text-theme-primary hover:underline cursor-pointer rounded-full px-2.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                  className="text-xs font-semibold text-theme-primary hover:underline cursor-pointer rounded-lg px-2.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 >
                   Show All EV+ Tips
                 </button>
@@ -552,7 +552,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                         }}
                         aria-expanded={isExpanded}
                         aria-controls={accordionId}
-                        className={`h-[1.875rem] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
+                        className={`h-[1.875rem] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
                           isExpanded
                             ? 'bg-theme-primary/15 text-theme-primary'
                             : 'bg-theme-subtle text-theme-sub hover:text-theme-main hover:bg-theme-card-elevated'
@@ -581,7 +581,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                               score: fixture.score,
                             });
                           }}
-                          className={`h-[1.875rem] px-2.5 rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
+                          className={`h-[1.875rem] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
                             isTipSelected
                               ? 'bg-theme-primary text-theme-primary-text'
                               : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/10 hover:text-theme-primary'
@@ -631,7 +631,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                         </div>
 
                         {comboOptions.length > 0 && (
-                          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-0.5 bg-theme-card rounded-full">
+                          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-0.5 bg-theme-card rounded-lg">
                             {COMBO_SUBFILTER_META.map((sub) => {
                               const subCount =
                                 sub.id === 'ALL'
@@ -649,7 +649,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                                       [tipKey]: sub.id,
                                     }))
                                   }
-                                  className={`h-[1.5rem] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                                  className={`h-[1.5rem] px-2.5 rounded-md text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                                     isSubActive
                                       ? 'bg-theme-primary text-theme-primary-text'
                                       : 'text-theme-sub hover:text-theme-main'
@@ -722,7 +722,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
                                         score: fixture.score,
                                       })
                                     }
-                                    className={`h-[1.625rem] px-2.5 rounded-full text-2xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
+                                    className={`h-[1.625rem] px-2.5 rounded-lg text-2xs font-semibold flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
                                       isComboSelected
                                         ? 'bg-theme-primary text-theme-primary-text'
                                         : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15 hover:text-theme-primary'

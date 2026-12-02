@@ -32,7 +32,7 @@ export const SavedOverlayToast: React.FC<SavedOverlayToastProps> = ({
             exit={{ opacity: 0, scale: 0.92, y: -8 }}
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className="bg-theme-glass border border-theme-accent shadow-theme-md rounded-2xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full"
+            className="bg-theme-glass border border-theme-accent shadow-theme-md rounded-3xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full"
           >
             <motion.div
               initial={{ scale: 0.5, rotate: -15 }}

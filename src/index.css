@@ -25,13 +25,13 @@
   --text-2xl: 1.3125rem;
   --text-2xl--line-height: 1.5625rem;
 
-  --radius-xs: 0.375rem;   /* ~5px  - compact badges/pills */
-  --radius-sm: 0.5rem;     /* ~7px  - inline chips/score tags */
-  --radius-md: 0.625rem;   /* ~9px  - compact nested badges */
-  --radius-lg: 0.75rem;    /* ~10.5px - segmented tab item / small boxes */
-  --radius-xl: 0.875rem;   /* ~12px - buttons, inputs, selects, icon squircles */
-  --radius-2xl: 1.125rem;  /* ~16px - primary cards, tiles, league accordions */
-  --radius-3xl: 1.375rem;  /* ~19px - modals, drawers, floating dock */
+  --radius-xs: 0.25rem;    /* ~4.4px - micro tags, compact indicators */
+  --radius-sm: 0.375rem;   /* ~6.6px - inline chips, xs badges, score tags */
+  --radius-md: 0.5rem;     /* ~8.8px - compact badges, sub-tabs, count tags */
+  --radius-lg: 0.625rem;   /* ~11px  - segmented tab items, small boxes, xs buttons */
+  --radius-xl: 0.75rem;    /* ~13.2px - buttons, inputs, selects, icon squircles, sub-cards */
+  --radius-2xl: 1rem;      /* ~17.6px - primary cards, tiles, league accordions */
+  --radius-3xl: 1.25rem;   /* ~22px  - modals, drawers, floating dock */
   --radius-full: 9999px;
 }
 
@@ -75,12 +75,13 @@
 
     --hairline: 0.75px;
 
-    --radius-sm: 0.5rem;
-    --radius-md: 0.625rem;
-    --radius-lg: 0.75rem;
-    --radius-xl: 0.875rem;
-    --radius-2xl: 1.125rem;
-    --radius-3xl: 1.375rem;
+    --radius-xs: 0.25rem;
+    --radius-sm: 0.375rem;
+    --radius-md: 0.5rem;
+    --radius-lg: 0.625rem;
+    --radius-xl: 0.75rem;
+    --radius-2xl: 1rem;
+    --radius-3xl: 1.25rem;
     --radius-full: 9999px;
 
     --duration-fast: 150ms;

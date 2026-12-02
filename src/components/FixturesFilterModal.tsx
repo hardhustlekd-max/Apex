@@ -128,7 +128,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
             <button
               type="button"
               onClick={() => onSelectLeague(selectedLeague === 'FAVORITES' ? 'ALL' : 'FAVORITES')}
-              className={`h-[1.5rem] px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+              className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                 selectedLeague === 'FAVORITES'
                   ? 'bg-theme-primary text-theme-primary-text font-semibold'
                   : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
@@ -154,7 +154,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
               ? `Favorite Leagues (${favorites.length})`
               : leagueOptions.find((l) => l.code === selectedLeague)?.name || selectedLeague}
           </span>
-          <span className="text-xs font-semibold text-theme-primary px-2.5 py-1 rounded-full bg-theme-primary/15 shrink-0">
+          <span className="text-xs font-semibold text-theme-primary px-2.5 py-1 rounded-md bg-theme-primary/15 shrink-0">
             Browse All Leagues
           </span>
         </button>
@@ -224,7 +224,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
             <button
               type="button"
               onClick={() => setMarketChoiceFilter('MOST_LIKELY')}
-              className="text-xs font-medium text-theme-danger hover:underline cursor-pointer rounded-full px-2 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="text-xs font-medium text-theme-danger hover:underline cursor-pointer rounded-md px-2 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             >
               Reset Market
             </button>
@@ -327,7 +327,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
             <button
               type="button"
               onClick={() => onSelectSortBy?.('DEFAULT')}
-              className="text-xs font-medium text-theme-danger hover:underline cursor-pointer rounded-full px-2 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="text-xs font-medium text-theme-danger hover:underline cursor-pointer rounded-md px-2 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             >
               Reset Sort
             </button>

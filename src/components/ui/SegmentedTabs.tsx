@@ -30,11 +30,12 @@ export function SegmentedTabs<T extends string = string>({
   ariaLabel = 'Tabs',
 }: SegmentedTabsProps<T>) {
   const isPill = variant === 'pill';
+  const containerRadiusCls = isPill ? 'rounded-full' : 'rounded-xl';
 
   const containerBg =
     variant === 'card'
-      ? 'bg-theme-glass border border-theme-subdued p-[0.1875rem] rounded-full'
-      : 'bg-theme-subtle border border-theme-subdued glass-surface p-[0.1875rem] rounded-full';
+      ? `bg-theme-glass border border-theme-subdued p-[0.1875rem] ${containerRadiusCls}`
+      : `bg-theme-subtle border border-theme-subdued glass-surface p-[0.1875rem] ${containerRadiusCls}`;
 
   const containerSize =
     size === 'xs'
@@ -50,7 +51,8 @@ export function SegmentedTabs<T extends string = string>({
       ? 'h-full px-3 sm:px-3.5 text-base'
       : 'h-full px-2.5 sm:px-3 text-sm';
 
-  const tabRadiusCls = 'rounded-full';
+  const tabRadiusCls = isPill ? 'rounded-full' : 'rounded-lg';
+  const countRadiusCls = isPill ? 'rounded-full' : 'rounded-md';
 
   return (
     <div
@@ -83,7 +85,7 @@ export function SegmentedTabs<T extends string = string>({
               <span
                 className={`${
                   size === 'xs' ? 'h-[0.9375rem] min-w-[0.9375rem] px-1 text-[0.5625rem]' : 'h-[1.125rem] min-w-[1.125rem] px-1.5 text-2xs'
-                } rounded-full inline-flex items-center justify-center leading-none tabular-nums font-semibold shrink-0 ${
+                } ${countRadiusCls} inline-flex items-center justify-center leading-none tabular-nums font-semibold shrink-0 ${
                   isActive
                     ? 'bg-black/20 text-theme-primary-text'
                     : 'bg-theme-card text-theme-main'

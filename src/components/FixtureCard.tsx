@@ -100,6 +100,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
       id={`fixture-card-${fixture.id}`}
       surface={isSelected ? 'selected' : 'interactive'}
       padding="none"
+      radius="xl"
       role="button"
       tabIndex={0}
       onClick={() => onSelectDetail(fixture)}
@@ -120,12 +121,12 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
             </span>
             <span aria-hidden="true" className="text-theme-dim shrink-0">·</span>
             {fixture.status === 'LIVE' ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-rose-500/12 text-theme-danger whitespace-nowrap shrink-0">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-rose-500/12 text-theme-danger whitespace-nowrap shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-theme-live animate-pulse" />
                 <span>{fixture.minute ? `${fixture.minute}'` : 'LIVE'}</span>
               </span>
             ) : fixture.status === 'FINISHED' ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/12 text-theme-success whitespace-nowrap shrink-0">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-500/12 text-theme-success whitespace-nowrap shrink-0">
                 FT
               </span>
             ) : (

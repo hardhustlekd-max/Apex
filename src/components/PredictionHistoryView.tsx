@@ -510,7 +510,7 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
                 onToggleExpand();
               }}
               aria-expanded={isExpanded}
-              className="h-[1.75rem] min-h-[1.75rem] px-2.5 rounded-full bg-theme-subtle hover:bg-theme-card-elevated text-xs font-medium text-theme-main inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="h-[1.75rem] min-h-[1.75rem] px-2.5 rounded-lg bg-theme-subtle hover:bg-theme-card-elevated text-xs font-medium text-theme-main inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               title="Inspect all markets and combo predictions for this match"
             >
               <span>Markets ({totalMarketsCount})</span>
@@ -534,7 +534,7 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
                     key={cat.id}
                     type="button"
                     onClick={() => setDrawerCategory(cat.id)}
-                    className={`h-[1.625rem] px-2.5 rounded-full text-2xs font-medium whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    className={`h-[1.625rem] px-2.5 rounded-lg text-2xs font-medium whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                       isCatActive
                         ? 'bg-theme-primary text-theme-primary-text font-semibold'
                         : 'bg-theme-card text-theme-sub hover:text-theme-main'
@@ -1535,6 +1535,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
             icon={<Layers className="w-4 h-4" />}
             tone="default"
             surface="card"
+            radius="2xl"
           />
 
           <StatTile
@@ -1544,6 +1545,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
             icon={<ShieldCheck className="w-4 h-4" />}
             tone="accent"
             surface="card"
+            radius="2xl"
             progress={Number(metrics.accuracyPct)}
           />
 
@@ -1560,6 +1562,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
             icon={<Target className="w-4 h-4" />}
             tone="default"
             surface="card"
+            radius="2xl"
           />
 
           <StatTile
@@ -1583,6 +1586,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
             }
             tone={importedEvaluation && metrics.pendingCount > 0 ? 'warning' : 'default'}
             surface="card"
+            radius="2xl"
           />
         </div>
       )}

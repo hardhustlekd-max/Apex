@@ -251,7 +251,7 @@ export const MatchDetailDrawer: React.FC<{
         initial={{ y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-2xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-glass flex flex-col overflow-hidden pointer-events-auto"
+        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-3xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-glass flex flex-col overflow-hidden pointer-events-auto"
       >
         <MatchDetailView
           fixture={displayFixture}
@@ -1021,12 +1021,12 @@ const MatchDetailDrawerContent: React.FC<{
               {(currentFixture.score || fixture.score) ? `${(currentFixture.score || fixture.score)!.home} - ${(currentFixture.score || fixture.score)!.away}` : 'VS'}
             </span>
             {(currentFixture.status || fixture.status) === 'LIVE' ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-rose-500/15 text-theme-danger mt-1 tabular-nums whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-rose-500/15 text-theme-danger mt-1 tabular-nums whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-theme-live animate-pulse" />
                 <span>{(currentFixture.minute ?? fixture.minute) ? `${currentFixture.minute ?? fixture.minute}'` : 'LIVE'}</span>
               </span>
             ) : (currentFixture.status || fixture.status) === 'FINISHED' ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/12 text-theme-success mt-1 tabular-nums whitespace-nowrap">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-500/12 text-theme-success mt-1 tabular-nums whitespace-nowrap">
                 FT
               </span>
             ) : (
@@ -1779,7 +1779,7 @@ const MatchDetailDrawerContent: React.FC<{
 
                         <div className="shrink-0">
                           <span
-                            className={`min-w-[2.375rem] h-[1.3125rem] inline-flex items-center justify-center px-2 rounded-full text-xs font-bold leading-none ${
+                            className={`min-w-[2.375rem] h-[1.3125rem] inline-flex items-center justify-center px-2 rounded-md text-xs font-bold leading-none ${
                               isHomeWinner
                                 ? 'bg-theme-primary-subtle text-theme-primary'
                                 : isAwayWinner
@@ -2280,7 +2280,7 @@ const MatchDetailDrawerContent: React.FC<{
                               >
                                 {isCombosSection && section.items.length > 0 && (
                                   <div className="px-3 pb-2 flex items-center gap-1 overflow-x-auto no-scrollbar">
-                                    <div className="flex items-center gap-1 p-0.5 bg-theme-subtle/70 border border-theme-subdued rounded-full">
+                                    <div className="flex items-center gap-1 p-0.5 bg-theme-subtle/70 border border-theme-subdued rounded-lg">
                                       {COMBO_SUBFILTER_META.map((sub) => {
                                         const subCount =
                                           sub.id === 'ALL'
@@ -2293,7 +2293,7 @@ const MatchDetailDrawerContent: React.FC<{
                                             key={sub.id}
                                             type="button"
                                             onClick={() => setComboSubFilter(sub.id)}
-                                            className={`h-[1.5rem] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                                            className={`h-[1.5rem] px-2.5 rounded-md text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                                               isSubActive
                                                 ? 'bg-theme-primary text-theme-primary-text'
                                                 : 'text-theme-sub hover:text-theme-main'

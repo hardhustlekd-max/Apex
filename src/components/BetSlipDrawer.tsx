@@ -223,7 +223,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
     <>
       <aside
         aria-label="Bet slip builder tray"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:bottom-4 right-3 lg:right-4 z-50 w-[calc(100vw-1.5rem)] max-w-sm bg-theme-glass border border-theme-subdued rounded-2xl shadow-theme-md overflow-hidden font-sans animate-in slide-in-from-bottom-4 duration-200"
+        className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:bottom-4 right-3 lg:right-4 z-50 w-[calc(100vw-1.5rem)] max-w-sm bg-theme-glass border border-theme-subdued rounded-3xl shadow-theme-md overflow-hidden font-sans animate-in slide-in-from-bottom-4 duration-200"
       >
         {/* Header Bar */}
         <div
@@ -243,7 +243,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
             <span className="font-semibold text-sm text-theme-main">
               Bet Slip ({selections.length})
             </span>
-            <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-theme-primary/15 text-theme-primary">
+            <span className="text-2xs font-semibold px-2 py-0.5 rounded-md bg-theme-primary/15 text-theme-primary">
               {selections.length > 1 ? `Combo (${selections.length}-Fold)` : 'Single'}
             </span>
           </div>
@@ -304,7 +304,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
                     key={preset}
                     type="button"
                     onClick={() => setStake(String(preset))}
-                    className={`h-[1.625rem] rounded-full text-2xs font-semibold transition-colors cursor-pointer ${
+                    className={`h-[1.625rem] rounded-lg text-2xs font-semibold transition-colors cursor-pointer ${
                       numericStake === preset
                         ? 'bg-theme-primary text-theme-primary-text'
                         : 'bg-theme-subtle text-theme-sub hover:text-theme-main'

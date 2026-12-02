@@ -63,7 +63,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('FIXTURES')}
-            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-full text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               activeTab === 'FIXTURES'
                 ? 'bg-theme-primary text-theme-primary-text font-semibold'
                 : 'text-theme-sub hover:bg-theme-subtle hover:text-theme-main font-medium'
@@ -71,7 +71,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           >
             <span className="truncate whitespace-nowrap">Predictions &amp; Live</span>
             {liveMatchesCount > 0 ? (
-              <span className={`h-[1.125rem] min-w-[1.25rem] px-1.5 rounded-full inline-flex items-center justify-center text-2xs leading-none tabular-nums font-semibold shrink-0 ${
+              <span className={`h-[1.125rem] min-w-[1.25rem] px-1.5 rounded-md inline-flex items-center justify-center text-2xs leading-none tabular-nums font-semibold shrink-0 ${
                 activeTab === 'FIXTURES'
                   ? 'bg-black/20 text-theme-primary-text'
                   : 'bg-theme-primary text-theme-primary-text'
@@ -90,7 +90,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('ACCAS')}
-            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-full text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               activeTab === 'ACCAS'
                 ? 'bg-theme-primary text-theme-primary-text font-semibold'
                 : 'text-theme-sub hover:bg-theme-subtle hover:text-theme-main font-medium'
@@ -102,7 +102,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('STANDINGS')}
-            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-full text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               activeTab === 'STANDINGS'
                 ? 'bg-theme-primary text-theme-primary-text font-semibold'
                 : 'text-theme-sub hover:bg-theme-subtle hover:text-theme-main font-medium'
@@ -114,7 +114,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('HISTORY')}
-            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-full text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               activeTab === 'HISTORY'
                 ? 'bg-theme-primary text-theme-primary-text font-semibold'
                 : 'text-theme-sub hover:bg-theme-subtle hover:text-theme-main font-medium'
@@ -126,7 +126,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('BETS')}
-            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-full text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+            className={`w-full h-[2rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               activeTab === 'BETS'
                 ? 'bg-theme-primary text-theme-primary-text font-semibold'
                 : 'text-theme-sub hover:bg-theme-subtle hover:text-theme-main font-medium'
@@ -166,7 +166,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                   onSelectLeague(selectedLeague === 'FAVORITES' ? 'ALL' : 'FAVORITES');
                   if (activeTab !== 'FIXTURES') onSelectTab('FIXTURES');
                 }}
-                className={`w-full h-[1.875rem] flex items-center justify-between px-2.5 rounded-full text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`w-full h-[1.875rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   selectedLeague === 'FAVORITES'
                     ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                     : 'text-theme-main hover:bg-theme-subtle font-medium'
@@ -187,7 +187,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                 return (
                   <div
                     key={`fav-${fav.code}-${fav.name}`}
-                    className={`group flex items-center justify-between gap-1 rounded-full pr-1 transition-colors ${
+                    className={`group flex items-center justify-between gap-1 rounded-xl pr-1 transition-colors ${
                       isSelected
                         ? 'bg-theme-primary-subtle'
                         : 'hover:bg-theme-subtle'
@@ -197,7 +197,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                       type="button"
                       onClick={() => handleChooseLeague(fav.code)}
                       title={displayLabel}
-                      className={`flex-1 min-w-0 h-[1.875rem] flex items-center pl-2.5 pr-1 rounded-full text-sm text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      className={`flex-1 min-w-0 h-[1.875rem] flex items-center pl-2.5 pr-1 rounded-lg text-sm text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         isSelected
                           ? 'text-theme-primary font-semibold'
                           : 'text-theme-sub group-hover:text-theme-main font-normal'
@@ -227,7 +227,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
             <button
               type="button"
               onClick={onOpenLeagueModal}
-              className="h-[1.375rem] px-2 text-xs text-theme-primary hover:underline cursor-pointer font-medium inline-flex items-center whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-full"
+              className="h-[1.375rem] px-2 text-xs text-theme-primary hover:underline cursor-pointer font-medium inline-flex items-center whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-md"
             >
               <span>All</span>
             </button>
@@ -237,7 +237,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
             <button
               type="button"
               onClick={() => handleChooseLeague('ALL')}
-              className={`w-full h-[1.875rem] flex items-center justify-between px-2.5 rounded-full text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+              className={`w-full h-[1.875rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                 selectedLeague === 'ALL'
                   ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
                   : 'text-theme-sub hover:bg-theme-subtle hover:text-theme-main font-normal'
@@ -255,7 +255,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
               return (
                 <div
                   key={league.code}
-                  className={`group flex items-center justify-between gap-1 rounded-full pr-1 transition-colors ${
+                  className={`group flex items-center justify-between gap-1 rounded-xl pr-1 transition-colors ${
                     isSelected
                       ? 'bg-theme-primary-subtle'
                       : 'hover:bg-theme-subtle'
@@ -264,7 +264,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => handleChooseLeague(league.code)}
-                    className={`flex-1 min-w-0 h-[1.875rem] flex items-center pl-2.5 pr-1 rounded-full text-sm text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    className={`flex-1 min-w-0 h-[1.875rem] flex items-center pl-2.5 pr-1 rounded-lg text-sm text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                       isSelected
                         ? 'text-theme-primary font-semibold'
                         : 'text-theme-sub group-hover:text-theme-main font-normal'
@@ -298,7 +298,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <button
             type="button"
             onClick={onToggleTheme}
-            className="flex-1 h-[2rem] flex items-center justify-center rounded-full bg-theme-subtle text-theme-main hover:bg-theme-card hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-all text-sm font-medium cursor-pointer whitespace-nowrap"
+            className="flex-1 h-[2rem] flex items-center justify-center rounded-xl bg-theme-subtle text-theme-main hover:bg-theme-card hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-all text-sm font-medium cursor-pointer whitespace-nowrap"
             title="Toggle Light / Dark mode"
           >
             <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
@@ -307,7 +307,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <button
             type="button"
             onClick={onOpenTerminal}
-            className="h-[2rem] w-[2rem] rounded-full bg-theme-subtle text-theme-main hover:bg-theme-card hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-all cursor-pointer flex items-center justify-center shrink-0"
+            className="h-[2rem] w-[2rem] rounded-xl bg-theme-subtle text-theme-main hover:bg-theme-card hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-all cursor-pointer flex items-center justify-center shrink-0"
             title="System Terminal & Logs"
             aria-label="Open Terminal Logs"
           >

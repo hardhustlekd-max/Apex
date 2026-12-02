@@ -233,7 +233,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
         <div
           role="group"
           aria-label="Filter Elo trend series"
-          className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-theme-card shrink-0"
+          className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-theme-card shrink-0"
         >
           {(
             [
@@ -249,7 +249,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
                 type="button"
                 onClick={() => setFocus(item.id)}
                 aria-pressed={active}
-                className={`h-[1.5rem] px-2.5 rounded-full text-2xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.5rem] px-2.5 rounded-md text-2xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   active
                     ? 'bg-theme-primary text-theme-primary-text'
                     : 'text-theme-sub hover:text-theme-main'

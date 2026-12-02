@@ -85,7 +85,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
           type="button"
           disabled={currentPage <= 1}
           onClick={() => onPageChange(1)}
-          className="h-[1.625rem] w-[1.625rem] rounded-full text-theme-sub hover:bg-theme-subtle hover:text-theme-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center"
+          className="h-[1.625rem] w-[1.625rem] rounded-lg text-theme-sub hover:bg-theme-subtle hover:text-theme-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center"
           title="First Page"
           aria-label="First Page"
         >
@@ -95,7 +95,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
           type="button"
           disabled={currentPage <= 1}
           onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-          className="h-[1.625rem] flex items-center justify-center px-2.5 rounded-full text-theme-sub hover:bg-theme-subtle hover:text-theme-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-xs font-medium cursor-pointer whitespace-nowrap"
+          className="h-[1.625rem] flex items-center justify-center px-2.5 rounded-lg text-theme-sub hover:bg-theme-subtle hover:text-theme-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-xs font-medium cursor-pointer whitespace-nowrap"
           title="Previous Page"
           aria-label="Previous Page"
         >
@@ -116,7 +116,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
                 key={`page-${item}`}
                 type="button"
                 onClick={() => onPageChange(item)}
-                className={`w-[1.625rem] h-[1.625rem] flex items-center justify-center rounded-full text-xs transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`w-[1.625rem] h-[1.625rem] flex items-center justify-center rounded-lg text-xs transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   item === currentPage
                     ? 'bg-theme-primary text-theme-primary-text font-semibold'
                     : 'text-theme-sub hover:bg-theme-subtle hover:text-theme-main font-medium'
@@ -132,7 +132,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
           type="button"
           disabled={currentPage >= totalPages}
           onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-          className="h-[1.625rem] flex items-center justify-center px-2.5 rounded-full text-theme-sub hover:bg-theme-subtle hover:text-theme-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-xs font-medium cursor-pointer whitespace-nowrap"
+          className="h-[1.625rem] flex items-center justify-center px-2.5 rounded-lg text-theme-sub hover:bg-theme-subtle hover:text-theme-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-xs font-medium cursor-pointer whitespace-nowrap"
           title="Next Page"
           aria-label="Next Page"
         >
@@ -142,7 +142,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
           type="button"
           disabled={currentPage >= totalPages}
           onClick={() => onPageChange(totalPages)}
-          className="h-[1.625rem] w-[1.625rem] rounded-full text-theme-sub hover:bg-theme-subtle hover:text-theme-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center"
+          className="h-[1.625rem] w-[1.625rem] rounded-lg text-theme-sub hover:bg-theme-subtle hover:text-theme-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center"
           title="Last Page"
           aria-label="Last Page"
         >

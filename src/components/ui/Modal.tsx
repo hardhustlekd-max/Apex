@@ -57,8 +57,8 @@ export const Modal: React.FC<ModalProps> = ({
       <div
         className={`relative z-10 bg-theme-glass border border-theme-subdued text-theme-main w-full ${maxWidth} overflow-hidden shadow-theme-md flex flex-col animate-in zoom-in-95 duration-150 ${
           mobileSheet
-            ? 'rounded-t-2xl sm:rounded-2xl max-h-[86vh]'
-            : 'rounded-2xl max-h-[86vh]'
+            ? 'rounded-t-3xl sm:rounded-3xl max-h-[86vh]'
+            : 'rounded-3xl max-h-[86vh]'
         }`}
       >
         {mobileSheet && (

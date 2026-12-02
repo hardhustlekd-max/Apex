@@ -165,7 +165,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
         <div
           role="tablist"
           aria-label="Log category filter"
-          className="flex items-center gap-0.5 h-[1.875rem] min-h-[1.875rem] p-[0.1875rem] rounded-full bg-theme-card overflow-x-auto no-scrollbar max-w-full"
+          className="flex items-center gap-0.5 h-[1.875rem] min-h-[1.875rem] p-[0.1875rem] rounded-xl bg-theme-card overflow-x-auto no-scrollbar max-w-full"
         >
           {['ALL', 'DATABASE', 'DATA_FETCH', 'PREDICTION', 'SCRAPER', 'ENGINE'].map((cat) => (
             <button
@@ -174,7 +174,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
               role="tab"
               aria-selected={selectedCategory === cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`h-full px-3 rounded-full text-sm transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+              className={`h-full px-3 rounded-lg text-sm transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                 selectedCategory === cat
                   ? 'bg-theme-primary text-theme-primary-text font-semibold'
                   : 'text-theme-sub font-medium hover:text-theme-main hover:bg-theme-subtle'

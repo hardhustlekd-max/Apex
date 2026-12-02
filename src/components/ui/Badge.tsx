@@ -42,9 +42,11 @@ export const Badge: React.FC<BadgeProps> = ({
   className = '',
   ...props
 }) => {
+  const radiusCls = pill ? 'rounded-full' : size === 'xs' ? 'rounded-sm' : 'rounded-md';
+
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 tracking-wide font-sans tabular-nums rounded-full ${VARIANT_STYLES[variant]} ${SIZE_STYLES[size]} ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 tracking-wide font-sans tabular-nums ${radiusCls} ${VARIANT_STYLES[variant]} ${SIZE_STYLES[size]} ${className}`}
       {...props}
     >
       {children}

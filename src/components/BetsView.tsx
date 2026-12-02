@@ -134,7 +134,7 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
             icon={<Ticket className="w-4 h-4" />}
             size="md"
           />
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold bg-emerald-500/12 text-theme-success">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold bg-emerald-500/12 text-theme-success">
             <span className={`w-1.5 h-1.5 rounded-full bg-theme-success ${isLiveSyncing ? 'animate-ping' : 'animate-pulse'}`} />
             <span>Live Polling</span>
           </span>
@@ -180,13 +180,13 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1 p-[0.1875rem] bg-theme-subtle rounded-full w-fit">
+      <div className="flex items-center gap-1 p-[0.1875rem] bg-theme-subtle border border-theme-subdued rounded-xl w-fit">
         {(['ALL', 'PENDING', 'WON', 'LOST'] as const).map((st) => (
           <button
             key={st}
             type="button"
             onClick={() => setFilterStatus(st)}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
               filterStatus === st
                 ? 'bg-theme-primary text-theme-primary-text'
                 : 'text-theme-sub hover:text-theme-main'
@@ -251,11 +251,11 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                         <span className="text-xs font-mono font-bold text-theme-main">
                           #{bet.id.slice(-6).toUpperCase()}
                         </span>
-                        <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-theme-subtle text-theme-sub">
+                        <span className="text-2xs font-semibold px-2 py-0.5 rounded-md bg-theme-subtle text-theme-sub">
                           {bet.selections.length} {bet.selections.length === 1 ? 'Match' : 'Matches'}
                         </span>
                         {liveLegCount > 0 && (
-                          <span className="inline-flex items-center gap-1 text-2xs font-bold px-2 py-0.5 rounded-full bg-rose-500/12 text-theme-danger">
+                          <span className="inline-flex items-center gap-1 text-2xs font-bold px-2 py-0.5 rounded-md bg-rose-500/12 text-theme-danger">
                             <span className="w-1.5 h-1.5 rounded-full bg-theme-live animate-pulse" />
                             <span>{liveLegCount} Live</span>
                           </span>

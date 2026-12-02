@@ -565,7 +565,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                   ? 'Show all leagues'
                   : 'Filter by favorite leagues'
               }
-              className={`h-[2rem] px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+              className={`h-[2rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                 selectedLeague === 'FAVORITES'
                   ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
                   : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
@@ -586,7 +586,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           <div
             role="tablist"
             aria-label="Market filter categories"
-            className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 px-1 bg-theme-glass border border-theme-subdued rounded-full"
+            className="flex-1 min-w-0 flex items-center gap-0.5 overflow-x-auto no-scrollbar p-[0.1875rem] bg-theme-glass border border-theme-subdued rounded-xl"
           >
             {compactMarketTabs.map((tab) => {
               const isTabActive = activeMarketTabKey === tab.key;
@@ -603,7 +603,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                       ? `Prioritize top 3 markets: ${popularMarkets.map((p) => p.shortLabel).join(', ')}`
                       : undefined
                   }
-                  className={`h-[1.75rem] px-2.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[1.625rem] px-2.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     isTabActive
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
                       : 'text-theme-sub hover:text-theme-main font-medium'
@@ -628,7 +628,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                 type="button"
                 onClick={() => setMarketChoiceFilter(pm.key)}
                 title={`Filter strictly by #${idx + 1} ${pm.label}`}
-                className="h-[1.375rem] px-2 rounded-full bg-theme-card hover:bg-theme-card-elevated text-theme-main text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="h-[1.375rem] px-2 rounded-lg bg-theme-card hover:bg-theme-card-elevated text-theme-main text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 <span className="text-theme-primary font-bold">#{idx + 1}</span>
                 <span>{pm.shortLabel}</span>
@@ -709,7 +709,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-full bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center">
+                      <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-md bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center">
                         {totalGroupMatches}
                       </span>
                       <span className="text-2xs font-normal text-theme-sub hidden sm:inline">
