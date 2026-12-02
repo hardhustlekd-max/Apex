@@ -546,19 +546,19 @@ export class SyncJobService {
 
       if (this.isTerminated(jobId)) return;
 
-      // Step 6: Scrape and store Head-to-Head (H2H) raw feeds for upcoming games
+      // Step 6: Scrape and store prioritized Head-to-Head (H2H) raw feeds & tactical absences for upcoming games
       this.updateProgress(jobId, {
         progress: 70,
         stepIndex: 6,
         totalSteps: 8,
         upcomingCount: upcoming.length,
-        currentStep: 'Scraping Head-to-Head (H2H) raw feeds, team recent form, and encounter statistics...',
+        currentStep: 'Scraping prioritized Head-to-Head (H2H) feeds & tactical injury/lineup metadata...',
       });
       await this.runStepWithTimeout(
         jobId,
         'H2H prefetch',
-        60_000,
-        () => flashscoreScraperService.prefetchH2HForUpcomingFixtures(upcoming)
+        75_000,
+        () => flashscoreScraperService.prefetchH2HForUpcomingFixtures(upcoming, 140, 6)
       ).catch((h2hErr: any) => {
         if (this.isTerminated(jobId)) return 0;
         loggerService.addLog({
@@ -572,12 +572,30 @@ export class SyncJobService {
 
       if (this.isTerminated(jobId)) return;
 
-      // Step 7: Scrape and persist Melbet pre-match all-markets odds & implied probabilities
+      await this.runStepWithTimeout(
+        jobId,
+        'Tactical summary prefetch',
+        45_000,
+        () => flashscoreScraperService.prefetchTacticalSummariesForUpcomingFixtures(upcoming, 80, 6)
+      ).catch((tacErr: any) => {
+        if (this.isTerminated(jobId)) return 0;
+        loggerService.addLog({
+          level: 'WARN',
+          category: 'SCRAPER',
+          source: 'SyncJobService',
+          message: `Full data sync tactical summary notice: ${tacErr?.message || tacErr}`,
+        });
+        return 0;
+      });
+
+      if (this.isTerminated(jobId)) return;
+
+      // Step 7: Scrape Melbet pre-match all-markets odds (with TTL refresh) & enrich recent shot statistics
       this.updateProgress(jobId, {
         progress: 82,
         stepIndex: 7,
         totalSteps: 8,
-        currentStep: 'Scraping Melbet all-markets odds & implied probabilities into SQLite...',
+        currentStep: 'Scraping Melbet market odds & enriching recent shot telemetry into SQLite...',
       });
       await this.runStepWithTimeout(
         jobId,
@@ -591,6 +609,24 @@ export class SyncJobService {
           category: 'SCRAPER',
           source: 'SyncJobService',
           message: `Full data sync Melbet odds prefetch note: ${oddsErr?.message || oddsErr}`,
+        });
+        return 0;
+      });
+
+      if (this.isTerminated(jobId)) return;
+
+      await this.runStepWithTimeout(
+        jobId,
+        'Shot statistics enrichment',
+        45_000,
+        () => flashscoreScraperService.enrichHistoricalShotStatsForUpcomingTeams(upcoming, 70, 6)
+      ).catch((shotErr: any) => {
+        if (this.isTerminated(jobId)) return 0;
+        loggerService.addLog({
+          level: 'WARN',
+          category: 'SCRAPER',
+          source: 'SyncJobService',
+          message: `Full data sync shot telemetry note: ${shotErr?.message || shotErr}`,
         });
         return 0;
       });
@@ -701,13 +737,22 @@ export class SyncJobService {
     });
 
     try {
-      // Step 1: Query upcoming fixtures strictly from local DB before clearing
+      // Step 1: Reconcile any finished/live predictions first so completed matches graduate to Prediction History
+      // before refreshing unstarted upcoming predictions, then query upcoming fixtures strictly from local DB.
       this.updateProgress(jobId, {
-        progress: 10,
+        progress: 8,
         stepIndex: 1,
         totalSteps: 3,
-        currentStep: 'Querying upcoming fixtures from database...',
+        currentStep: options.resetData
+          ? 'Querying upcoming fixtures from database...'
+          : 'Reconciling finished results & querying upcoming fixtures from database...',
       });
+
+      if (!options.resetData) {
+        await predictionsDb.reconcileAndSyncResults({ force: false }).catch((recErr: any) => {
+          console.warn('[SyncJobService] Pre-prediction reconciliation note:', recErr?.message || recErr);
+        });
+      }
 
       const upcoming = getUnstartedUpcomingFixturesForPrediction();
       this.touchHeartbeat(jobId);
@@ -773,14 +818,14 @@ export class SyncJobService {
 
       if (this.isTerminated(jobId)) return;
 
-      // Step 2b: Hydrate fresh Melbet all-markets odds for upcoming matches lacking Melbet coverage before running Poisson
+      // Step 2b: Hydrate fresh Melbet odds (respecting kickoff-proximity TTLs) + bounded H2H/tactical context when scraping is enabled
       if (isScrapingEnabled()) {
         this.updateProgress(jobId, {
           progress: 18,
           stepIndex: 2,
           totalSteps: 3,
           upcomingCount: totalCount,
-          currentStep: 'Fetching missing Melbet all-markets odds before running prediction engine...',
+          currentStep: 'Refreshing imminent Melbet odds, missing H2H, and tactical absences before running prediction engine...',
         });
         await this.runStepWithTimeout(
           jobId,
@@ -797,6 +842,22 @@ export class SyncJobService {
           });
           return 0;
         });
+        if (this.isTerminated(jobId)) return;
+
+        await this.runStepWithTimeout(
+          jobId,
+          'Bounded H2H hydration',
+          25_000,
+          () => flashscoreScraperService.prefetchH2HForUpcomingFixtures(upcoming, 60, 6)
+        ).catch(() => 0);
+        if (this.isTerminated(jobId)) return;
+
+        await this.runStepWithTimeout(
+          jobId,
+          'Bounded tactical summary hydration',
+          20_000,
+          () => flashscoreScraperService.prefetchTacticalSummariesForUpcomingFixtures(upcoming, 45, 6)
+        ).catch(() => 0);
         if (this.isTerminated(jobId)) return;
       }
 

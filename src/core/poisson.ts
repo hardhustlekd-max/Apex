@@ -1854,17 +1854,84 @@ export class ApexEngine {
       leagueName?: string;
       volatilityCoefficient?: number;
       temperatureAlpha?: number;
+      dixonColesRho?: number;
       isFallback?: boolean;
     },
     standingsStrengthIndex?: StandingsStrengthIndex | null,
     options?: {
       calibrationProfile?: CalibrationProfile | null;
       effectiveMinDepth?: number;
+      beforeDate?: string;
+      excludeFixtureId?: string;
     }
   ): { prediction: PoissonPrediction; homeStats: TeamStatsSummary; awayStats: TeamStatsSummary } {
-    const historicalUniverse = allHistoricalMatches && allHistoricalMatches.length > 0
-      ? allHistoricalMatches
-      : leagueHistoricalMatches;
+    const beforeDateStr = options?.beforeDate ? normalizeDateStr(options.beforeDate) : '';
+    const beforeMs = beforeDateStr ? this.getDateMs(beforeDateStr) : 0;
+    const excludeCleanId = options?.excludeFixtureId
+      ? String(options.excludeFixtureId).replace(/^(?:fs_|fs_hist_|hist_)/, '')
+      : '';
+
+    const isMatchStrictlyPrior = (m: HistoricalMatch): boolean => {
+      if (excludeCleanId && m.id) {
+        const cleanM = String(m.id).replace(/^(?:fs_|fs_hist_|hist_)/, '');
+        if (cleanM === excludeCleanId) return false;
+      }
+      if (beforeDateStr && m.matchDate) {
+        const mDate = normalizeDateStr(m.matchDate);
+        if (mDate && mDate >= beforeDateStr) return false;
+      }
+      return true;
+    };
+
+    const rawHistoricalUniverse =
+      allHistoricalMatches && allHistoricalMatches.length > 0
+        ? allHistoricalMatches
+        : leagueHistoricalMatches;
+
+    let universeWasFiltered = false;
+    let historicalUniverse = rawHistoricalUniverse;
+    if ((beforeDateStr || excludeCleanId) && rawHistoricalUniverse.some((m) => !isMatchStrictlyPrior(m))) {
+      historicalUniverse = rawHistoricalUniverse.filter(isMatchStrictlyPrior);
+      universeWasFiltered = true;
+    }
+
+    let causalLeagueMatches = leagueHistoricalMatches;
+    if ((beforeDateStr || excludeCleanId) && leagueHistoricalMatches.some((m) => !isMatchStrictlyPrior(m))) {
+      causalLeagueMatches = leagueHistoricalMatches.filter(isMatchStrictlyPrior);
+    }
+
+    let causalH2H = realScrapedH2H;
+    if (beforeDateStr && realScrapedH2H) {
+      const hasFutureHome = realScrapedH2H.homeRecentMatches?.some((rm) => {
+        const d = rm.date ? normalizeDateStr(rm.date) : '';
+        return Boolean(d && d >= beforeDateStr);
+      });
+      const hasFutureAway = realScrapedH2H.awayRecentMatches?.some((rm) => {
+        const d = rm.date ? normalizeDateStr(rm.date) : '';
+        return Boolean(d && d >= beforeDateStr);
+      });
+      const hasFutureH2H = realScrapedH2H.recentH2H?.some((rm) => {
+        const d = rm.date ? normalizeDateStr(rm.date) : '';
+        return Boolean(d && d >= beforeDateStr);
+      });
+      if (hasFutureHome || hasFutureAway || hasFutureH2H) {
+        causalH2H = {
+          ...realScrapedH2H,
+          homeRecentMatches: realScrapedH2H.homeRecentMatches?.filter((rm) => {
+            const d = rm.date ? normalizeDateStr(rm.date) : '';
+            return !d || d < beforeDateStr;
+          }),
+          awayRecentMatches: realScrapedH2H.awayRecentMatches?.filter((rm) => {
+            const d = rm.date ? normalizeDateStr(rm.date) : '';
+            return !d || d < beforeDateStr;
+          }),
+          recentH2H: realScrapedH2H.recentH2H?.filter((rm) => {
+            const d = rm.date ? normalizeDateStr(rm.date) : '';
+            return !d || d < beforeDateStr;
+          }),
+        };
+      }
+    }
 
     const vL = Math.max(
       0.75,
@@ -1883,19 +1950,21 @@ export class ApexEngine {
       tacticalInput?.stage
     );
 
-    // 1. Augmented Elo Ratings (augment with realScrapedH2H if override lacks either team)
+    // 1. Augmented Elo Ratings (recompute if causal filter stripped future matches, or augment with causalH2H if override lacks either team)
     let eloRatingsMap =
-      eloRatingsMapOverride || this.computeAugmentedEloRatings(historicalUniverse, () => vL);
+      !universeWasFiltered && eloRatingsMapOverride
+        ? eloRatingsMapOverride
+        : this.computeAugmentedEloRatings(historicalUniverse, () => vL);
     let homeElo = this.getTeamElo(homeTeam, eloRatingsMap, leagueEloPrior);
     let awayElo = this.getTeamElo(awayTeam, eloRatingsMap, leagueEloPrior);
     if (
-      realScrapedH2H &&
-      (!eloRatingsMapOverride || !eloRatingsMap.has(homeTeam.toLowerCase().trim()) || !eloRatingsMap.has(awayTeam.toLowerCase().trim())) &&
-      ((realScrapedH2H.homeRecentMatches && realScrapedH2H.homeRecentMatches.length > 0) ||
-        (realScrapedH2H.awayRecentMatches && realScrapedH2H.awayRecentMatches.length > 0))
+      causalH2H &&
+      (universeWasFiltered || !eloRatingsMapOverride || !eloRatingsMap.has(homeTeam.toLowerCase().trim()) || !eloRatingsMap.has(awayTeam.toLowerCase().trim())) &&
+      ((causalH2H.homeRecentMatches && causalH2H.homeRecentMatches.length > 0) ||
+        (causalH2H.awayRecentMatches && causalH2H.awayRecentMatches.length > 0))
     ) {
       const augmented = this.augmentHistoricalMatchesWithH2H(historicalUniverse, [
-        { ...realScrapedH2H, homeClub: realScrapedH2H.homeClub || homeTeam, awayClub: realScrapedH2H.awayClub || awayTeam },
+        { ...causalH2H, homeClub: causalH2H.homeClub || homeTeam, awayClub: causalH2H.awayClub || awayTeam },
       ]);
       eloRatingsMap = this.computeAugmentedEloRatings(augmented, () => vL);
       homeElo = this.getTeamElo(homeTeam, eloRatingsMap, leagueEloPrior);
@@ -1922,7 +1991,7 @@ export class ApexEngine {
 
     const rollingWindow = settings?.rollingMatchWindow || 15;
     const formDecay = settings?.formDecayRate || 0.90;
-    const csfUniverse = historicalUniverse.length > 0 ? historicalUniverse : leagueHistoricalMatches;
+    const csfUniverse = historicalUniverse.length > 0 ? historicalUniverse : causalLeagueMatches;
 
     // Resolve current matchup opponents' hybrid strength (Elo + Standings)
     const homeTeamHybrid = this.resolveOpponentHybridStrength(homeTeam, {
@@ -1944,13 +2013,13 @@ export class ApexEngine {
       homeTeam,
       csfUniverse,
       rollingWindow,
-      realScrapedH2H?.homeRecentMatches
+      causalH2H?.homeRecentMatches
     );
     const awaySeasonRecent = this.resolveSeasonRecentMatches(
       awayTeam,
       csfUniverse,
       rollingWindow,
-      realScrapedH2H?.awayRecentMatches
+      causalH2H?.awayRecentMatches
     );
 
     const homeCSF = this.computeTeamStrengthProfile(
@@ -1960,7 +2029,7 @@ export class ApexEngine {
       true,
       rollingWindow,
       formDecay,
-      realScrapedH2H?.homeRecentMatches,
+      causalH2H?.homeRecentMatches,
       eloRatingsMap,
       homeSeasonRecent,
       vL,
@@ -1977,7 +2046,7 @@ export class ApexEngine {
       false,
       rollingWindow,
       formDecay,
-      realScrapedH2H?.awayRecentMatches,
+      causalH2H?.awayRecentMatches,
       eloRatingsMap,
       awaySeasonRecent,
       vL,
@@ -2001,7 +2070,7 @@ export class ApexEngine {
       eloRatingsMap,
       rollingWindow,
       0.92,
-      realScrapedH2H?.homeRecentMatches,
+      causalH2H?.homeRecentMatches,
       homeSeasonRecent,
       {
         currentOpponentStrength: awayTeamHybrid.hybridStrength,
@@ -2017,7 +2086,7 @@ export class ApexEngine {
       eloRatingsMap,
       rollingWindow,
       0.92,
-      realScrapedH2H?.awayRecentMatches,
+      causalH2H?.awayRecentMatches,
       awaySeasonRecent,
       {
         currentOpponentStrength: homeTeamHybrid.hybridStrength,
@@ -2168,21 +2237,21 @@ export class ApexEngine {
 
     // 4. Head to Head record directly from scraper feed or historical records (recency-weighted)
     const hasRealScrapedH2H = Boolean(
-      realScrapedH2H &&
-      (realScrapedH2H.matchesCount > 0 ||
-        (realScrapedH2H.homeRecentMatches && realScrapedH2H.homeRecentMatches.length > 0) ||
-        (realScrapedH2H.awayRecentMatches && realScrapedH2H.awayRecentMatches.length > 0) ||
-        (realScrapedH2H.recentH2H && realScrapedH2H.recentH2H.length > 0))
+      causalH2H &&
+      (causalH2H.matchesCount > 0 ||
+        (causalH2H.homeRecentMatches && causalH2H.homeRecentMatches.length > 0) ||
+        (causalH2H.awayRecentMatches && causalH2H.awayRecentMatches.length > 0) ||
+        (causalH2H.recentH2H && causalH2H.recentH2H.length > 0))
     );
     let h2h = hasRealScrapedH2H
-      ? realScrapedH2H!
-      : this.computeHeadToHead(homeTeam, awayTeam, historicalUniverse.length > 0 ? historicalUniverse : leagueHistoricalMatches);
+      ? causalH2H!
+      : this.computeHeadToHead(homeTeam, awayTeam, historicalUniverse.length > 0 ? historicalUniverse : causalLeagueMatches);
 
     // Compute recency-weighted H2H multipliers capped strictly at [0.94, 1.06] (±6% max)
     let h2hMultiplierHome = Math.max(0.94, Math.min(1.06, h2h.h2hMultiplierHome ?? 1.0));
     let h2hMultiplierAway = Math.max(0.94, Math.min(1.06, h2h.h2hMultiplierAway ?? 1.0));
     if (h2h.recentH2H && h2h.recentH2H.length > 0) {
-      const nowMs = Date.now();
+      const refNowMs = beforeMs > 0 ? beforeMs : Date.now();
       let wDiff = 0;
       let wGoals = 0;
       let wTot = 0;
@@ -2197,7 +2266,7 @@ export class ApexEngine {
         const hg = isHMatch ? g1 : g2;
         const ag = isHMatch ? g2 : g1;
         const dMs = this.getDateMs(r.date);
-        const ageYears = dMs > 0 ? Math.max(0, (nowMs - dMs) / (365 * 86400000)) : 1.0;
+        const ageYears = dMs > 0 ? Math.max(0, (refNowMs - dMs) / (365 * 86400000)) : 1.0;
         const wt = Math.exp(-ageYears * 0.45);
         wDiff += (hg > ag ? 1 : hg < ag ? -1 : 0) * wt;
         wGoals += (hg - ag) * wt;
@@ -2220,14 +2289,14 @@ export class ApexEngine {
 
     // Tier-isolated clean league baseline scoring averages with Empirical Bayes shrinkage
     const tierPrior = this.getCleanTierBaselineAverages(historicalUniverse, leagueTier);
-    let leagueMatchesOnly = leagueHistoricalMatches;
+    let leagueMatchesOnly = causalLeagueMatches;
     if (
       volatilityConfig?.leagueId &&
-      leagueHistoricalMatches.length > 250 &&
+      causalLeagueMatches.length > 250 &&
       historicalUniverse.length > 0 &&
-      leagueHistoricalMatches === historicalUniverse
+      causalLeagueMatches === historicalUniverse
     ) {
-      leagueMatchesOnly = leagueHistoricalMatches.filter(
+      leagueMatchesOnly = causalLeagueMatches.filter(
         (m) =>
           matchesLeague(m.div, (m as any).leagueName, volatilityConfig.leagueId) ||
           (volatilityConfig.leagueName && matchesLeague(m.div, (m as any).leagueName, volatilityConfig.leagueName))
@@ -2664,7 +2733,10 @@ export class ApexEngine {
     // 6. Over-Dispersed 9x9 Bivariate Dixon-Coles Score Matrix (Gauss-Hermite LogNormal-Poisson Mixture + Low-Score Correlation)
     // Balanced LogNormal dispersion sigmaDisp=0.20*vL prevents draw/0-0 over-inflation while capturing team scoring variance
     const MAX_GOALS = 8;
-    const RHO = -0.065;
+    const RHO =
+      volatilityConfig?.dixonColesRho !== undefined && Number.isFinite(volatilityConfig.dixonColesRho)
+        ? Math.max(-0.14, Math.min(0.02, volatilityConfig.dixonColesRho))
+        : -0.065;
     const sigmaDisp = Math.max(0.14, Math.min(0.28, 0.20 * vL));
     const GH_NODES = [-2.02018287, -0.95857246, 0.0, 0.95857246, 2.02018287];
     const GH_WEIGHTS = [0.01125741, 0.22207592, 0.53333333, 0.22207592, 0.01125741]; // w_k / sqrt(pi), sum = 1.0
@@ -2768,6 +2840,7 @@ export class ApexEngine {
       monteCarloSigma: monteCarlo.sigmaEffective,
       minEvThreshold: Number((minEvBase * vL).toFixed(4)),
       kellyFraction: Number((kellyBase / vL).toFixed(4)),
+      dixonColesRho: Number(RHO.toFixed(4)),
       isFallback: volatilityConfig?.isFallback ?? (vL === 1.0 && !volatilityConfig?.leagueId),
     };
 

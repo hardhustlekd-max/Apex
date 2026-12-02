@@ -3,6 +3,100 @@ import { LiveScore } from '../providers/types.js';
 import { db } from '../core/db.js';
 import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { isSimulationLeague } from '../core/leagueMapper.js';
+import { getFixtureSortableDateTime, getLeaguePopularityScore } from '../core/leaguePriority.js';
+
+export function extractShotsFromStatsArray(
+  statistics?: Array<{ category?: string; homeValue?: any; awayValue?: any }>
+): { hs?: number; asShots?: number; hst?: number; ast?: number } {
+  let hs: number | undefined;
+  let asShots: number | undefined;
+  let hst: number | undefined;
+  let ast: number | undefined;
+  if (!Array.isArray(statistics) || statistics.length === 0) {
+    return {};
+  }
+  for (const st of statistics) {
+    const cat = String(st?.category || '').toLowerCase();
+    const hRaw = String(st?.homeValue ?? '').trim();
+    const aRaw = String(st?.awayValue ?? '').trim();
+    if (!cat) continue;
+    if (cat.includes('shots on goal') || cat.includes('shots on target')) {
+      const pH = parseInt(hRaw, 10);
+      const pA = parseInt(aRaw, 10);
+      if (Number.isFinite(pH)) hst = pH;
+      if (Number.isFinite(pA)) ast = pA;
+    } else if (cat.includes('goal attempts') || cat === 'shots' || cat.includes('total shots')) {
+      if (hRaw.includes('-') && aRaw.includes('-')) {
+        const [hTot, hOn] = hRaw.split('-').map((x) => parseInt(x, 10));
+        const [aTot, aOn] = aRaw.split('-').map((x) => parseInt(x, 10));
+        if (Number.isFinite(hTot)) hs = hTot;
+        if (Number.isFinite(aTot)) asShots = aTot;
+        if (Number.isFinite(hOn) && hst === undefined) hst = hOn;
+        if (Number.isFinite(aOn) && ast === undefined) ast = aOn;
+      } else {
+        const pH = parseInt(hRaw, 10);
+        const pA = parseInt(aRaw, 10);
+        if (Number.isFinite(pH)) hs = pH;
+        if (Number.isFinite(pA)) asShots = pA;
+      }
+    }
+  }
+  return { hs, asShots, hst, ast };
+}
+
+export function parseMatchStatisticsFeedText(rawText: string): {
+  statistics: Array<{ category: string; homeValue: string; awayValue: string }>;
+  hs?: number;
+  asShots?: number;
+  hst?: number;
+  ast?: number;
+} {
+  if (!rawText || typeof rawText !== 'string') {
+    return { statistics: [] };
+  }
+  const sections = rawText.split('~');
+  const statistics: Array<{ category: string; homeValue: string; awayValue: string }> = [];
+  let currentPeriod: 'MATCH' | 'OTHER' | null = null;
+
+  for (const sec of sections) {
+    if (!sec) continue;
+    const pairs = sec.split('¬');
+    let seVal = '';
+    let category = '';
+    let homeValue = '';
+    let awayValue = '';
+
+    for (const p of pairs) {
+      const idx = p.indexOf('÷');
+      if (idx <= 0) continue;
+      const k = p.slice(0, idx);
+      const v = p.slice(idx + 1).trim();
+      if (k === 'SE') seVal = v;
+      else if (k === 'SG') category = v;
+      else if (k === 'SH') homeValue = v;
+      else if (k === 'SI') awayValue = v;
+    }
+
+    if (seVal) {
+      const seLow = seVal.toLowerCase();
+      if (seLow === 'match' || seLow === 'full time') {
+        currentPeriod = 'MATCH';
+      } else {
+        currentPeriod = 'OTHER';
+      }
+    }
+
+    if (currentPeriod === 'OTHER') continue;
+    if (category && (homeValue !== '' || awayValue !== '')) {
+      if (!statistics.some((s) => s.category.toLowerCase() === category.toLowerCase())) {
+        statistics.push({ category, homeValue, awayValue });
+      }
+    }
+  }
+
+  const shots = extractShotsFromStatsArray(statistics);
+  return { statistics, ...shots };
+}
 
 export function convertHistoricalMatchToFixture(m: HistoricalMatch): Fixture {
   const homeScore = m.fthg ?? 0;
@@ -271,6 +365,7 @@ export class FlashscoreScraperService {
 
             if (isFinished && m.homeScore !== undefined && m.awayScore !== undefined) {
               const ftr = m.homeScore > m.awayScore ? 'H' : m.homeScore < m.awayScore ? 'A' : 'D';
+              const shots = extractShotsFromStatsArray(m.statistics);
               historicalMatchesToSave.push({
                 id: `fs_hist_${m.matchId}`,
                 div: code,
@@ -283,6 +378,7 @@ export class FlashscoreScraperService {
                 ftr,
                 hthg: m.homeHtScore !== undefined && Number.isFinite(m.homeHtScore) ? m.homeHtScore : undefined,
                 htag: m.awayHtScore !== undefined && Number.isFinite(m.awayHtScore) ? m.awayHtScore : undefined,
+                ...shots,
               });
               statusUpdates.push({
                 id: `fs_${m.matchId}`,
@@ -368,7 +464,7 @@ export class FlashscoreScraperService {
   /**
    * Map tournament/country string to application LeagueCode
    */
-  private mapToLeagueCode(tournament: string, country: string): { code: LeagueCode; name: string } {
+  public mapToLeagueCode(tournament: string, country: string): { code: LeagueCode; name: string } {
     const cleanedTournament = tournament.replace(/^[A-Z\s]+:\s*/, '').trim();
     const cleanedLower = cleanedTournament.toLowerCase();
     const countryLower = (country || '').toLowerCase();
@@ -876,7 +972,7 @@ export class FlashscoreScraperService {
         }
       }
 
-      // Extract match elements from DOM
+      // Extract match elements from DOM including .event__time for chronological accuracy
       const rawDOMMatches = await page.evaluate(() => {
         const els = Array.from(document.querySelectorAll('.event__match.event__match--static.event__match--twoLine'));
         return els.map((el) => {
@@ -885,11 +981,20 @@ export class FlashscoreScraperService {
           const away = el.querySelector('.event__participant--away')?.textContent?.trim() || '';
           const scoreHome = el.querySelector('.event__score--home')?.textContent?.trim() || '';
           const scoreAway = el.querySelector('.event__score--away')?.textContent?.trim() || '';
-          return { id, home, away, scoreHome, scoreAway };
+          const timeText = el.querySelector('.event__time')?.textContent?.trim() || '';
+          return { id, home, away, scoreHome, scoreAway, timeText };
         });
       }).catch(() => []);
 
       await browser.close().catch(() => {});
+
+      const seasonUrlMatch = seasonUrl.match(/-(\d{4})-(\d{4})\//);
+      const resolvedSeason = seasonUrlMatch
+        ? `${seasonUrlMatch[1]}/${seasonUrlMatch[2]}`
+        : getCurrentSeason();
+      const [seasonStartYearStr, seasonEndYearStr] = resolvedSeason.split('/');
+      const seasonStartYear = parseInt(seasonStartYearStr, 10) || new Date().getUTCFullYear();
+      const seasonEndYear = parseInt(seasonEndYearStr, 10) || seasonStartYear;
 
       for (const m of rawDOMMatches) {
         if (!m.id || !m.home || !m.away) continue;
@@ -897,12 +1002,26 @@ export class FlashscoreScraperService {
         const aScore = parseInt(m.scoreAway, 10);
         if (isNaN(hScore) || isNaN(aScore)) continue;
 
+        let parsedMatchDate: string | null = null;
+        const fullDateMatch = m.timeText.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+        if (fullDateMatch) {
+          parsedMatchDate = `${fullDateMatch[3]}-${fullDateMatch[2].padStart(2, '0')}-${fullDateMatch[1].padStart(2, '0')}`;
+        } else {
+          const shortDateMatch = m.timeText.match(/(\d{1,2})\.(\d{1,2})\./);
+          if (shortDateMatch) {
+            const monthNum = parseInt(shortDateMatch[2], 10);
+            const inferredYear = monthNum >= 7 ? seasonStartYear : seasonEndYear;
+            parsedMatchDate = `${inferredYear}-${shortDateMatch[2].padStart(2, '0')}-${shortDateMatch[1].padStart(2, '0')}`;
+          }
+        }
+        if (!parsedMatchDate) continue;
+
         const ftr = hScore > aScore ? 'H' : hScore < aScore ? 'A' : 'D';
         matches.push({
           id: `fs_hist_${m.id}`,
           div: 'FLASHSCORE',
-          season: getCurrentSeason(),
-          matchDate: normalizeDateStr(getStandardDateStr(new Date())),
+          season: resolvedSeason,
+          matchDate: normalizeDateStr(parsedMatchDate),
           homeTeam: m.home,
           awayTeam: m.away,
           fthg: hScore,
@@ -1001,17 +1120,22 @@ export class FlashscoreScraperService {
 
             if (resultsMatch && resultsMatch[1]) {
               const sections = resultsMatch[1].split('~');
+              const seasonSlugMatch = seasonUrl.match(/-(\d{4})-(\d{4})\//);
+              const urlSeason = seasonSlugMatch
+                ? `${seasonSlugMatch[1]}/${seasonSlugMatch[2]}`
+                : null;
               for (const s of sections) {
                 if (!s.startsWith('AA÷')) continue;
                 const parts = s.split('¬');
                 const data: Record<string, string> = {};
                 for (const p of parts) {
-                  const [k, v] = p.split('÷');
-                  if (k && v !== undefined) data[k] = v;
+                  const sepIdx = p.indexOf('÷');
+                  if (sepIdx > 0) data[p.slice(0, sepIdx)] = p.slice(sepIdx + 1);
                 }
                 const matchId = data['AA'];
                 if (!matchId || seenMatchIds.has(matchId)) continue;
-                if (data['AB'] !== '3' || data['AG'] === undefined || data['AH'] === undefined) continue;
+                const finishedCodes = ['3', '10', '11', '47', '48', '49'];
+                if (!finishedCodes.includes(data['AB'] || '') || data['AG'] === undefined || data['AH'] === undefined) continue;
 
                 const homeTeam = (data['AE'] || '').trim();
                 const awayTeam = (data['AF'] || '').trim();
@@ -1019,10 +1143,17 @@ export class FlashscoreScraperService {
                 const awayScore = parseInt(data['AH'], 10);
                 if (!homeTeam || !awayTeam || isNaN(homeScore) || isNaN(awayScore)) continue;
 
-                seenMatchIds.add(matchId);
                 const ts = parseInt(data['AD'] || '0', 10);
-                const matchDateObj = ts ? new Date(ts * 1000) : new Date();
+                if (!Number.isFinite(ts) || ts <= 0) continue;
+
+                seenMatchIds.add(matchId);
+                const matchDateObj = new Date(ts * 1000);
                 const matchDate = normalizeDateStr(getStandardDateStr(matchDateObj));
+                const inferSeasonFromDate = () => {
+                  const y = matchDateObj.getUTCFullYear();
+                  const m = matchDateObj.getUTCMonth();
+                  return m >= 6 ? `${y}/${y + 1}` : `${y - 1}/${y}`;
+                };
                 const ftr = homeScore > awayScore ? 'H' : homeScore < awayScore ? 'A' : 'D';
                 const htHomeRaw = data['BC'] !== undefined && data['BC'] !== '' ? parseInt(data['BC'], 10) : NaN;
                 const htAwayRaw = data['BD'] !== undefined && data['BD'] !== '' ? parseInt(data['BD'], 10) : NaN;
@@ -1030,7 +1161,7 @@ export class FlashscoreScraperService {
                 historicalMatches.push({
                   id: `fs_hist_${matchId}`,
                   div: leagueCode,
-                  season: getCurrentSeason(),
+                  season: urlSeason || inferSeasonFromDate(),
                   matchDate,
                   homeTeam,
                   awayTeam,
@@ -1131,8 +1262,10 @@ export class FlashscoreScraperService {
           continue;
         }
         seenHistIds.add(m.matchId);
-        const matchDateObj = m.timestamp ? new Date(m.timestamp * 1000) : new Date();
-        const dateStr = normalizeDateStr(getStandardDateStr(matchDateObj));
+        const dateStr =
+          m.timestamp && Number.isFinite(m.timestamp) && m.timestamp > 0
+            ? normalizeDateStr(getStandardDateStr(new Date(m.timestamp * 1000)))
+            : getUtcDateStr(offset);
 
         const homeScore = m.homeScore!;
         const awayScore = m.awayScore!;
@@ -1383,18 +1516,43 @@ export class FlashscoreScraperService {
   }
 
   /**
-   * Prefetches and persists H2H raw feeds for upcoming matches during full sync
+   * Prefetches and persists H2H raw feeds for upcoming matches during sync/prediction prep.
+   * Skips already-fresh H2H caches (parserVersion >= H2H_PARSER_VERSION) and finished matches,
+   * prioritizing top competitions and imminent kickoffs.
    */
-  async prefetchH2HForUpcomingFixtures(upcoming: Fixture[], limit = 30): Promise<number> {
-    if (!isScrapingEnabled()) return 0;
+  async prefetchH2HForUpcomingFixtures(upcoming: Fixture[], limit = 140, concurrency = 6): Promise<number> {
+    if (!isScrapingEnabled() || !upcoming || upcoming.length === 0) return 0;
+
+    const existingH2H = db.getAllPredictionMeasurements();
+    const candidates = upcoming
+      .filter((f) => {
+        if (!f?.id) return false;
+        if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') return false;
+        const cleanId = cleanFixtureId(f.id);
+        if (!cleanId) return false;
+        const cached = existingH2H.get(cleanId) || existingH2H.get(f.id);
+        if (cached && (cached.parserVersion ?? 0) >= H2H_PARSER_VERSION) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const popA = getLeaguePopularityScore(a.league, a.leagueName, a.stage);
+        const popB = getLeaguePopularityScore(b.league, b.leagueName, b.stage);
+        if (popA !== popB) return popB - popA;
+        return getFixtureSortableDateTime(a) - getFixtureSortableDateTime(b);
+      })
+      .slice(0, limit);
+
+    if (candidates.length === 0) return 0;
+
     let count = 0;
-    const targetFixtures = upcoming.slice(0, limit);
-    const batchSize = 5;
-    for (let i = 0; i < targetFixtures.length; i += batchSize) {
-      const slice = targetFixtures.slice(i, i + batchSize);
+    const batchSize = Math.max(1, Math.min(8, concurrency));
+    for (let i = 0; i < candidates.length; i += batchSize) {
+      const slice = candidates.slice(i, i + batchSize);
       const settled = await Promise.allSettled(
         slice.map(async (f) => {
-          const cleanId = f.id.replace(/^fs_/, '').replace(/^hist_/, '').trim();
+          const cleanId = cleanFixtureId(f.id);
           if (!cleanId) return false;
           await this.getMatchHeadToHead(cleanId, f.homeTeam, f.awayTeam);
           return true;
@@ -1405,6 +1563,224 @@ export class FlashscoreScraperService {
       }
     }
     return count;
+  }
+
+  /**
+   * Batch-prefetches tactical summary metadata (missing players, injuries/suspensions, referee, venue)
+   * for imminent unstarted fixtures within the next 48 hours and persists merged `information` in SQLite.
+   */
+  async prefetchTacticalSummariesForUpcomingFixtures(
+    upcoming: Fixture[],
+    limit = 80,
+    concurrency = 6
+  ): Promise<number> {
+    if (!isScrapingEnabled() || !upcoming || upcoming.length === 0) return 0;
+
+    const nowMs = Date.now();
+    const horizonMs = nowMs + 48 * 3600_000;
+    const hasTacticalMetadata = (info?: Array<{ category: string; value: string }>) => {
+      if (!Array.isArray(info) || info.length === 0) return false;
+      const cats = new Set(info.map((x) => String(x?.category || '').toLowerCase()));
+      return cats.has('missing players') || (cats.has('referee') && cats.has('venue'));
+    };
+
+    const candidates = upcoming
+      .filter((f) => {
+        if (!f?.id) return false;
+        if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') return false;
+        if (hasTacticalMetadata(f.information)) return false;
+        const dt = getFixtureSortableDateTime(f);
+        if (Number.isFinite(dt) && dt > horizonMs) return false;
+        return Boolean(cleanFixtureId(f.id));
+      })
+      .sort((a, b) => {
+        const popA = getLeaguePopularityScore(a.league, a.leagueName, a.stage);
+        const popB = getLeaguePopularityScore(b.league, b.leagueName, b.stage);
+        if (popA !== popB) return popB - popA;
+        return getFixtureSortableDateTime(a) - getFixtureSortableDateTime(b);
+      })
+      .slice(0, limit);
+
+    if (candidates.length === 0) return 0;
+
+    const batchSize = Math.max(1, Math.min(8, concurrency));
+    const updatesToPersist: Array<{ id: string; information: Array<{ category: string; value: string }> }> = [];
+
+    for (let i = 0; i < candidates.length; i += batchSize) {
+      const slice = candidates.slice(i, i + batchSize);
+      const settled = await Promise.allSettled(
+        slice.map(async (f) => {
+          const cleanId = cleanFixtureId(f.id);
+          const tactical = await this.getMatchTacticalSummary(cleanId, f.homeTeam, f.awayTeam);
+          if (!tactical || tactical.information.length === 0) return null;
+
+          const existingInfo = Array.isArray(f.information) ? [...f.information] : [];
+          for (const entry of tactical.information) {
+            const existsSame = existingInfo.some(
+              (x) =>
+                x.category.toLowerCase() === entry.category.toLowerCase() &&
+                x.value.toLowerCase() === entry.value.toLowerCase()
+            );
+            if (!existsSame) {
+              existingInfo.push(entry);
+            }
+          }
+          f.information = existingInfo;
+          return { id: f.id, information: existingInfo };
+        })
+      );
+
+      for (const r of settled) {
+        if (r.status === 'fulfilled' && r.value) {
+          updatesToPersist.push(r.value);
+        }
+      }
+    }
+
+    if (updatesToPersist.length > 0) {
+      db.updateUpcomingFixturesInformationBatch(updatesToPersist);
+      loggerService.addLog({
+        level: 'INFO',
+        category: 'SCRAPER',
+        source: 'FlashscoreScraper',
+        message: `Prefetched tactical summaries (absences/referee/venue) for ${updatesToPersist.length}/${candidates.length} imminent fixtures`,
+      });
+    }
+
+    return updatesToPersist.length;
+  }
+
+  /**
+   * Queries Flashscore full-match statistics feed (df_st_1_<cleanId>) with short timeout
+   * bypassing the global circuit breaker so individual missing feeds never stall bulk pipelines.
+   */
+  public async fetchMatchStatisticsFeed(matchId: string): Promise<{
+    statistics: Array<{ category: string; homeValue: string; awayValue: string }>;
+    hs?: number;
+    asShots?: number;
+    hst?: number;
+    ast?: number;
+  } | null> {
+    if (!isScrapingEnabled()) return null;
+    const cleanId = cleanFixtureId(matchId);
+    if (!cleanId) return null;
+
+    const urls = [
+      `${FLASHSCORE_FEED_BASE}/df_st_1_${cleanId}`,
+      `${FLASHSCORE_NINJA_BASE}/df_st_1_${cleanId}`,
+    ];
+
+    for (const url of urls) {
+      let timeout: NodeJS.Timeout | null = null;
+      try {
+        const controller = new AbortController();
+        timeout = setTimeout(() => controller.abort(), 4000);
+        const res = await fetch(url, {
+          headers: {
+            'x-fsign': FSIGN_HEADER,
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+            'Referer': 'https://www.flashscore.com/',
+            'Origin': 'https://www.flashscore.com',
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': '*/*',
+          },
+          signal: controller.signal,
+        });
+        if (!res.ok) continue;
+        const text = await res.text();
+        if (!text || (!text.includes('SG÷') && !text.includes('SH÷'))) continue;
+        const parsed = parseMatchStatisticsFeedText(text);
+        if (parsed.statistics.length > 0) {
+          return parsed;
+        }
+      } catch {
+        // try alternate mirror
+      } finally {
+        if (timeout) {
+          clearTimeout(timeout);
+          timeout = null;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Enriches recent finished matches (last 90d) of teams with upcoming fixtures using df_st_1_ shot telemetry
+   * so ApexEngine's shot-quality xG model activates on live scraped matches.
+   */
+  public async enrichHistoricalShotStatsForUpcomingTeams(
+    upcoming: Fixture[],
+    limit = 70,
+    concurrency = 6
+  ): Promise<number> {
+    if (!isScrapingEnabled() || !upcoming || upcoming.length === 0) return 0;
+
+    const prioritizedUpcoming = upcoming
+      .filter((f) => f.status !== 'FINISHED' && f.status !== 'CANCELLED' && f.status !== 'POSTPONED')
+      .sort((a, b) => {
+        const popA = getLeaguePopularityScore(a.league, a.leagueName, a.stage);
+        const popB = getLeaguePopularityScore(b.league, b.leagueName, b.stage);
+        if (popA !== popB) return popB - popA;
+        return getFixtureSortableDateTime(a) - getFixtureSortableDateTime(b);
+      })
+      .slice(0, 120);
+
+    const teamNames = Array.from(
+      new Set(prioritizedUpcoming.flatMap((f) => [f.homeTeam, f.awayTeam]).filter(Boolean))
+    );
+    if (teamNames.length === 0) return 0;
+
+    const missingTargets = db.getRecentFinishedMatchesMissingShotsForTeams(teamNames, limit);
+    if (missingTargets.length === 0) return 0;
+
+    const updates: Array<{
+      matchId: string;
+      hs?: number;
+      asShots?: number;
+      hst?: number;
+      ast?: number;
+      statistics?: Array<{ category: string; homeValue?: string; awayValue?: string }>;
+    }> = [];
+    const batchSize = Math.max(1, Math.min(8, concurrency));
+
+    for (let i = 0; i < missingTargets.length; i += batchSize) {
+      const slice = missingTargets.slice(i, i + batchSize);
+      const settled = await Promise.allSettled(
+        slice.map(async (item) => {
+          const parsed = await this.fetchMatchStatisticsFeed(item.matchId);
+          if (!parsed || (parsed.hs === undefined && parsed.hst === undefined && parsed.statistics.length === 0)) {
+            return null;
+          }
+          return {
+            matchId: item.matchId,
+            hs: parsed.hs,
+            asShots: parsed.asShots,
+            hst: parsed.hst,
+            ast: parsed.ast,
+            statistics: parsed.statistics,
+          };
+        })
+      );
+      for (const r of settled) {
+        if (r.status === 'fulfilled' && r.value) {
+          updates.push(r.value);
+        }
+      }
+    }
+
+    if (updates.length > 0) {
+      db.updateHistoricalAndScrapedShotStatsBatch(updates);
+      loggerService.addLog({
+        level: 'INFO',
+        category: 'SCRAPER',
+        source: 'FlashscoreScraper',
+        message: `Enriched shot telemetry (df_st_1_) for ${updates.length}/${missingTargets.length} recent finished matches`,
+      });
+    }
+
+    return updates.length;
   }
 
   /**

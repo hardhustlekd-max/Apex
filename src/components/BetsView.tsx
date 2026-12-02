@@ -10,6 +10,7 @@ import {
   Clock,
   Coins,
   Trash2,
+  MinusCircle,
   ChevronDown,
 } from 'lucide-react';
 
@@ -21,7 +22,7 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
   const [bets, setBets] = useState<SlipBet[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLiveSyncing, setIsLiveSyncing] = useState<boolean>(false);
-  const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'WON' | 'LOST'>('ALL');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'WON' | 'LOST' | 'VOID'>('ALL');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const hasLoadedOnceRef = useRef<boolean>(false);
   const isFetchingRef = useRef<boolean>(false);
@@ -180,8 +181,8 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1 p-[0.1875rem] bg-theme-subtle border border-theme-subdued rounded-xl w-fit">
-        {(['ALL', 'PENDING', 'WON', 'LOST'] as const).map((st) => (
+      <div className="flex items-center gap-1 p-[0.1875rem] bg-theme-subtle border border-theme-subdued rounded-xl w-fit flex-wrap">
+        {(['ALL', 'PENDING', 'WON', 'LOST', 'VOID'] as const).map((st) => (
           <button
             key={st}
             type="button"
@@ -302,6 +303,11 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                         <XCircle className="w-3.5 h-3.5" />
                         <span>Lost</span>
                       </Badge>
+                    ) : bet.status === 'VOID' ? (
+                      <Badge variant="default" size="sm">
+                        <MinusCircle className="w-3.5 h-3.5" />
+                        <span>Void</span>
+                      </Badge>
                     ) : (
                       <Badge variant="warning" size="sm">
                         <Clock className="w-3.5 h-3.5" />
@@ -336,8 +342,10 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                         );
                         const isMatchFinished =
                           sel.matchStatus === 'FINISHED' ||
+                          sel.matchStatus === 'CANCELLED' ||
                           legStatus === 'WON' ||
-                          legStatus === 'LOST';
+                          legStatus === 'LOST' ||
+                          legStatus === 'VOID';
                         const isMatchLive = !isMatchFinished && sel.matchStatus === 'LIVE';
                         const { dateStr, timeStr } = formatMatchDateTime(
                           sel.matchDate,
@@ -430,6 +438,11 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                                   <Badge variant="danger" size="xs">
                                     <XCircle className="w-3.5 h-3.5" />
                                     <span>Lost</span>
+                                  </Badge>
+                                ) : legStatus === 'VOID' ? (
+                                  <Badge variant="default" size="xs">
+                                    <MinusCircle className="w-3.5 h-3.5" />
+                                    <span>Void</span>
                                   </Badge>
                                 ) : (
                                   <Badge variant="warning" size="xs">

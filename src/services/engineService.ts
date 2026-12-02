@@ -1175,6 +1175,7 @@ export class EngineService {
       pendingCount: number;
       wonCount: number;
       lostCount: number;
+      voidCount?: number;
       accuracy: number;
       homePicksCount: number;
       drawPicksCount: number;
@@ -1342,19 +1343,45 @@ export class EngineService {
     sqliteBlocked?: boolean;
     calibration?: {
       settledAudit?: {
-        totalPredictions: number;
-        settledCount: number;
-        overallHitRate: number;
-        gatedActionableHitRate: number;
-        gatedActionableCount: number;
-        tierStats?: Record<string, { total: number; hits: number; hitRate: number }>;
+        totalSettled?: number;
+        totalPredictions?: number;
+        settledCount?: number;
+        overallHitRate?: number;
+        gatedActionableHitRate?: number;
+        gatedActionableCount?: number;
+        tipPerformance?: {
+          overallCount: number;
+          overallWon: number;
+          overallHitRate: number;
+          gatedTipPerformance?: {
+            actionableCount: number;
+            actionableWon: number;
+            actionableHitRate: number;
+            eliteCount: number;
+            eliteWon: number;
+            eliteHitRate: number;
+          };
+        };
+        valueAndClv?: {
+          oddsCoverageCount: number;
+          clvSampleCount: number;
+          avgHomeClvPct: number;
+          beatClosingLineRate: number;
+          tipWithOddsCount: number;
+          tipFlatRoiPct: number;
+          bestValueCount: number;
+          bestValueWon: number;
+          bestValueAvgEdge: number;
+          bestValueFlatRoiPct: number;
+        };
       };
       latestWalkForward?: {
         modelVersion: string;
         matchesEvaluated: number;
         createdAt: string;
         summary?: {
-          oneX2?: { logLoss: number; brier: number; ece: number; hitRate: number };
+          oneX2?: { logLoss: number; brierScore?: number; brier?: number; ece: number; hitRate: number };
+          tipPerformance?: { overallCount: number; overallWon: number; overallHitRate: number };
           tipMarket?: { total: number; hits: number; hitRate: number };
         };
       } | null;

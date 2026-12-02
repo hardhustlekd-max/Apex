@@ -18,7 +18,9 @@ import {
   Search,
   MinusCircle,
   Trophy,
+  ChevronDown,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   normalizeDateStr,
   normalizeTimeStr,
@@ -92,7 +94,7 @@ interface EvaluatedImportItem {
   markets?: MarketOption[];
   actualOutcome: 'HOME_WIN' | 'DRAW' | 'AWAY_WIN' | null;
   isCorrect: boolean | null;
-  evaluationState: 'WON' | 'LOST' | 'PENDING';
+  evaluationState: 'WON' | 'LOST' | 'VOID' | 'PENDING';
 }
 
 interface ImportedEvaluationData {
@@ -103,6 +105,7 @@ interface ImportedEvaluationData {
     pendingCount: number;
     wonCount: number;
     lostCount: number;
+    voidCount?: number;
     accuracy: number;
     homePicksCount: number;
     drawPicksCount: number;
@@ -261,9 +264,9 @@ function evaluateImportItemForFilter(
   let allEvaluatedMarkets = marketEval.allEvaluatedMarkets;
 
   if (allEvaluatedMarkets.length === 0 && normalizedImportedTip) {
-    const importedOutcome: MarketOutcomeState = hasScore
+    const importedOutcome: MarketOutcomeState | 'PENDING' = hasScore
       ? evaluateMarketOutcome(normalizedImportedTip, hG, aG)
-      : 'LOST';
+      : 'PENDING';
     const fallbackMarket: EvaluatedMarketDetail = {
       key: normalizedImportedTip,
       name:
@@ -288,13 +291,13 @@ function evaluateImportItemForFilter(
     predictedLabel = fallbackMarket.name;
     pickCategory = importedTipCategory;
     topProb = fallbackMarket.probability;
-    outcomeState = hasScore ? importedOutcome : 'PENDING';
+    outcomeState = importedOutcome;
   } else if (category === 'ALL' && specificMarketKey === 'AUTO' && normalizedImportedTip) {
     // Respect explicit imported pick when viewing All Markets / Best Pick, while keeping allEvaluatedMarkets populated
     const matchedInMarkets = allEvaluatedMarkets.find((m) => m.key === normalizedImportedTip);
-    const importedOutcome: MarketOutcomeState = hasScore
+    const importedOutcome: MarketOutcomeState | 'PENDING' = hasScore
       ? evaluateMarketOutcome(normalizedImportedTip, hG, aG)
-      : 'LOST';
+      : 'PENDING';
     pickKey = normalizedImportedTip;
     predictedLabel =
       item.tipName ||
@@ -302,7 +305,7 @@ function evaluateImportItemForFilter(
       getGenericMarketLabel(normalizedImportedTip, item.homeTeam, item.awayTeam);
     pickCategory = importedTipCategory;
     topProb = Number(item.tipProb || matchedInMarkets?.probability || marketEval.topProb || 0);
-    outcomeState = hasScore ? importedOutcome : 'PENDING';
+    outcomeState = importedOutcome;
   } else {
     if (!marketEval.hasMatch) {
       return null;
@@ -649,6 +652,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
   const [probFilter, setProbFilter] = useState<string>('ALL');
   const [outcomeFilter, setOutcomeFilter] = useState<EvaluationOutcomeFilter>('ALL');
   const [sortMode, setSortMode] = useState<HistorySortMode>('DATE_DESC');
+  const [isFiltersExpanded, setIsFiltersExpanded] = useState<boolean>(false);
 
   // Bottom Pagination & Expanded Match Audit States
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -667,6 +671,13 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     gatedActionableCount: number;
     wfEce?: number;
     wfTipHit?: number;
+    clvSampleCount?: number;
+    avgHomeClvPct?: number;
+    beatClosingLineRate?: number;
+    tipWithOddsCount?: number;
+    tipFlatRoiPct?: number;
+    bestValueCount?: number;
+    bestValueFlatRoiPct?: number;
   } | null>(null);
 
   const fetchHistory = async (showRefreshing = false) => {
@@ -714,13 +725,27 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
         const audit = res.calibration.settledAudit;
         const wf = res.calibration.latestWalkForward?.summary;
         if (audit || wf) {
+          const vClv = audit?.valueAndClv;
           setCalibrationTelemetry({
-            settledCount: audit?.settledCount ?? 0,
-            overallHitRate: audit?.overallHitRate ?? 0,
-            gatedActionableHitRate: audit?.gatedActionableHitRate ?? 0,
-            gatedActionableCount: audit?.gatedActionableCount ?? 0,
+            settledCount: audit?.totalSettled ?? audit?.settledCount ?? 0,
+            overallHitRate: audit?.tipPerformance?.overallHitRate ?? audit?.overallHitRate ?? 0,
+            gatedActionableHitRate:
+              audit?.tipPerformance?.gatedTipPerformance?.actionableHitRate ??
+              audit?.gatedActionableHitRate ??
+              0,
+            gatedActionableCount:
+              audit?.tipPerformance?.gatedTipPerformance?.actionableCount ??
+              audit?.gatedActionableCount ??
+              0,
             wfEce: wf?.oneX2?.ece,
-            wfTipHit: wf?.tipMarket?.hitRate,
+            wfTipHit: wf?.tipPerformance?.overallHitRate ?? wf?.tipMarket?.hitRate,
+            clvSampleCount: vClv?.clvSampleCount,
+            avgHomeClvPct: vClv?.avgHomeClvPct,
+            beatClosingLineRate: vClv?.beatClosingLineRate,
+            tipWithOddsCount: vClv?.tipWithOddsCount,
+            tipFlatRoiPct: vClv?.tipFlatRoiPct,
+            bestValueCount: vClv?.bestValueCount,
+            bestValueFlatRoiPct: vClv?.bestValueFlatRoiPct,
           });
         }
       })
@@ -817,15 +842,18 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     setCurrentPage(1);
   };
 
-  const hasActiveFilters =
-    marketCategory !== 'ALL' ||
-    specificMarket !== 'AUTO' ||
-    selectedLeague !== 'ALL' ||
-    searchQuery.trim() !== '' ||
-    dateFilter !== 'ALL' ||
-    probFilter !== 'ALL' ||
-    outcomeFilter !== 'ALL' ||
-    sortMode !== 'DATE_DESC';
+  const activeFilterCount = [
+    marketCategory !== 'ALL',
+    specificMarket !== 'AUTO',
+    selectedLeague !== 'ALL',
+    searchQuery.trim() !== '',
+    dateFilter !== 'ALL',
+    probFilter !== 'ALL',
+    outcomeFilter !== 'ALL',
+    sortMode !== 'DATE_DESC',
+  ].filter(Boolean).length;
+
+  const hasActiveFilters = activeFilterCount > 0;
 
   // Build available league options from active dataset (database or imported JSON), favorites pinned first
   const leagueOptions = useMemo(() => {
@@ -1220,46 +1248,91 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
         </div>
       </div>
 
-      {/* Redesigned Top Filter Bar: Market Scope Tabs (including Combos) + Full Filter Controls */}
-      <Card surface="elevated" padding="sm" radius="2xl" className="space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-theme-main flex-wrap">
-            <Filter className="w-3.5 h-3.5 text-theme-primary shrink-0" />
-            <span>Market &amp; Evaluation Filters</span>
-            <span className="text-2xs font-normal tabular-nums text-theme-sub">
-              · {activeCategoryLabel} · {totalItems} of {totalRawCount}{' '}
-              {importedEvaluation ? 'imported' : 'historical'} matches
-            </span>
-          </div>
+      {/* Expandable Filter Accordion: Market Scope Tabs (including Combos) + Full Filter Controls */}
+      <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
+        <div
+          className={`w-full min-h-[2.5rem] flex items-center justify-between gap-2 px-3 sm:px-3.5 py-2 select-none transition-colors ${
+            isFiltersExpanded
+              ? 'bg-theme-card-elevated border-b border-theme-subdued'
+              : 'bg-transparent hover:bg-theme-subtle/40'
+          }`}
+        >
+          <button
+            id="history-filters-accordion-toggle"
+            type="button"
+            onClick={() => setIsFiltersExpanded((prev) => !prev)}
+            aria-expanded={isFiltersExpanded}
+            aria-controls="history-filters-accordion-panel"
+            className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-lg py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+          >
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <Filter className="w-3.5 h-3.5 text-theme-primary shrink-0" />
+              <span className="text-xs font-semibold text-theme-main">
+                Market &amp; Evaluation Filters
+              </span>
+              <span className="text-2xs font-normal tabular-nums text-theme-sub truncate">
+                · {activeCategoryLabel} · {totalItems} of {totalRawCount}{' '}
+                {importedEvaluation ? 'imported' : 'historical'} matches
+              </span>
+              {activeFilterCount > 0 && (
+                <Badge variant="accent" size="xs">
+                  {activeFilterCount} active
+                </Badge>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-theme-sub">
+              <span className="hidden sm:inline text-2xs">
+                {isFiltersExpanded ? 'Hide' : 'Expand'}
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-150 ${
+                  isFiltersExpanded ? 'rotate-180 text-theme-primary' : ''
+                }`}
+              />
+            </div>
+          </button>
 
           {hasActiveFilters && (
-              <Button
-                variant="subtle"
-                size="xs"
-                onClick={resetAllFilters}
-                title="Reset all market, search, date, confidence, outcome, and sort filters"
-              >
-                <span>Reset Filters</span>
-              </Button>
+            <Button
+              variant="subtle"
+              size="xs"
+              onClick={resetAllFilters}
+              title="Reset all market, search, date, confidence, outcome, and sort filters"
+            >
+              <span>Reset</span>
+            </Button>
           )}
         </div>
 
-        {/* Market Scope Tabs covering All Markets, Combos, 1X2, Over/Under, Double Chance, BTTS, Team Goals, Specials */}
-        <SegmentedTabs
-          items={marketTabItems}
-          value={marketCategory}
-          onChange={(cat) => {
-            setMarketCategory(cat);
-            setSpecificMarket('AUTO');
-          }}
-          variant="subtle"
-          size="xs"
-          className="w-full"
-          ariaLabel="Filter historical evaluation by market category"
-        />
+        <AnimatePresence initial={false}>
+          {isFiltersExpanded && (
+            <motion.div
+              id="history-filters-accordion-panel"
+              aria-labelledby="history-filters-accordion-toggle"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="p-3 sm:p-3.5 space-y-2.5">
+                {/* Market Scope Tabs covering All Markets, Combos, 1X2, Over/Under, Double Chance, BTTS, Team Goals, Specials */}
+                <SegmentedTabs
+                  items={marketTabItems}
+                  value={marketCategory}
+                  onChange={(cat) => {
+                    setMarketCategory(cat);
+                    setSpecificMarket('AUTO');
+                  }}
+                  variant="subtle"
+                  size="xs"
+                  className="w-full"
+                  ariaLabel="Filter historical evaluation by market category"
+                />
 
-        {/* Responsive 7-Control Filter Matrix (2 balanced rows on desktop) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {/* Responsive 7-Control Filter Matrix (2 balanced rows on desktop) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           {/* Search Team or Match */}
           <div className="space-y-1 sm:col-span-2 lg:col-span-2">
             <label
@@ -1466,7 +1539,11 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
               ]}
             />
           </div>
-        </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </Card>
 
       {/* Imported File Info Strip (when evaluating uploaded JSON) */}
@@ -1507,6 +1584,15 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
               >
                 Missed ({metrics.lostCount})
               </Button>
+              {metrics.voidCount > 0 && (
+                <Button
+                  variant={outcomeFilter === 'VOID' ? 'secondary' : 'subtle'}
+                  size="xs"
+                  onClick={() => setOutcomeFilter('VOID')}
+                >
+                  Void ({metrics.voidCount})
+                </Button>
+              )}
               {metrics.pendingCount > 0 && (
                 <Button
                   variant={outcomeFilter === 'PENDING' ? 'secondary' : 'subtle'}
@@ -1621,6 +1707,50 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                 <strong className="text-theme-success font-semibold">
                   {calibrationTelemetry.wfEce.toFixed(4)}
                 </strong>
+              </span>
+            )}
+            {(calibrationTelemetry.clvSampleCount ?? 0) > 0 && calibrationTelemetry.avgHomeClvPct !== undefined && (
+              <span>
+                CLV:{' '}
+                <strong
+                  className={`font-semibold ${
+                    calibrationTelemetry.avgHomeClvPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
+                  }`}
+                >
+                  {calibrationTelemetry.avgHomeClvPct >= 0 ? '+' : ''}
+                  {calibrationTelemetry.avgHomeClvPct.toFixed(2)}%
+                </strong>{' '}
+                <span className="text-theme-dim">
+                  ({Math.round((calibrationTelemetry.beatClosingLineRate ?? 0) * 100)}% beat)
+                </span>
+              </span>
+            )}
+            {(calibrationTelemetry.tipWithOddsCount ?? 0) > 0 && calibrationTelemetry.tipFlatRoiPct !== undefined && (
+              <span>
+                Tip ROI:{' '}
+                <strong
+                  className={`font-semibold ${
+                    calibrationTelemetry.tipFlatRoiPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
+                  }`}
+                >
+                  {calibrationTelemetry.tipFlatRoiPct >= 0 ? '+' : ''}
+                  {calibrationTelemetry.tipFlatRoiPct.toFixed(1)}%
+                </strong>{' '}
+                <span className="text-theme-dim">({calibrationTelemetry.tipWithOddsCount})</span>
+              </span>
+            )}
+            {(calibrationTelemetry.bestValueCount ?? 0) > 0 && calibrationTelemetry.bestValueFlatRoiPct !== undefined && (
+              <span>
+                +EV ROI:{' '}
+                <strong
+                  className={`font-semibold ${
+                    calibrationTelemetry.bestValueFlatRoiPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
+                  }`}
+                >
+                  {calibrationTelemetry.bestValueFlatRoiPct >= 0 ? '+' : ''}
+                  {calibrationTelemetry.bestValueFlatRoiPct.toFixed(1)}%
+                </strong>{' '}
+                <span className="text-theme-dim">({calibrationTelemetry.bestValueCount})</span>
               </span>
             )}
           </div>

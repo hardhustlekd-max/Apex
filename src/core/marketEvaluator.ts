@@ -38,6 +38,22 @@ export const TRIVIAL_EXTREME_LINES = new Set<string>([
   'AWAY_UNDER_25',
 ]);
 
+export const MODEL_EXCLUDED_TIP_KEYS = new Set<string>([
+  'DOUBLE_CHANCE_12',
+  'DNB_HOME',
+  'DNB_AWAY',
+  'UNDER_45',
+  'OVER_45',
+  'HOME_UNDER_25',
+  'AWAY_UNDER_25',
+  'HOME_OVER_25',
+  'AWAY_OVER_25',
+  'GOALS_ODD',
+  'GOALS_EVEN',
+  'HANDICAP_HOME_MINUS_1',
+  'HANDICAP_AWAY_MINUS_1',
+]);
+
 export function isZeroFiveGoalsKey(rawKey?: string | null): boolean {
   const k = String(rawKey || '').trim().toUpperCase();
   if (!k) return false;
@@ -423,8 +439,10 @@ export function getGenericMarketLabel(key: string, homeTeam = 'Home', awayTeam =
 }
 
 export function getFixtureMarketsForEvaluation(f: Fixture): MarketOption[] {
-  if (f.markets && f.markets.length > 0 && f.markets.some((m) => m.key === 'OVER_25')) {
-    return f.markets.filter((m) => !isZeroFiveGoalsKey(m.key));
+  const hasStoredTotals = Boolean(f.markets?.some((m) => m.key === 'OVER_25'));
+  const hasStoredCombos = Boolean(f.markets?.some((m) => String(m.key || '').startsWith('COMBO_')));
+  if (f.markets && f.markets.length > 0 && hasStoredTotals && hasStoredCombos) {
+    return f.markets.filter((m) => !isZeroFiveGoalsKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12');
   }
   if (f.prediction) {
     try {
@@ -434,7 +452,9 @@ export function getFixtureMarketsForEvaluation(f: Fixture): MarketOption[] {
         f.homeTeam,
         f.awayTeam
       );
-      return (calc.markets || []).filter((m) => !isZeroFiveGoalsKey(m.key));
+      return (calc.markets || []).filter(
+        (m) => !isZeroFiveGoalsKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12'
+      );
     } catch {
       const p = f.prediction;
       const hw = Number(p.homeWinProb ?? 0);
@@ -456,7 +476,7 @@ export function getFixtureMarketsForEvaluation(f: Fixture): MarketOption[] {
     }
   }
   if (f.markets && f.markets.length > 0) {
-    return f.markets.filter((m) => !isZeroFiveGoalsKey(m.key));
+    return f.markets.filter((m) => !isZeroFiveGoalsKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12');
   }
   return [];
 }
@@ -466,19 +486,20 @@ export interface EvaluatedMarketDetail {
   name: string;
   category: Exclude<HistoryMarketCategory, 'ALL'>;
   probability: number;
-  outcome: MarketOutcomeState;
+  outcome: MarketOutcomeState | 'PENDING';
   isCorrect: boolean;
 }
 
 export interface FixtureEvaluationResult {
   hasMatch: boolean;
+  hasScore: boolean;
   hG: number;
   aG: number;
   pickKey: string;
   predictedLabel: string;
   pickCategory: Exclude<HistoryMarketCategory, 'ALL'>;
   topProb: number;
-  outcome: MarketOutcomeState;
+  outcome: MarketOutcomeState | 'PENDING';
   isCorrect: boolean;
   allEvaluatedMarkets: EvaluatedMarketDetail[];
 }
@@ -488,13 +509,22 @@ export function evaluateFixtureForMarketFilter(
   category: HistoryMarketCategory = 'ALL',
   specificMarketKey = 'AUTO'
 ): FixtureEvaluationResult {
-  const hG = f.score?.home ?? 0;
-  const aG = f.score?.away ?? 0;
+  const hasScore =
+    f.score?.home !== undefined &&
+    f.score?.home !== null &&
+    f.score?.away !== undefined &&
+    f.score?.away !== null &&
+    Number.isFinite(Number(f.score.home)) &&
+    Number.isFinite(Number(f.score.away));
+  const hG = hasScore ? Number(f.score!.home) : 0;
+  const aG = hasScore ? Number(f.score!.away) : 0;
   const markets = getFixtureMarketsForEvaluation(f);
 
   const allEvaluatedMarkets: EvaluatedMarketDetail[] = markets.map((m) => {
     const normKey = normalizeMarketKey(m.key);
-    const outcome = evaluateMarketOutcome(normKey, hG, aG);
+    const outcome: MarketOutcomeState | 'PENDING' = hasScore
+      ? evaluateMarketOutcome(normKey, hG, aG)
+      : 'PENDING';
     return {
       key: normKey,
       name: m.name,
@@ -505,16 +535,52 @@ export function evaluateFixtureForMarketFilter(
     };
   });
 
+  const authoritativeTip = f.mostLikelyOutcome || f.prediction?.mostLikelyOutcome;
+  const authKey = authoritativeTip?.marketKey ? normalizeMarketKey(authoritativeTip.marketKey) : '';
+  const canHonorAuthoritativeTip = Boolean(
+    authKey &&
+      !MODEL_EXCLUDED_TIP_KEYS.has(authKey) &&
+      !isZeroFiveGoalsKey(authKey)
+  );
+
   if (allEvaluatedMarkets.length === 0) {
+    if (category === 'ALL' && (!specificMarketKey || specificMarketKey === 'AUTO') && canHonorAuthoritativeTip && authoritativeTip) {
+      const outcome: MarketOutcomeState | 'PENDING' = hasScore
+        ? evaluateMarketOutcome(authKey, hG, aG)
+        : 'PENDING';
+      const detail: EvaluatedMarketDetail = {
+        key: authKey,
+        name: authoritativeTip.selection || getGenericMarketLabel(authKey, f.homeTeam, f.awayTeam),
+        category: getHistoryMarketCategory(authKey),
+        probability: Number(authoritativeTip.probability ?? 0),
+        outcome,
+        isCorrect: outcome === 'WON',
+      };
+      return {
+        hasMatch: true,
+        hasScore,
+        hG,
+        aG,
+        pickKey: authKey,
+        predictedLabel: detail.name,
+        pickCategory: detail.category,
+        topProb: detail.probability,
+        outcome,
+        isCorrect: outcome === 'WON',
+        allEvaluatedMarkets: [detail],
+      };
+    }
+
     return {
       hasMatch: false,
+      hasScore,
       hG,
       aG,
       pickKey: 'N/A',
       predictedLabel: 'N/A',
       pickCategory: '1X2',
       topProb: 0,
-      outcome: 'LOST',
+      outcome: hasScore ? 'LOST' : 'PENDING',
       isCorrect: false,
       allEvaluatedMarkets: [],
     };
@@ -525,15 +591,66 @@ export function evaluateFixtureForMarketFilter(
   if (specificMarketKey && specificMarketKey !== 'AUTO') {
     const targetKey = normalizeMarketKey(specificMarketKey);
     selected = allEvaluatedMarkets.find((m) => m.key === targetKey);
-  } else {
-    let pool =
-      category === 'ALL'
-        ? allEvaluatedMarkets.filter((m) => !TRIVIAL_EXTREME_LINES.has(String(m.key)))
-        : allEvaluatedMarkets.filter((m) => m.category === category);
-
-    if (pool.length === 0 && category === 'ALL') {
-      pool = allEvaluatedMarkets;
+  } else if (category === 'ALL') {
+    if (canHonorAuthoritativeTip && authoritativeTip) {
+      selected = allEvaluatedMarkets.find((m) => m.key === authKey);
+      if (!selected) {
+        const outcome: MarketOutcomeState | 'PENDING' = hasScore
+          ? evaluateMarketOutcome(authKey, hG, aG)
+          : 'PENDING';
+        selected = {
+          key: authKey,
+          name: authoritativeTip.selection || getGenericMarketLabel(authKey, f.homeTeam, f.awayTeam),
+          category: getHistoryMarketCategory(authKey),
+          probability: Number(authoritativeTip.probability ?? 0),
+          outcome,
+          isCorrect: outcome === 'WON',
+        };
+      }
     }
+
+    if (!selected) {
+      let pool = allEvaluatedMarkets.filter(
+        (m) => !MODEL_EXCLUDED_TIP_KEYS.has(String(m.key)) && !isZeroFiveGoalsKey(String(m.key))
+      );
+      if (pool.length === 0) {
+        pool = allEvaluatedMarkets.filter((m) => !TRIVIAL_EXTREME_LINES.has(String(m.key)));
+      }
+      if (pool.length === 0) {
+        pool = allEvaluatedMarkets;
+      }
+      if (pool.length > 0) {
+        selected = pool.reduce((best, cur) =>
+          cur.probability > best.probability ? cur : best
+        );
+      }
+    }
+  } else if (category === 'DOUBLE_CHANCE') {
+    const dcCore = allEvaluatedMarkets.filter(
+      (m) => m.key === 'DOUBLE_CHANCE_1X' || m.key === 'DOUBLE_CHANCE_X2'
+    );
+    const pool =
+      dcCore.length > 0
+        ? dcCore
+        : allEvaluatedMarkets.filter(
+            (m) => m.category === 'DOUBLE_CHANCE' && m.key !== 'DOUBLE_CHANCE_12'
+          );
+    if (pool.length > 0) {
+      selected = pool.reduce((best, cur) =>
+        cur.probability > best.probability ? cur : best
+      );
+    }
+  } else {
+    const cleanPool = allEvaluatedMarkets.filter(
+      (m) =>
+        m.category === category &&
+        !MODEL_EXCLUDED_TIP_KEYS.has(String(m.key)) &&
+        !isZeroFiveGoalsKey(String(m.key))
+    );
+    const pool =
+      cleanPool.length > 0
+        ? cleanPool
+        : allEvaluatedMarkets.filter((m) => m.category === category);
 
     if (pool.length > 0) {
       selected = pool.reduce((best, cur) =>
@@ -545,13 +662,14 @@ export function evaluateFixtureForMarketFilter(
   if (!selected) {
     return {
       hasMatch: false,
+      hasScore,
       hG,
       aG,
       pickKey: specificMarketKey || 'N/A',
       predictedLabel: getGenericMarketLabel(specificMarketKey, f.homeTeam, f.awayTeam),
       pickCategory: category === 'ALL' ? '1X2' : category,
       topProb: 0,
-      outcome: 'LOST',
+      outcome: hasScore ? 'LOST' : 'PENDING',
       isCorrect: false,
       allEvaluatedMarkets,
     };
@@ -559,6 +677,7 @@ export function evaluateFixtureForMarketFilter(
 
   return {
     hasMatch: true,
+    hasScore,
     hG,
     aG,
     pickKey: String(selected.key),

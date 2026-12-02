@@ -155,6 +155,7 @@ export function disableSqliteManually(options?: { persist?: boolean }): SqliteGa
   }
   sqliteManualEnabled = false;
   disableScrapingManually();
+  notifySqliteCloseHooks();
   closeSqliteDb();
   isSchemaInitialized = false;
   notifyDbMutation();
@@ -824,6 +825,7 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
       elo_spread_iqr REAL NOT NULL DEFAULT 0.0,
       matches_evaluated INTEGER NOT NULL DEFAULT 0,
       temperature_alpha REAL NOT NULL DEFAULT 1.0,
+      dixon_coles_rho REAL,
       is_fallback INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
@@ -888,7 +890,7 @@ export function initSqliteSchema(): void {
     } catch {}
     try {
       db.exec("ALTER TABLE upcoming_fixtures ADD COLUMN timestamp INTEGER;");
-      db.exec("UPDATE upcoming_fixtures SET timestamp = CAST(strftime('%s', match_date || ' ' || kick_off_time || ':00') AS INTEGER) WHERE timestamp IS NULL AND kick_off_time LIKE '%:%';");
+      db.exec("UPDATE upcoming_fixtures SET timestamp = CAST(strftime('%s', match_date || ' ' || substr(kick_off_time, 1, 5) || ':00') AS INTEGER) WHERE timestamp IS NULL AND kick_off_time GLOB '[0-2][0-9]:[0-5][0-9]*' AND match_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]';");
     } catch {}
     try {
       db.exec("ALTER TABLE upcoming_fixtures ADD COLUMN league_url TEXT;");
@@ -927,7 +929,7 @@ export function initSqliteSchema(): void {
         if (!predCols.map(c => c.name).includes('timestamp')) {
           console.log('[SQLite] Migrating predictions: Adding timestamp column');
           db.exec("ALTER TABLE predictions ADD COLUMN timestamp INTEGER;");
-          db.exec("UPDATE predictions SET timestamp = CAST(strftime('%s', match_date || ' ' || kick_off_time || ':00') AS INTEGER) WHERE timestamp IS NULL AND kick_off_time LIKE '%:%';");
+          db.exec("UPDATE predictions SET timestamp = CAST(strftime('%s', match_date || ' ' || substr(kick_off_time, 1, 5) || ':00') AS INTEGER) WHERE timestamp IS NULL AND kick_off_time GLOB '[0-2][0-9]:[0-5][0-9]*' AND match_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]';");
         }
       }
     } catch (migErr: any) {
@@ -943,6 +945,14 @@ export function initSqliteSchema(): void {
       }
       if (!columnNames.includes('statistics_json')) {
         db.exec("ALTER TABLE flashscore_scraped_matches ADD COLUMN statistics_json TEXT;");
+      }
+    } catch {}
+
+    // Ensure league_volatility has dixon_coles_rho column
+    try {
+      const volCols = db.prepare("PRAGMA table_info(league_volatility)").all() as any[];
+      if (!volCols.some((c) => c.name === 'dixon_coles_rho')) {
+        db.exec("ALTER TABLE league_volatility ADD COLUMN dixon_coles_rho REAL;");
       }
     } catch {}
 
@@ -1063,6 +1073,14 @@ export function getSqliteDbStats(): {
 
   const totalSize = sizeBytes + walSizeBytes;
 
+  let actualJournalMode = sqliteManualEnabled ? 'DELETE' : 'BLOCKED';
+  if (sqliteManualEnabled && rawDbInstance) {
+    try {
+      const jm = rawDbInstance.pragma('journal_mode', { simple: true });
+      if (jm) actualJournalMode = String(jm).toUpperCase();
+    } catch {}
+  }
+
   return {
     path: DB_PATH,
     dbExists,
@@ -1070,13 +1088,29 @@ export function getSqliteDbStats(): {
     initialized: Boolean(sqliteManualEnabled && rawDbInstance && isSchemaInitialized),
     sizeBytes: totalSize,
     sizeMB: Number((totalSize / (1024 * 1024)).toFixed(2)),
-    journalMode: sqliteManualEnabled ? 'WAL' : 'BLOCKED',
+    journalMode: actualJournalMode,
     tableCounts,
     walSizeBytes,
   };
 }
 
+const sqliteCloseHooks = new Set<() => void>();
+
+export function registerSqliteCloseHook(fn: () => void): () => void {
+  sqliteCloseHooks.add(fn);
+  return () => sqliteCloseHooks.delete(fn);
+}
+
+function notifySqliteCloseHooks(): void {
+  for (const fn of sqliteCloseHooks) {
+    try {
+      fn();
+    } catch {}
+  }
+}
+
 export function closeSqliteDb(): void {
+  notifySqliteCloseHooks();
   if (rawDbInstance) {
     try {
       rawDbInstance.pragma('wal_checkpoint(TRUNCATE)');

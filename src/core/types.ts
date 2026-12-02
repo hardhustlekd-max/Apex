@@ -398,6 +398,7 @@ export interface LeagueVolatilityRecord {
   elo_spread_iqr: number;
   matches_evaluated: number;
   temperature_alpha?: number;
+  dixon_coles_rho?: number;
   is_fallback?: boolean;
   updated_at?: string;
 }
@@ -413,6 +414,7 @@ export interface VolatilityCalibrationContext {
   monteCarloSigma: number;
   minEvThreshold: number;
   kellyFraction: number;
+  dixonColesRho?: number;
   isFallback: boolean;
 }
 
@@ -807,7 +809,7 @@ export interface BetSelection {
   matchDate?: string;
   kickOffTime?: string;
   timestamp?: number;
-  status?: 'PENDING' | 'WON' | 'LOST';
+  status?: 'PENDING' | 'WON' | 'LOST' | 'VOID';
   matchStatus?: 'SCHEDULED' | 'LIVE' | 'FINISHED' | 'CANCELLED' | 'POSTPONED';
   minute?: number;
   score?: { home: number; away: number };
@@ -819,7 +821,7 @@ export interface SlipBet {
   totalOdds: number;
   potentialWin: number;
   currency: 'Birr';
-  status: 'PENDING' | 'WON' | 'LOST';
+  status: 'PENDING' | 'WON' | 'LOST' | 'VOID';
   selections: BetSelection[];
   placedAt: string;
   evaluatedAt?: string;

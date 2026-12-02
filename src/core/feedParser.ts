@@ -91,12 +91,35 @@ export function extractTeamCategory(name?: string): TeamCategory {
   return 'SENIOR';
 }
 
+const EXTRA_LATIN_CHAR_MAP: Record<string, string> = {
+  ø: 'o',
+  ł: 'l',
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  đ: 'd',
+  ð: 'd',
+  þ: 'th',
+  ı: 'i',
+};
+
+export function foldLatinAccents(input?: string): string {
+  if (!input) return '';
+  return String(input)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[øłßæœđðþıØŁÆŒĐÐÞİ]/g, (ch) => {
+      const mapped = EXTRA_LATIN_CHAR_MAP[ch.toLowerCase()];
+      return mapped ? (ch === ch.toUpperCase() && ch !== 'ß' ? mapped.toUpperCase() : mapped) : ch;
+    });
+}
+
 function normCompactTeam(name?: string): string {
-  return (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return foldLatinAccents(name).toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
 function normSpacedTeam(name?: string): string {
-  return (name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  return foldLatinAccents(name).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function normCoreTeam(name?: string): string {
@@ -328,7 +351,10 @@ export function parseFeedText(feedText: string): ScrapedRawMatch[] {
     if (!section) continue;
 
     if (section.startsWith('ZA÷')) {
-      // Tournament header section
+      // Tournament header section — reset previous header metadata to prevent bleed across groups
+      currentTournament = 'Football Competition';
+      currentCountry = 'International';
+      currentLeagueUrl = '';
       currentTournamentId = '';
       currentTournamentStageId = '';
       currentTournamentTemplateId = '';
@@ -369,27 +395,37 @@ export function parseFeedText(feedText: string): ScrapedRawMatch[] {
           case 'AA':
             matchData.matchId = val;
             break;
-          case 'AD':
-            matchData.timestamp = parseInt(val, 10);
+          case 'AD': {
+            const parsedTs = parseInt(val, 10);
+            if (Number.isFinite(parsedTs) && parsedTs > 0) matchData.timestamp = parsedTs;
             break;
+          }
           case 'AE':
             matchData.homeTeam = val;
             break;
           case 'AF':
             matchData.awayTeam = val;
             break;
-          case 'AG':
-            matchData.homeScore = parseInt(val, 10);
+          case 'AG': {
+            const parsedHg = parseInt(val, 10);
+            if (Number.isFinite(parsedHg) && parsedHg >= 0) matchData.homeScore = parsedHg;
             break;
-          case 'AH':
-            matchData.awayScore = parseInt(val, 10);
+          }
+          case 'AH': {
+            const parsedAg = parseInt(val, 10);
+            if (Number.isFinite(parsedAg) && parsedAg >= 0) matchData.awayScore = parsedAg;
             break;
-          case 'BC':
-            matchData.homeHtScore = parseInt(val, 10);
+          }
+          case 'BC': {
+            const parsedHth = parseInt(val, 10);
+            if (Number.isFinite(parsedHth) && parsedHth >= 0) matchData.homeHtScore = parsedHth;
             break;
-          case 'BD':
-            matchData.awayHtScore = parseInt(val, 10);
+          }
+          case 'BD': {
+            const parsedHta = parseInt(val, 10);
+            if (Number.isFinite(parsedHta) && parsedHta >= 0) matchData.awayHtScore = parsedHta;
             break;
+          }
           case 'AB':
             matchData.statusCode = val;
             break;
@@ -424,7 +460,8 @@ export function parseFeedText(feedText: string): ScrapedRawMatch[] {
             break;
           case 'DE': {
             const matchMinute = val.split('+')[0];
-            matchData.minute = parseInt(matchMinute, 10);
+            const parsedMin = parseInt(matchMinute, 10);
+            if (Number.isFinite(parsedMin) && parsedMin >= 0) matchData.minute = parsedMin;
             break;
           }
           // Support for direct statistic keys from Flashscore feeds
@@ -621,7 +658,8 @@ export function parseHeadToHeadFeedText(
       if (isNaN(hG) || isNaN(aG)) continue;
 
       const timestamp = parseInt(d['KC'] || '0', 10);
-      const matchDateObj = timestamp > 0 ? new Date(timestamp * 1000) : new Date();
+      if (!Number.isFinite(timestamp) || timestamp <= 0) continue;
+      const matchDateObj = new Date(timestamp * 1000);
       const dateStr = normalizeDateStr(getStandardDateStr(matchDateObj));
       const competition = d['KF'] || 'League';
       if (isSimulationLeague(undefined, competition, undefined, undefined, undefined, rawHome, rawAway)) {

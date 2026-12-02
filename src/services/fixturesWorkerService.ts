@@ -362,9 +362,10 @@ function computePrecomputedFields(
   if (hasStoredCombos && hasStoredTotals && f.markets) {
     resolvedMarkets = f.markets.filter((m) => !isZeroFiveGoalsKey(m.key) && m.key !== 'DOUBLE_CHANCE_12');
   } else {
+    const activeSettings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
     const calc = ApexEngine.calculateMarkets(
       pred,
-      DEFAULT_ENGINE_SETTINGS,
+      activeSettings,
       f.homeTeam,
       f.awayTeam,
       f.marketOdds || pred.marketOdds
@@ -1763,17 +1764,19 @@ class FixturesWorkerService {
       }
       const { slimFixture } = buildSlimFixture(m, m.timestamp);
       const hasStoredOverUnder = Array.isArray(m.markets) && m.markets.some((mk) => mk.key === 'OVER_25');
+      const hasStoredCombos = Array.isArray(m.markets) && m.markets.some((mk) => String(mk.key || '').startsWith('COMBO_'));
+      const activeSettings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
       const rawMarketsSource =
-        m.markets && m.markets.length > 0 && hasStoredOverUnder
+        m.markets && m.markets.length > 0 && hasStoredOverUnder && hasStoredCombos
           ? m.markets
           : ApexEngine.calculateMarkets(
               m.prediction,
-              DEFAULT_ENGINE_SETTINGS,
+              activeSettings,
               m.homeTeam,
               m.awayTeam,
               m.marketOdds || m.prediction.marketOdds
             ).markets;
-      const rawMarkets = (rawMarketsSource || []).filter((mk) => !isZeroFiveGoalsKey(mk.key));
+      const rawMarkets = (rawMarketsSource || []).filter((mk) => !isZeroFiveGoalsKey(mk.key) && mk.key !== 'DOUBLE_CHANCE_12');
       if (rawMarkets.length > 0) {
         slimFixture.markets = rawMarkets.map((mk) => ({
           key: mk.key,

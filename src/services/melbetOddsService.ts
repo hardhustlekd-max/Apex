@@ -1,5 +1,5 @@
 import { Fixture, MarketKey, ScrapedMarketOdds } from '../core/types.js';
-import { teamMatchScore } from '../core/feedParser.js';
+import { foldLatinAccents, teamMatchScore } from '../core/feedParser.js';
 import { isSimulationLeague } from '../core/leagueMapper.js';
 import { isZeroFiveGoalsKey } from '../core/marketEvaluator.js';
 import { db } from '../core/db.js';
@@ -371,13 +371,20 @@ export class MelbetOddsService {
 
     // Step 2: Query Web_SearchZip by Home team, then cleaned Home / Away token if needed
     if (!matched) {
+      const cleanHome = cleanSearchQuery(lookup.homeTeam);
+      const cleanAway = cleanSearchQuery(lookup.awayTeam);
+      const foldedHome = foldLatinAccents(cleanHome);
+      const foldedAway = foldLatinAccents(cleanAway);
       const queries = Array.from(
         new Set(
           [
-            cleanSearchQuery(lookup.homeTeam),
+            cleanHome,
+            foldedHome,
             lookup.homeTeam.trim(),
             pickLongestToken(lookup.homeTeam),
-            cleanSearchQuery(lookup.awayTeam),
+            foldLatinAccents(pickLongestToken(lookup.homeTeam)),
+            cleanAway,
+            foldedAway,
           ].filter((q) => q.length >= 3)
         )
       );
@@ -757,6 +764,51 @@ export class MelbetOddsService {
     return this.parseGameZipToOdds(gz.Value, resolved.gameId, lookup);
   }
 
+  public getOddsTtlMsForFixture(info?: {
+    matchDate?: string;
+    kickOffTime?: string;
+    timestamp?: number;
+    status?: string;
+  }): number {
+    if (info?.status === 'LIVE') {
+      return 30 * 60_000;
+    }
+    let kickoffMs: number | null = null;
+    if (info?.timestamp && Number.isFinite(info.timestamp) && info.timestamp > 0) {
+      kickoffMs = info.timestamp > 1e11 ? info.timestamp : info.timestamp * 1000;
+    } else if (info?.matchDate && /^\d{4}-\d{2}-\d{2}/.test(info.matchDate)) {
+      const timeStr = info.kickOffTime && /^\d{1,2}:\d{2}/.test(info.kickOffTime)
+        ? `${info.kickOffTime.padStart(5, '0')}:00.000Z`
+        : '12:00:00.000Z';
+      const parsed = Date.parse(`${info.matchDate.slice(0, 10)}T${timeStr}`);
+      if (Number.isFinite(parsed)) kickoffMs = parsed;
+    }
+
+    if (kickoffMs === null) {
+      return 2 * 60 * 60_000;
+    }
+    const msUntilKickoff = kickoffMs - Date.now();
+    if (msUntilKickoff < 6 * 60 * 60_000) {
+      return 30 * 60_000;
+    }
+    if (msUntilKickoff < 24 * 60 * 60_000) {
+      return 2 * 60 * 60_000;
+    }
+    return 6 * 60 * 60_000;
+  }
+
+  public isCachedOddsExpired(
+    cached: ScrapedMarketOdds | null | undefined,
+    fixtureInfo?: { matchDate?: string; kickOffTime?: string; timestamp?: number; status?: string }
+  ): boolean {
+    if (!cached || cached.provider !== 'MELBET') return true;
+    const rawTs = cached.oddsUpdatedAt || cached.fetchedAt;
+    const fetchedMs = rawTs ? Date.parse(rawTs) : NaN;
+    if (!Number.isFinite(fetchedMs)) return true;
+    const ttlMs = this.getOddsTtlMsForFixture(fixtureInfo);
+    return Date.now() - fetchedMs >= ttlMs;
+  }
+
   /**
    * Fetches all-markets decimal odds for a match from Melbet's pre-match/live API,
    * computes vig-removed market-implied probabilities, and persists results in SQLite.
@@ -780,7 +832,17 @@ export class MelbetOddsService {
 
     if (!options?.forceRefresh) {
       const cached = db.getMatchOddsCache(cleanId);
-      if (cached && cached.provider === 'MELBET' && (cached.homeOdds || cached.over25Odds || (cached.marketOddsByKey && Object.keys(cached.marketOddsByKey).length > 0))) {
+      if (
+        cached &&
+        cached.provider === 'MELBET' &&
+        (cached.homeOdds || cached.over25Odds || (cached.marketOddsByKey && Object.keys(cached.marketOddsByKey).length > 0)) &&
+        !this.isCachedOddsExpired(cached, {
+          matchDate: options?.matchDate,
+          kickOffTime: options?.kickOffTime,
+          timestamp: options?.timestamp,
+          status: options?.status,
+        })
+      ) {
         return cached;
       }
     }
@@ -849,7 +911,7 @@ export class MelbetOddsService {
       if (!result) return null;
 
       if (!options?.skipDbSave) {
-        db.saveMatchOddsCache(cleanId, result);
+        return db.saveMatchOddsCache(cleanId, result) || result;
       }
 
       return result;
@@ -860,8 +922,8 @@ export class MelbetOddsService {
 
   /**
    * Prefetches and persists Melbet pre-match market odds across all market types into SQLite
-   * (match_odds_cache & upcoming_fixtures) during Full Sync & Prediction updates,
-   * prioritizing popular competitions and imminent fixtures.
+   * (match_odds_cache & upcoming_fixtures) with tiered kickoff-proximity TTL refreshes so
+   * closing/opening line steam deltas populate accurately prior to kickoff.
    */
   async prefetchOddsForUpcomingFixtures(
     upcoming: Fixture[],
@@ -871,6 +933,7 @@ export class MelbetOddsService {
     if (!isScrapingEnabled() || !upcoming || upcoming.length === 0) return 0;
 
     const existingOddsMap = db.getAllMatchOddsCache();
+    const nowMs = Date.now();
 
     // Hydrate any already-cached Melbet odds onto incoming fixtures first
     for (const f of upcoming) {
@@ -884,27 +947,55 @@ export class MelbetOddsService {
     }
 
     const candidates = upcoming
-      .filter((f) => {
-        if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') return false;
+      .map((f) => {
+        if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') return null;
         const cleanId = f.id.replace(/^fs_/, '').replace(/^hist_/, '').trim();
-        if (!cleanId) return false;
+        if (!cleanId) return null;
+
+        // Skip past-kickoff non-LIVE matches (>15m after scheduled kickoff)
+        if (f.status !== 'LIVE') {
+          let koMs: number | null = null;
+          if (f.timestamp && Number.isFinite(f.timestamp) && f.timestamp > 0) {
+            koMs = f.timestamp > 1e11 ? f.timestamp : f.timestamp * 1000;
+          } else if (f.matchDate && /^\d{4}-\d{2}-\d{2}$/.test(f.matchDate) && f.kickOffTime && /^\d{2}:\d{2}/.test(f.kickOffTime)) {
+            const parsed = Date.parse(`${f.matchDate}T${f.kickOffTime.slice(0, 5)}:00.000Z`);
+            if (Number.isFinite(parsed)) koMs = parsed;
+          }
+          if (koMs !== null && nowMs - koMs > 15 * 60_000) {
+            return null;
+          }
+        }
+
         const existing = existingOddsMap.get(cleanId) || existingOddsMap.get(f.id);
-        return !existing || existing.provider !== 'MELBET';
+        const isMissing = !existing || existing.provider !== 'MELBET';
+        const isExpired = !isMissing && this.isCachedOddsExpired(existing, {
+          matchDate: f.matchDate,
+          kickOffTime: f.kickOffTime,
+          timestamp: f.timestamp,
+          status: f.status,
+        });
+        if (!isMissing && !isExpired) return null;
+        return { fixture: f, isMissing };
       })
+      .filter((x): x is { fixture: Fixture; isMissing: boolean } => Boolean(x))
       .sort((a, b) => {
-        const pa = getLeaguePriority(a.league, a.leagueName);
-        const pb = getLeaguePriority(b.league, b.leagueName);
+        // Prioritize missing odds before TTL refreshes, then popularity, then kickoff imminence
+        if (a.isMissing !== b.isMissing) return a.isMissing ? -1 : 1;
+        const pa = getLeaguePriority(a.fixture.league, a.fixture.leagueName);
+        const pb = getLeaguePriority(b.fixture.league, b.fixture.leagueName);
         if (pa !== pb) return pb - pa;
-        const da = `${a.matchDate} ${a.kickOffTime}`;
-        const dbDate = `${b.matchDate} ${b.kickOffTime}`;
+        const da = `${a.fixture.matchDate} ${a.fixture.kickOffTime}`;
+        const dbDate = `${b.fixture.matchDate} ${b.fixture.kickOffTime}`;
         return da.localeCompare(dbDate);
       })
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((x) => x.fixture);
 
-    if (candidates.length === 0) return existingOddsMap.size;
+    if (candidates.length === 0) return 0;
 
     let fetchedCount = 0;
     const savedBatch: Array<{ fixtureId: string; odds: ScrapedMarketOdds }> = [];
+    const candidateByCleanId = new Map<string, Fixture>();
     const safeConcurrency = Math.max(1, Math.min(8, concurrency));
 
     for (let i = 0; i < candidates.length; i += safeConcurrency) {
@@ -930,6 +1021,7 @@ export class MelbetOddsService {
       for (const { fixture, cleanId, odds } of results) {
         if (odds) {
           fixture.marketOdds = odds;
+          candidateByCleanId.set(cleanId, fixture);
           savedBatch.push({ fixtureId: cleanId, odds });
           fetchedCount++;
         }
@@ -937,7 +1029,13 @@ export class MelbetOddsService {
     }
 
     if (savedBatch.length > 0) {
-      db.saveMatchOddsBatch(savedBatch);
+      const mergedMap = db.saveMatchOddsBatch(savedBatch);
+      for (const [cleanId, mergedOdds] of mergedMap.entries()) {
+        const target = candidateByCleanId.get(cleanId);
+        if (target) {
+          target.marketOdds = mergedOdds;
+        }
+      }
     }
 
     loggerService.addLog({

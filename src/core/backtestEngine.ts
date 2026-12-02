@@ -104,6 +104,19 @@ export interface WalkForwardRealModelReport {
   };
 }
 
+export interface ValueAndClvMetrics {
+  oddsCoverageCount: number;
+  clvSampleCount: number;
+  avgHomeClvPct: number;
+  beatClosingLineRate: number;
+  tipWithOddsCount: number;
+  tipFlatRoiPct: number;
+  bestValueCount: number;
+  bestValueWon: number;
+  bestValueAvgEdge: number;
+  bestValueFlatRoiPct: number;
+}
+
 export interface SettledPredictionsAuditReport {
   createdAt: string;
   totalSettled: number;
@@ -128,6 +141,7 @@ export interface SettledPredictionsAuditReport {
     gatedTipPerformance: GatedTipPerformanceSummary;
     byCategory: Array<{ category: string; count: number; won: number; hitRate: number }>;
   };
+  valueAndClv: ValueAndClvMetrics;
 }
 
 interface BinarySample {
@@ -287,6 +301,18 @@ export function auditSettledPredictions(options?: {
       ...summarizeConvictionTiers([]),
       byCategory: [],
     },
+    valueAndClv: {
+      oddsCoverageCount: 0,
+      clvSampleCount: 0,
+      avgHomeClvPct: 0,
+      beatClosingLineRate: 0,
+      tipWithOddsCount: 0,
+      tipFlatRoiPct: 0,
+      bestValueCount: 0,
+      bestValueWon: 0,
+      bestValueAvgEdge: 0,
+      bestValueFlatRoiPct: 0,
+    },
   };
 
   if (!isSqliteEnabled()) return emptyReport;
@@ -335,10 +361,86 @@ export function auditSettledPredictions(options?: {
   const tipConvictionItems: Array<{ tier: ConvictionTier; prob: number; won: boolean }> = [];
   const categoryCounters = new Map<string, { count: number; won: number }>();
 
+  let oddsCoverageCount = 0;
+  let clvSampleCount = 0;
+  let clvPctSum = 0;
+  let clvBeatCount = 0;
+  let tipWithOddsCount = 0;
+  let tipFlatProfitSum = 0;
+  let bestValueCount = 0;
+  let bestValueWon = 0;
+  let bestValueEdgeSum = 0;
+  let bestValueProfitSum = 0;
+
+  const resolveMarketOddsForKey = (f: Fixture, key: string): number | undefined => {
+    const odds = f.marketOdds || f.prediction?.marketOdds;
+    if (odds && odds.provider === 'MELBET') {
+      const fromMap = odds.marketOddsByKey?.[key as MarketKey];
+      if (fromMap && fromMap > 1.01) return fromMap;
+      switch (key) {
+        case 'HOME_WIN': if (odds.homeOdds && odds.homeOdds > 1.01) return odds.homeOdds; break;
+        case 'DRAW': if (odds.drawOdds && odds.drawOdds > 1.01) return odds.drawOdds; break;
+        case 'AWAY_WIN': if (odds.awayOdds && odds.awayOdds > 1.01) return odds.awayOdds; break;
+        case 'DOUBLE_CHANCE_1X': if (odds.dc1XOdds && odds.dc1XOdds > 1.01) return odds.dc1XOdds; break;
+        case 'DOUBLE_CHANCE_X2': if (odds.dcX2Odds && odds.dcX2Odds > 1.01) return odds.dcX2Odds; break;
+        case 'DOUBLE_CHANCE_12': if (odds.dc12Odds && odds.dc12Odds > 1.01) return odds.dc12Odds; break;
+        case 'DNB_HOME': if (odds.dnbHomeOdds && odds.dnbHomeOdds > 1.01) return odds.dnbHomeOdds; break;
+        case 'DNB_AWAY': if (odds.dnbAwayOdds && odds.dnbAwayOdds > 1.01) return odds.dnbAwayOdds; break;
+        case 'OVER_15': if (odds.over15Odds && odds.over15Odds > 1.01) return odds.over15Odds; break;
+        case 'UNDER_15': if (odds.under15Odds && odds.under15Odds > 1.01) return odds.under15Odds; break;
+        case 'OVER_25': if (odds.over25Odds && odds.over25Odds > 1.01) return odds.over25Odds; break;
+        case 'UNDER_25': if (odds.under25Odds && odds.under25Odds > 1.01) return odds.under25Odds; break;
+        case 'OVER_35': if (odds.over35Odds && odds.over35Odds > 1.01) return odds.over35Odds; break;
+        case 'UNDER_35': if (odds.under35Odds && odds.under35Odds > 1.01) return odds.under35Odds; break;
+        case 'OVER_45': if (odds.over45Odds && odds.over45Odds > 1.01) return odds.over45Odds; break;
+        case 'UNDER_45': if (odds.under45Odds && odds.under45Odds > 1.01) return odds.under45Odds; break;
+        case 'BTTS_YES': if (odds.bttsYesOdds && odds.bttsYesOdds > 1.01) return odds.bttsYesOdds; break;
+        case 'BTTS_NO': if (odds.bttsNoOdds && odds.bttsNoOdds > 1.01) return odds.bttsNoOdds; break;
+      }
+    }
+    const fromMarkets = f.markets?.find((m) => m.key === key && m.marketOdds && m.marketOdds > 1.01)?.marketOdds;
+    return fromMarkets && fromMarkets > 1.01 ? fromMarkets : undefined;
+  };
+
   for (const f of finished) {
     const hG = Number(f.score!.home);
     const aG = Number(f.score!.away);
     const actualFtr: 'H' | 'D' | 'A' = hG > aG ? 'H' : aG > hG ? 'A' : 'D';
+
+    const odds = f.marketOdds || f.prediction?.marketOdds;
+    if (
+      odds &&
+      odds.provider === 'MELBET' &&
+      (odds.homeOdds || odds.over25Odds || (odds.marketOddsByKey && Object.keys(odds.marketOddsByKey).length > 0))
+    ) {
+      oddsCoverageCount++;
+      if (odds.openingHomeOdds && odds.openingHomeOdds > 1.01 && odds.homeOdds && odds.homeOdds > 1.01) {
+        let clvPct = ((odds.openingHomeOdds / odds.homeOdds) - 1) * 100;
+        if (
+          odds.openingDrawOdds &&
+          odds.openingDrawOdds > 1.01 &&
+          odds.openingAwayOdds &&
+          odds.openingAwayOdds > 1.01 &&
+          odds.drawOdds &&
+          odds.drawOdds > 1.01 &&
+          odds.awayOdds &&
+          odds.awayOdds > 1.01
+        ) {
+          const pOpenSum = 1 / odds.openingHomeOdds + 1 / odds.openingDrawOdds + 1 / odds.openingAwayOdds;
+          const pCloseSum = 1 / odds.homeOdds + 1 / odds.drawOdds + 1 / odds.awayOdds;
+          const pOpenH = pOpenSum > 0 ? (1 / odds.openingHomeOdds) / pOpenSum : 0;
+          const pCloseH = pCloseSum > 0 ? (1 / odds.homeOdds) / pCloseSum : 0;
+          if (pOpenH > 0 && pCloseH > 0) {
+            clvPct = ((pCloseH - pOpenH) / pOpenH) * 100;
+          }
+        }
+        if (Number.isFinite(clvPct)) {
+          clvSampleCount++;
+          clvPctSum += clvPct;
+          if (clvPct > 0.05) clvBeatCount++;
+        }
+      }
+    }
 
     const pred = f.prediction;
     if (pred && typeof pred.homeWinProb === 'number' && typeof pred.drawProb === 'number' && typeof pred.awayWinProb === 'number') {
@@ -411,6 +513,40 @@ export function auditSettledPredictions(options?: {
         cur.count++;
         if (won) cur.won++;
         categoryCounters.set(cat, cur);
+
+        const tipOdds = resolveMarketOddsForKey(f, tip.marketKey);
+        if (tipOdds && tipOdds > 1.01) {
+          tipWithOddsCount++;
+          tipFlatProfitSum += won ? tipOdds - 1 : -1;
+        }
+      }
+    }
+
+    const bestVal =
+      pred?.bestValueBet ||
+      f.markets
+        ?.filter((m) => m.isPositiveEV && m.marketOdds && m.marketOdds > 1.01)
+        .sort((a, b) => (b.evEdge ?? 0) - (a.evEdge ?? 0))[0];
+    if (bestVal?.key) {
+      const bvOdds =
+        (bestVal.marketOdds && bestVal.marketOdds > 1.01 ? bestVal.marketOdds : undefined) ||
+        resolveMarketOddsForKey(f, bestVal.key);
+      if (bvOdds && bvOdds > 1.01) {
+        const bvOutcome = evaluateMarketOutcome(bestVal.key, hG, aG);
+        if (bvOutcome === 'WON' || bvOutcome === 'LOST') {
+          bestValueCount++;
+          if (bvOutcome === 'WON') {
+            bestValueWon++;
+            bestValueProfitSum += bvOdds - 1;
+          } else {
+            bestValueProfitSum -= 1;
+          }
+          const edgeVal =
+            typeof bestVal.evEdge === 'number' && Number.isFinite(bestVal.evEdge)
+              ? bestVal.evEdge
+              : bestVal.probability * bvOdds - 1;
+          bestValueEdgeSum += edgeVal;
+        }
       }
     }
   }
@@ -469,6 +605,18 @@ export function auditSettledPredictions(options?: {
           hitRate: v.count > 0 ? Number((v.won / v.count).toFixed(4)) : 0,
         }))
         .sort((a, b) => b.count - a.count),
+    },
+    valueAndClv: {
+      oddsCoverageCount,
+      clvSampleCount,
+      avgHomeClvPct: clvSampleCount > 0 ? Number((clvPctSum / clvSampleCount).toFixed(2)) : 0,
+      beatClosingLineRate: clvSampleCount > 0 ? Number((clvBeatCount / clvSampleCount).toFixed(4)) : 0,
+      tipWithOddsCount,
+      tipFlatRoiPct: tipWithOddsCount > 0 ? Number(((tipFlatProfitSum / tipWithOddsCount) * 100).toFixed(2)) : 0,
+      bestValueCount,
+      bestValueWon,
+      bestValueAvgEdge: bestValueCount > 0 ? Number((bestValueEdgeSum / bestValueCount).toFixed(4)) : 0,
+      bestValueFlatRoiPct: bestValueCount > 0 ? Number(((bestValueProfitSum / bestValueCount) * 100).toFixed(2)) : 0,
     },
   };
 }

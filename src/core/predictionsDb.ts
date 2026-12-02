@@ -1,12 +1,26 @@
-import { cleanFixtureId, DEFAULT_ENGINE_SETTINGS, Fixture, MarketOption } from './types.js';
+import { cleanFixtureId, DEFAULT_ENGINE_SETTINGS, EngineSettings, Fixture, MarketOption } from './types.js';
 import { sortFixturesByPopularityInPlace } from './leaguePriority.js';
 import { cleanStr, isSimulationLeague } from './leagueMapper.js';
-import { getRelativeDateStr, isMatchStarted, normalizeDateStr, normalizeTimeStr, resolveDateFilter } from './dateUtils.js';
-import { sqliteDb, notifyDbMutation, isSqliteEnabled } from './sqliteClient.js';
+import { getRelativeDateStr, getUtcDateStr, isMatchStarted, normalizeDateStr, normalizeTimeStr, resolveDateFilter } from './dateUtils.js';
+import { sqliteDb, notifyDbMutation, isSqliteEnabled, registerSqliteCloseHook } from './sqliteClient.js';
 import { isScrapingEnabled } from './scrapingGate.js';
 import { loggerService } from '../services/loggerService.js';
 import { evaluateFixtureForMarketFilter, evaluateMarketOutcome, normalizeMarketKey } from './marketEvaluator.js';
+import { teamMatchScore } from './feedParser.js';
 import { ApexEngine } from './poisson.js';
+
+function getPersistedEngineSettings(): EngineSettings {
+  if (!isSqliteEnabled()) return DEFAULT_ENGINE_SETTINGS;
+  try {
+    const row = sqliteDb
+      .prepare("SELECT value FROM app_settings WHERE key = 'engine_settings'")
+      .get() as { value?: string } | undefined;
+    if (row?.value) {
+      return { ...DEFAULT_ENGINE_SETTINGS, ...JSON.parse(row.value) };
+    }
+  } catch {}
+  return DEFAULT_ENGINE_SETTINGS;
+}
 
 export interface LeagueModelAccuracyRecord {
   league: string;
@@ -72,10 +86,13 @@ export class PredictionsDB {
   private remoteSyncInFlight: Promise<void> | null = null;
   private lastRemoteSyncAt = 0;
   private readonly REMOTE_SYNC_COOLDOWN_MS = 30_000;
+  private autoReconcileTimer: ReturnType<typeof setInterval> | null = null;
+  private unregisterCloseHook: (() => void) | null = null;
 
   async init(): Promise<void> {
     if (!isSqliteEnabled()) {
       this.isInitialized = false;
+      this.stopAutoReconciliationScheduler();
       return;
     }
     if (this.isInitialized) return;
@@ -93,6 +110,61 @@ export class PredictionsDB {
     void this.syncPendingPredictionResultsFromRemote(false).catch((err: any) => {
       console.warn('[PredictionsDB] Startup remote result sync notice:', err?.message);
     });
+
+    // Keep background FT reconciliation automated while Load Data & Scraping are active
+    this.startAutoReconciliationScheduler();
+  }
+
+  public hasPendingReconciliationCandidates(): boolean {
+    if (!isSqliteEnabled()) return false;
+    try {
+      const todayStr = getRelativeDateStr(0);
+      const rows = sqliteDb
+        .prepare(`
+          SELECT fixture_id, match_date, kick_off_time, status, match_state, home_score, away_score
+          FROM predictions
+          WHERE (home_score IS NULL OR away_score IS NULL OR UPPER(status) != 'FINISHED' OR match_state != 'completed')
+            AND UPPER(status) NOT IN ('POSTPONED', 'CANCELLED')
+            AND (match_date <= ? OR UPPER(status) = 'LIVE' OR UPPER(kick_off_time) = 'FT')
+          LIMIT 50
+        `)
+        .all(todayStr) as any[];
+
+      return rows.some((r) => this.isRowReadyForResultCheck(r));
+    } catch {
+      return false;
+    }
+  }
+
+  public startAutoReconciliationScheduler(intervalMs = 5 * 60 * 1000): void {
+    if (this.autoReconcileTimer) return;
+
+    if (!this.unregisterCloseHook) {
+      this.unregisterCloseHook = registerSqliteCloseHook(() => {
+        this.stopAutoReconciliationScheduler();
+      });
+    }
+
+    const safeInterval = Math.max(30_000, intervalMs);
+    this.autoReconcileTimer = setInterval(() => {
+      if (!isSqliteEnabled() || !isScrapingEnabled()) return;
+      if (!this.hasPendingReconciliationCandidates()) return;
+      void this.syncPendingPredictionResultsFromRemote(false).catch((err: any) => {
+        console.warn('[PredictionsDB] Scheduled background FT reconciliation notice:', err?.message);
+      });
+    }, safeInterval);
+
+    if (typeof this.autoReconcileTimer.unref === 'function') {
+      this.autoReconcileTimer.unref();
+    }
+  }
+
+  public stopAutoReconciliationScheduler(): void {
+    if (this.autoReconcileTimer) {
+      clearInterval(this.autoReconcileTimer);
+      this.autoReconcileTimer = null;
+    }
+    this.isInitialized = false;
   }
 
   private sanitizeFixtureForStorage(f: Fixture): string {
@@ -181,7 +253,7 @@ export class PredictionsDB {
 
     try {
       const stmt = sqliteDb.prepare(`
-        INSERT OR REPLACE INTO predictions (
+        INSERT INTO predictions (
           fixture_id, league, league_name, stage, match_date, kick_off_time,
           home_team, away_team, home_badge, away_badge, status, match_state,
           home_score, away_score,
@@ -196,8 +268,39 @@ export class PredictionsDB {
           ?, ?, ?, ?,
           ?, ?, ?, ?, ?
         )
+        ON CONFLICT(fixture_id) DO UPDATE SET
+          league = excluded.league,
+          league_name = excluded.league_name,
+          stage = excluded.stage,
+          match_date = excluded.match_date,
+          kick_off_time = excluded.kick_off_time,
+          home_team = excluded.home_team,
+          away_team = excluded.away_team,
+          home_badge = COALESCE(excluded.home_badge, predictions.home_badge),
+          away_badge = COALESCE(excluded.away_badge, predictions.away_badge),
+          status = excluded.status,
+          match_state = excluded.match_state,
+          home_score = COALESCE(excluded.home_score, predictions.home_score),
+          away_score = COALESCE(excluded.away_score, predictions.away_score),
+          home_xg = excluded.home_xg,
+          away_xg = excluded.away_xg,
+          home_win_prob = excluded.home_win_prob,
+          draw_prob = excluded.draw_prob,
+          away_win_prob = excluded.away_win_prob,
+          over15_prob = excluded.over15_prob,
+          over25_prob = excluded.over25_prob,
+          over35_prob = excluded.over35_prob,
+          btts_prob = excluded.btts_prob,
+          tip_key = excluded.tip_key,
+          tip_name = excluded.tip_name,
+          tip_prob = excluded.tip_prob,
+          full_fixture_json = excluded.full_fixture_json,
+          predicted_at = excluded.predicted_at
+        WHERE (predictions.match_state IS NULL OR predictions.match_state != 'completed')
+          AND UPPER(COALESCE(predictions.status, '')) NOT IN ('FINISHED', 'POSTPONED', 'CANCELLED', 'LIVE')
       `);
 
+      const activeSettings = getPersistedEngineSettings();
       const now = new Date().toISOString();
       const insertMany = sqliteDb.transaction((rows: Fixture[]) => {
         let savedCount = 0;
@@ -216,7 +319,7 @@ export class PredictionsDB {
             if (!resolvedMarkets || resolvedMarkets.length === 0 || !bestTip) {
               const calc = ApexEngine.calculateMarkets(
                 pred,
-                DEFAULT_ENGINE_SETTINGS,
+                activeSettings,
                 f.homeTeam,
                 f.awayTeam,
                 f.marketOdds || pred.marketOdds
@@ -527,6 +630,45 @@ export class PredictionsDB {
     try {
       if (effectiveState === 'all') {
         sqliteDb.exec('DELETE FROM predictions;');
+      } else if (origin === 'update_predictions' && effectiveState === 'upcoming') {
+        // Preserve any LIVE or already-started matches awaiting reconciliation/FT so predictions are never lost mid-match
+        const rows = sqliteDb
+          .prepare(
+            `SELECT fixture_id, match_date, kick_off_time, status, timestamp
+             FROM predictions
+             WHERE match_state = 'upcoming'`
+          )
+          .all() as Array<{
+            fixture_id: string;
+            match_date: string;
+            kick_off_time: string;
+            status: string;
+            timestamp?: number | null;
+          }>;
+        const delStmt = sqliteDb.prepare('DELETE FROM predictions WHERE fixture_id = ?');
+        const delTx = sqliteDb.transaction(() => {
+          for (const r of rows) {
+            const stUpper = String(r.status || '').toUpperCase();
+            if (stUpper !== 'SCHEDULED' && stUpper !== 'TIMED' && stUpper !== '') continue;
+            const startedByTs =
+              typeof r.timestamp === 'number' &&
+              Number.isFinite(r.timestamp) &&
+              r.timestamp > 0 &&
+              (r.timestamp > 1e12 ? r.timestamp : r.timestamp * 1000) <= Date.now();
+            if (
+              startedByTs ||
+              isMatchStarted({
+                matchDate: r.match_date,
+                kickOffTime: r.kick_off_time,
+                status: r.status as any,
+              })
+            ) {
+              continue;
+            }
+            delStmt.run(r.fixture_id);
+          }
+        });
+        delTx();
       } else {
         sqliteDb.prepare('DELETE FROM predictions WHERE match_state = ?').run(effectiveState);
       }
@@ -577,7 +719,7 @@ export class PredictionsDB {
     try {
       const rows = sqliteDb
         .prepare(
-          `SELECT fixture_id, home_team, away_team, tip_key, full_fixture_json
+          `SELECT fixture_id, home_team, away_team, tip_key, match_state, full_fixture_json
            FROM predictions
            WHERE full_fixture_json IS NOT NULL`
         )
@@ -586,11 +728,13 @@ export class PredictionsDB {
           home_team: string;
           away_team: string;
           tip_key: string | null;
+          match_state: string | null;
           full_fixture_json: string;
         }>;
 
       if (!rows || rows.length === 0) return { updatedCount: 0 };
 
+      const activeSettings = getPersistedEngineSettings();
       const updateStmt = sqliteDb.prepare(`
         UPDATE predictions
         SET tip_key = ?, tip_name = ?, tip_prob = ?, full_fixture_json = ?
@@ -607,17 +751,27 @@ export class PredictionsDB {
             const hasCombos =
               Array.isArray(parsed.markets) &&
               parsed.markets.some((m) => m.key.startsWith('COMBO_'));
+            const hasTotals =
+              Array.isArray(parsed.markets) &&
+              parsed.markets.some((m) => m.key === 'OVER_25');
             const currentMostLikely = parsed.mostLikelyOutcome || parsed.prediction.mostLikelyOutcome;
+            const hasLockedTip = Boolean(currentMostLikely?.marketKey);
+
+            // Only backfill missing markets/tips; never retroactively overwrite locked settled historical picks
+            if (hasCombos && hasTotals && hasLockedTip && row.tip_key) continue;
 
             const calc = ApexEngine.calculateMarkets(
               parsed.prediction,
-              DEFAULT_ENGINE_SETTINGS,
+              activeSettings,
               parsed.homeTeam || row.home_team,
               parsed.awayTeam || row.away_team,
               parsed.marketOdds || parsed.prediction.marketOdds
             );
 
-            const targetMostLikely = calc.mostLikelyOutcome || currentMostLikely;
+            const targetMostLikely =
+              row.match_state === 'completed' && currentMostLikely?.marketKey
+                ? currentMostLikely
+                : (currentMostLikely?.marketKey ? currentMostLikely : calc.mostLikelyOutcome);
             const targetKey = targetMostLikely?.marketKey || row.tip_key || 'HOME_WIN';
             const targetName =
               targetMostLikely?.selection ||
@@ -626,17 +780,11 @@ export class PredictionsDB {
               targetKey;
             const targetProb = Number(targetMostLikely?.probability ?? 0);
 
-            const needsUpdate =
-              !hasCombos ||
-              !currentMostLikely ||
-              currentMostLikely.marketKey !== targetKey ||
-              row.tip_key !== targetKey;
-
-            if (!needsUpdate) continue;
+            const nextMarkets = hasCombos && hasTotals ? parsed.markets : calc.markets;
 
             const updatedFixture: Fixture = {
               ...parsed,
-              markets: calc.markets,
+              markets: nextMarkets,
               mostLikelyOutcome: targetMostLikely,
               prediction: {
                 ...parsed.prediction,
@@ -779,7 +927,9 @@ export class PredictionsDB {
         .prepare(`
           SELECT full_fixture_json, status, match_state, league, league_name, home_score, away_score
           FROM predictions
-          WHERE (match_state = 'completed' OR UPPER(status) = 'FINISHED' OR (home_score IS NOT NULL AND away_score IS NOT NULL))
+          WHERE UPPER(status) = 'FINISHED'
+            AND home_score IS NOT NULL
+            AND away_score IS NOT NULL
         `)
         .all() as any[];
 
@@ -795,13 +945,16 @@ export class PredictionsDB {
         if (r.home_score !== null && r.away_score !== null && r.home_score !== undefined && r.away_score !== undefined) {
           f.score = { home: Number(r.home_score), away: Number(r.away_score) };
         }
+        if (f.status !== 'FINISHED' || f.score?.home === undefined || f.score?.away === undefined) {
+          continue;
+        }
 
         if (isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)) {
           continue;
         }
 
         const res = evaluateFixtureForMarketFilter(f, 'ALL', 'AUTO');
-        if (res.outcome !== 'WON' && res.outcome !== 'LOST' && res.outcome !== 'VOID') {
+        if (!res.hasMatch || (res.outcome !== 'WON' && res.outcome !== 'LOST' && res.outcome !== 'VOID')) {
           continue;
         }
 
@@ -1030,6 +1183,31 @@ export class PredictionsDB {
         LIMIT 1
       `);
 
+      const scrapedDateWindowStmt = sqliteDb.prepare(`
+        SELECT status, home_score, away_score, home_name, away_name
+        FROM flashscore_scraped_matches
+        WHERE SUBSTR(match_date, 1, 10) IN (?, ?, ?)
+          AND (
+            (UPPER(status) = 'FINISHED' AND home_score IS NOT NULL AND away_score IS NOT NULL)
+            OR UPPER(status) IN ('POSTPONED', 'CANCELLED')
+          )
+      `);
+
+      const histDateWindowStmt = sqliteDb.prepare(`
+        SELECT fthg as home_score, ftag as away_score, home_team, away_team
+        FROM historical_matches
+        WHERE match_date IN (?, ?, ?)
+          AND fthg IS NOT NULL AND ftag IS NOT NULL
+      `);
+
+      const scrapedWindowCache = new Map<string, any[]>();
+      const histWindowCache = new Map<string, any[]>();
+      const getDateWindow = (dateStr: string): [string, string, string] => {
+        const base = new Date(`${dateStr}T12:00:00Z`);
+        if (isNaN(base.getTime())) return [dateStr, dateStr, dateStr];
+        return [getUtcDateStr(-1, base), dateStr, getUtcDateStr(1, base)];
+      };
+
       for (const row of pendingRows) {
         const cleanId = getCleanId(row.fixture_id);
         const normDate = normalizeDateStr(row.match_date);
@@ -1092,6 +1270,47 @@ export class PredictionsDB {
             updatedCount++;
             continue;
           }
+        }
+
+        // Priority 4: Diacritic-folded / normalized team name fallback across ±1d UTC date window
+        const [dPrev, dCur, dNext] = getDateWindow(normDate);
+        let scrapedCandidates = scrapedWindowCache.get(normDate);
+        if (!scrapedCandidates) {
+          scrapedCandidates = scrapedDateWindowStmt.all(dPrev, dCur, dNext) as any[];
+          scrapedWindowCache.set(normDate, scrapedCandidates);
+        }
+        const fuzzyScraped = scrapedCandidates.find(
+          (c) =>
+            teamMatchScore(row.home_team, c.home_name) >= 80 &&
+            teamMatchScore(row.away_team, c.away_name) >= 80
+        );
+        if (fuzzyScraped) {
+          const fsStatus = String(fuzzyScraped.status || '').toUpperCase();
+          if (fsStatus === 'FINISHED' && fuzzyScraped.home_score !== null && fuzzyScraped.away_score !== null) {
+            this.applyMatchOutcomeToDb(row, 'FINISHED', Number(fuzzyScraped.home_score), Number(fuzzyScraped.away_score));
+            updatedCount++;
+            continue;
+          }
+          if (fsStatus === 'POSTPONED' || fsStatus === 'CANCELLED') {
+            this.applyMatchOutcomeToDb(row, fsStatus as 'POSTPONED' | 'CANCELLED');
+            updatedCount++;
+            continue;
+          }
+        }
+
+        let histCandidates = histWindowCache.get(normDate);
+        if (!histCandidates) {
+          histCandidates = histDateWindowStmt.all(dPrev, dCur, dNext) as any[];
+          histWindowCache.set(normDate, histCandidates);
+        }
+        const fuzzyHist = histCandidates.find(
+          (c) =>
+            teamMatchScore(row.home_team, c.home_team) >= 80 &&
+            teamMatchScore(row.away_team, c.away_team) >= 80
+        );
+        if (fuzzyHist && fuzzyHist.home_score !== null && fuzzyHist.away_score !== null) {
+          this.applyMatchOutcomeToDb(row, 'FINISHED', Number(fuzzyHist.home_score), Number(fuzzyHist.away_score));
+          updatedCount++;
         }
       }
 
@@ -1418,6 +1637,7 @@ export class PredictionsDB {
       pendingCount: number;
       wonCount: number;
       lostCount: number;
+      voidCount: number;
       accuracy: number;
       homePicksCount: number;
       drawPicksCount: number;
@@ -1449,7 +1669,7 @@ export class PredictionsDB {
       markets?: Array<{ key: string; name: string; probability: number; isBanker?: boolean }>;
       actualOutcome: 'HOME_WIN' | 'DRAW' | 'AWAY_WIN' | null;
       isCorrect: boolean | null;
-      evaluationState: 'WON' | 'LOST' | 'PENDING';
+      evaluationState: 'WON' | 'LOST' | 'VOID' | 'PENDING';
     }>;
   } {
     let rawList: any[] = [];
@@ -1469,6 +1689,7 @@ export class PredictionsDB {
           pendingCount: 0,
           wonCount: 0,
           lostCount: 0,
+          voidCount: 0,
           accuracy: 0,
           homePicksCount: 0,
           drawPicksCount: 0,
@@ -1488,6 +1709,7 @@ export class PredictionsDB {
           pendingCount: 0,
           wonCount: 0,
           lostCount: 0,
+          voidCount: 0,
           accuracy: 0,
           homePicksCount: 0,
           drawPicksCount: 0,
@@ -1540,8 +1762,109 @@ export class PredictionsDB {
         `)
       : null;
 
+    let lazyNormalizedPool: Array<{
+      date: string;
+      home: string;
+      away: string;
+      homeScore: number;
+      awayScore: number;
+      status: string;
+    }> | null = null;
+
+    const findNormalizedScoreFallback = (
+      hName: string,
+      aName: string,
+      mDate: string
+    ): { homeScore: number; awayScore: number; status: string } | null => {
+      if (!sqliteActive || !hName || !aName) return null;
+      if (lazyNormalizedPool === null) {
+        lazyNormalizedPool = [];
+        try {
+          const pRows = sqliteDb
+            .prepare(`
+              SELECT match_date, home_team, away_team, home_score, away_score, status
+              FROM predictions
+              WHERE home_score IS NOT NULL AND away_score IS NOT NULL AND UPPER(status) = 'FINISHED'
+            `)
+            .all() as any[];
+          for (const r of pRows) {
+            lazyNormalizedPool.push({
+              date: normalizeDateStr(r.match_date || ''),
+              home: r.home_team || '',
+              away: r.away_team || '',
+              homeScore: Number(r.home_score),
+              awayScore: Number(r.away_score),
+              status: 'FINISHED',
+            });
+          }
+          const sRows = sqliteDb
+            .prepare(`
+              SELECT match_date, home_name, away_name, home_score, away_score, status
+              FROM flashscore_scraped_matches
+              WHERE home_score IS NOT NULL AND away_score IS NOT NULL AND UPPER(status) = 'FINISHED'
+            `)
+            .all() as any[];
+          for (const r of sRows) {
+            lazyNormalizedPool.push({
+              date: normalizeDateStr(String(r.match_date || '').slice(0, 10)),
+              home: r.home_name || '',
+              away: r.away_name || '',
+              homeScore: Number(r.home_score),
+              awayScore: Number(r.away_score),
+              status: 'FINISHED',
+            });
+          }
+          const hRows = sqliteDb
+            .prepare(`
+              SELECT match_date, home_team, away_team, fthg, ftag
+              FROM historical_matches
+              WHERE fthg IS NOT NULL AND ftag IS NOT NULL
+            `)
+            .all() as any[];
+          for (const r of hRows) {
+            lazyNormalizedPool.push({
+              date: normalizeDateStr(r.match_date || ''),
+              home: r.home_team || '',
+              away: r.away_team || '',
+              homeScore: Number(r.fthg),
+              awayScore: Number(r.ftag),
+              status: 'FINISHED',
+            });
+          }
+        } catch {
+          lazyNormalizedPool = [];
+        }
+      }
+
+      const targetMs = mDate ? Date.parse(`${mDate}T12:00:00Z`) : NaN;
+      let bestMatch: { homeScore: number; awayScore: number; status: string; score: number } | null = null;
+      for (const cand of lazyNormalizedPool) {
+        if (Number.isFinite(targetMs) && cand.date) {
+          const candMs = Date.parse(`${cand.date}T12:00:00Z`);
+          if (Number.isFinite(candMs) && Math.abs(candMs - targetMs) > 86_400_000) continue;
+        }
+        const hScore = teamMatchScore(hName, cand.home);
+        if (hScore < 80) continue;
+        const aScore = teamMatchScore(aName, cand.away);
+        if (aScore < 80) continue;
+        const combined = hScore + aScore;
+        if (!bestMatch || combined > bestMatch.score) {
+          bestMatch = {
+            homeScore: cand.homeScore,
+            awayScore: cand.awayScore,
+            status: cand.status,
+            score: combined,
+          };
+        }
+      }
+      return bestMatch
+        ? { homeScore: bestMatch.homeScore, awayScore: bestMatch.awayScore, status: bestMatch.status }
+        : null;
+    };
+
     let wonCount = 0;
     let lostCount = 0;
+    let voidCount = 0;
     let pendingCount = 0;
     let homePicksCount = 0;
     let drawPicksCount = 0;
@@ -1616,7 +1939,7 @@ export class PredictionsDB {
             } else if (parsedDbFix.prediction) {
               resolvedMarkets = ApexEngine.calculateMarkets(
                 parsedDbFix.prediction,
-                DEFAULT_ENGINE_SETTINGS,
+                getPersistedEngineSettings(),
                 homeTeam || parsedDbFix.homeTeam,
                 awayTeam || parsedDbFix.awayTeam
               ).markets.map((m) => ({
@@ -1695,10 +2018,20 @@ export class PredictionsDB {
         }
       }
 
+      // Priority 6: Normalized team-name ±1d fallback across DB tables (handles diacritics & TZ date boundaries)
+      if ((finalHomeScore === null || finalAwayScore === null) && homeTeam && awayTeam) {
+        const normHit = findNormalizedScoreFallback(homeTeam, awayTeam, matchDate);
+        if (normHit) {
+          finalHomeScore = normHit.homeScore;
+          finalAwayScore = normHit.awayScore;
+          matchStatus = normHit.status;
+        }
+      }
+
       // Outcome & Evaluation
       let actualOutcome: 'HOME_WIN' | 'DRAW' | 'AWAY_WIN' | null = null;
       let isCorrect: boolean | null = null;
-      let evaluationState: 'WON' | 'LOST' | 'PENDING' = 'PENDING';
+      let evaluationState: 'WON' | 'LOST' | 'VOID' | 'PENDING' = 'PENDING';
 
       if (finalHomeScore !== null && finalAwayScore !== null && !isNaN(finalHomeScore) && !isNaN(finalAwayScore)) {
         if (finalHomeScore > finalAwayScore) actualOutcome = 'HOME_WIN';
@@ -1712,8 +2045,8 @@ export class PredictionsDB {
           wonCount++;
         } else if (outcome === 'VOID') {
           isCorrect = null;
-          evaluationState = 'PENDING';
-          pendingCount++;
+          evaluationState = 'VOID';
+          voidCount++;
         } else {
           isCorrect = false;
           evaluationState = 'LOST';
@@ -1766,6 +2099,7 @@ export class PredictionsDB {
         pendingCount,
         wonCount,
         lostCount,
+        voidCount,
         accuracy,
         homePicksCount,
         drawPicksCount,

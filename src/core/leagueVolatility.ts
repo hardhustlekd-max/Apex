@@ -424,6 +424,85 @@ function runChronologicalWalkForward(
   return { samples, finalEloByLeague };
 }
 
+export const DEFAULT_DIXON_COLES_RHO = -0.065;
+
+/**
+ * Estimates empirical Dixon-Coles low-score correlation rho via profile Poisson log-likelihood
+ * shrunk toward global prior -0.065 and safely bounded inside [-0.14, 0.02].
+ */
+export function estimateEmpiricalDixonColesRho(
+  leagueMatches: Array<{ fthg: number; ftag: number }>,
+  priorRho = DEFAULT_DIXON_COLES_RHO
+): number {
+  if (!leagueMatches || leagueMatches.length < 30) {
+    return priorRho;
+  }
+
+  let n = 0;
+  let sumH = 0;
+  let sumA = 0;
+  let c00 = 0;
+  let c10 = 0;
+  let c01 = 0;
+  let c11 = 0;
+
+  for (const m of leagueMatches) {
+    if (!Number.isFinite(m.fthg) || !Number.isFinite(m.ftag)) continue;
+    n++;
+    sumH += m.fthg;
+    sumA += m.ftag;
+    if (m.fthg === 0 && m.ftag === 0) c00++;
+    else if (m.fthg === 1 && m.ftag === 0) c10++;
+    else if (m.fthg === 0 && m.ftag === 1) c01++;
+    else if (m.fthg === 1 && m.ftag === 1) c11++;
+  }
+
+  if (n < 30) return priorRho;
+
+  const lam = Math.max(0.5, Math.min(3.2, sumH / n));
+  const mu = Math.max(0.4, Math.min(3.0, sumA / n));
+  const p00 = Math.exp(-lam - mu);
+  const p10 = lam * p00;
+  const p01 = mu * p00;
+  const p11 = lam * mu * p00;
+
+  let bestRho = priorRho;
+  let bestLL = -Infinity;
+
+  for (let step = -14; step <= 2; step++) {
+    const rho = Number((step * 0.01).toFixed(2));
+    const tau00 = 1 - lam * mu * rho;
+    const tau10 = 1 + mu * rho;
+    const tau01 = 1 + lam * rho;
+    const tau11 = 1 - rho;
+    if (tau00 <= 0.05 || tau10 <= 0.05 || tau01 <= 0.05 || tau11 <= 0.05) continue;
+
+    const z =
+      1 +
+      p00 * (tau00 - 1) +
+      p10 * (tau10 - 1) +
+      p01 * (tau01 - 1) +
+      p11 * (tau11 - 1);
+    if (z <= 0.05) continue;
+
+    const ll =
+      c00 * Math.log(tau00) +
+      c10 * Math.log(tau10) +
+      c01 * Math.log(tau01) +
+      c11 * Math.log(tau11) -
+      n * Math.log(z);
+
+    if (ll > bestLL) {
+      bestLL = ll;
+      bestRho = rho;
+    }
+  }
+
+  // Empirical Bayes shrinkage toward priorRho (-0.065)
+  const shrunk = (n * bestRho + 120 * priorRho) / (n + 120);
+  return Number(Math.max(-0.14, Math.min(0.02, shrunk)).toFixed(4));
+}
+
 /**
  * Computes offline League Volatility Coefficients V_L across all leagues in historical matches:
  *   V_L = clip(LL_league / LL_global, 0.75, 1.35)
@@ -463,12 +542,16 @@ export function computeLeagueVolatilities(
   >();
 
   const leagueTeamSets = new Map<string, Set<string>>();
+  const leagueRawMatches = new Map<string, HistoricalMatch[]>();
   for (const m of matches) {
     const lid = String(m.div || m.leagueName || 'DEFAULT').trim() || 'DEFAULT';
     if (!leagueTeamSets.has(lid)) leagueTeamSets.set(lid, new Set());
     leagueTeamSets.get(lid)!.add(m.homeTeam.toLowerCase().trim());
     leagueTeamSets.get(lid)!.add(m.awayTeam.toLowerCase().trim());
+    if (!leagueRawMatches.has(lid)) leagueRawMatches.set(lid, []);
+    leagueRawMatches.get(lid)!.push(m);
   }
+  const globalRhoPrior = estimateEmpiricalDixonColesRho(matches, DEFAULT_DIXON_COLES_RHO);
 
   for (const s of samples) {
     if (!byLeague.has(s.leagueId)) {
@@ -523,6 +606,10 @@ export function computeLeagueVolatilities(
       eloIqr = computeIqr(Array.from(leagueEloMap.values()));
     }
 
+    const leagueRho = isFallback
+      ? DEFAULT_DIXON_COLES_RHO
+      : estimateEmpiricalDixonColesRho(leagueRawMatches.get(lid) || [], globalRhoPrior);
+
     records.push({
       league_id: lid,
       league_name: bucket.leagueName,
@@ -531,6 +618,7 @@ export function computeLeagueVolatilities(
       elo_spread_iqr: eloIqr,
       matches_evaluated: matchesEvaluated,
       temperature_alpha: alpha,
+      dixon_coles_rho: leagueRho,
       is_fallback: isFallback,
       updated_at: updatedAt,
     });
@@ -776,11 +864,18 @@ export function resolveLeagueVolatility(
 ): {
   volatilityCoefficient: number;
   temperatureAlpha: number;
+  dixonColesRho: number;
   isFallback: boolean;
   record: LeagueVolatilityRecord | null;
 } {
   if (!lookup || lookup.byKey.size === 0) {
-    return { volatilityCoefficient: 1.0, temperatureAlpha: 1.0, isFallback: true, record: null };
+    return {
+      volatilityCoefficient: 1.0,
+      temperatureAlpha: 1.0,
+      dixonColesRho: DEFAULT_DIXON_COLES_RHO,
+      isFallback: true,
+      record: null,
+    };
   }
 
   const probes: string[] = [];
@@ -798,14 +893,26 @@ export function resolveLeagueVolatility(
     const hit = lookup.byKey.get(p);
     if (hit) {
       const isFallback = Boolean(hit.is_fallback) || hit.matches_evaluated < MIN_MATCHES_FOR_CALIBRATION;
+      const rhoRaw = hit.dixon_coles_rho;
+      const dixonColesRho =
+        !isFallback && rhoRaw !== undefined && Number.isFinite(rhoRaw)
+          ? Math.max(-0.14, Math.min(0.02, rhoRaw))
+          : DEFAULT_DIXON_COLES_RHO;
       return {
         volatilityCoefficient: isFallback ? 1.0 : clipVolatility(hit.volatility_coefficient),
         temperatureAlpha: Number.isFinite(hit.temperature_alpha) ? hit.temperature_alpha! : 1.0,
+        dixonColesRho,
         isFallback,
         record: hit,
       };
     }
   }
 
-  return { volatilityCoefficient: 1.0, temperatureAlpha: 1.0, isFallback: true, record: null };
+  return {
+    volatilityCoefficient: 1.0,
+    temperatureAlpha: 1.0,
+    dixonColesRho: DEFAULT_DIXON_COLES_RHO,
+    isFallback: true,
+    record: null,
+  };
 }
