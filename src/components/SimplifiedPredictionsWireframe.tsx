@@ -39,37 +39,8 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
   const [leaguePages, setLeaguePages] = useState<Record<string, number>>({});
   const favorites = useFavoriteLeagues();
 
-  useEffect(() => {
-    setCurrentPage(1);
-    setLeaguePages({});
-  }, [marketFilter, sortBy]);
-
-  const toggleLeagueExpand = (headerKey: string) => {
-    setExpandedLeagues((prev) => ({
-      ...prev,
-      [headerKey]: !prev[headerKey],
-    }));
-  };
-
   // Server already deduplicates and sorts fixtures by active sortBy/marketFilter
   const orderedFixtures = fixtures;
-
-  const totalPages = Math.max(1, Math.ceil(orderedFixtures.length / pageSize));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-
-  useEffect(() => {
-    if (currentPage > totalPages && totalPages > 0) {
-      setCurrentPage(totalPages);
-    }
-  }, [totalPages, currentPage]);
-
-  const paginatedFixtures = useMemo(() => {
-    const startIndex = (safeCurrentPage - 1) * pageSize;
-    return orderedFixtures.slice(startIndex, startIndex + pageSize);
-  }, [orderedFixtures, safeCurrentPage, pageSize]);
-
-  const startItemIndex = orderedFixtures.length === 0 ? 0 : (safeCurrentPage - 1) * pageSize + 1;
-  const endItemIndex = Math.min(safeCurrentPage * pageSize, orderedFixtures.length);
 
   // O(N) Map reconstruction from server-ordered LeagueGroupDTO[] (zero client sorting or scoring)
   const groupedByLeague = useMemo(() => {
@@ -145,6 +116,45 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
     }
     return partitionFavoritesFirst(Array.from(groupMap.values()));
   }, [orderedFixtures, groups, favorites]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+    setLeaguePages({});
+  }, [marketFilter, sortBy]);
+
+  useEffect(() => {
+    const next: Record<string, boolean> = {};
+    for (const g of groupedByLeague) {
+      next[g.headerKey] = true;
+    }
+    setExpandedLeagues(next);
+  }, [groupedByLeague]);
+
+  const toggleLeagueExpand = (headerKey: string) => {
+    setExpandedLeagues((prev) => ({
+      ...prev,
+      [headerKey]: !prev[headerKey],
+    }));
+  };
+
+  const totalPages = Math.max(1, Math.ceil(orderedFixtures.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    if (currentPage > totalPages && totalPages > 0) {
+      setCurrentPage(totalPages);
+    }
+  }, [totalPages, currentPage]);
+
+  const paginatedFixtures = useMemo(() => {
+    const startIndex = (safeCurrentPage - 1) * pageSize;
+    return orderedFixtures.slice(startIndex, startIndex + pageSize);
+  }, [orderedFixtures, safeCurrentPage, pageSize]);
+
+  const startItemIndex = orderedFixtures.length === 0 ? 0 : (safeCurrentPage - 1) * pageSize + 1;
+  const endItemIndex = Math.min(safeCurrentPage * pageSize, orderedFixtures.length);
+
+
 
   const renderFixtureRow = (fixture: Fixture, showLeagueInRow: boolean, index = 0) => {
     const isLive = fixture.status === 'LIVE';

@@ -420,6 +420,14 @@ export const FixturesList: React.FC<FixturesListProps> = ({
     return [...favGroups, ...otherGroups];
   }, [displayedFixtures, activeGroups, favorites]);
 
+  useEffect(() => {
+    const next: Record<string, boolean> = {};
+    for (const g of groupedByLeague) {
+      next[g.headerKey] = true;
+    }
+    setExpandedLeagues(next);
+  }, [groupedByLeague]);
+
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (selectedLeague !== 'ALL') count++;
