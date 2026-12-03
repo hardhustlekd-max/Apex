@@ -1421,4 +1421,91 @@ export class EngineService {
     }
     return { success: false, leagueRules: [] };
   }
+
+  public static async exportHistoricalEvaluation(params: {
+    format: 'json' | 'csv' | 'sqlite';
+    mode: 'database' | 'imported';
+    scope: 'filtered' | 'all';
+    selections?: Array<{
+      fixtureId: string;
+      pickKey?: string;
+      pickName?: string;
+      pickCategory?: string;
+      pickProb?: number;
+      outcomeState?: 'WON' | 'LOST' | 'VOID' | 'PENDING';
+    }>;
+    importedItems?: any[];
+    importedFileName?: string;
+    filterSummary?: {
+      marketCategory?: string;
+      specificMarket?: string;
+      selectedLeague?: string;
+      searchQuery?: string;
+      dateFilter?: string;
+      probFilter?: string;
+      outcomeFilter?: string;
+      sortMode?: string;
+    };
+  }): Promise<{
+    success: boolean;
+    count?: number;
+    filename?: string;
+    format?: 'json' | 'csv' | 'sqlite';
+    sqliteBlocked?: boolean;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch('/api/fixtures/history/export', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: '*/*',
+        },
+        body: JSON.stringify(params),
+      });
+
+      if (!res.ok) {
+        let errJson: any = null;
+        try {
+          errJson = await res.json();
+        } catch {}
+        return {
+          success: false,
+          sqliteBlocked: Boolean(errJson?.sqliteBlocked),
+          error: errJson?.error || `Export failed (HTTP ${res.status})`,
+        };
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const filenameMatch = disposition.match(/filename="?([A-Za-z0-9_.-]+)"?/);
+      const ext = params.format === 'sqlite' ? 'db' : params.format;
+      const fallbackName = `apex_history_evaluation_${new Date().toISOString().slice(0, 10)}.${ext}`;
+      const filename = filenameMatch?.[1] || fallbackName;
+      const countHeader = res.headers.get('X-Export-Count');
+      const count = countHeader ? parseInt(countHeader, 10) : undefined;
+
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+
+      return {
+        success: true,
+        count: Number.isFinite(count) ? count : undefined,
+        filename,
+        format: params.format,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Failed to export historical evaluation',
+      };
+    }
+  }
 }

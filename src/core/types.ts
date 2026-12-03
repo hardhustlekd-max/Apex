@@ -142,9 +142,7 @@ export type MarketKey =
   | 'HANDICAP_AWAY_MINUS_1'
   | 'MULTIGOALS_1_3'
   | 'MULTIGOALS_2_4'
-  | 'MULTIGOALS_2_5'
-  | 'GOALS_ODD'
-  | 'GOALS_EVEN';
+  | 'MULTIGOALS_2_5';
 
 export interface MarketOption {
   key: MarketKey;

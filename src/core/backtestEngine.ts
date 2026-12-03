@@ -17,7 +17,7 @@ import {
   LeagueRuleContext,
   MarketKey,
 } from './types.js';
-import { evaluateMarketOutcome, getHistoryMarketCategory } from './marketEvaluator.js';
+import { evaluateMarketOutcome, getHistoryMarketCategory, isDisallowedMarketKey } from './marketEvaluator.js';
 import { normalizeDateStr } from './dateUtils.js';
 import { getTeamHistoricalMatches } from './feedParser.js';
 import { cleanStr, getCompetitionHomeAdvantageScale, isSimulationLeague } from './leagueMapper.js';
@@ -543,11 +543,15 @@ export function auditSettledPredictions(options?: {
       }
     }
 
-    const bestVal =
+    const bestValRaw =
       pred?.bestValueBet ||
       f.markets
-        ?.filter((m) => m.isPositiveEV && m.marketOdds && m.marketOdds > 1.01)
+        ?.filter((m) => !isDisallowedMarketKey(m.key) && m.isPositiveEV && m.marketOdds && m.marketOdds > 1.01)
         .sort((a, b) => (b.evEdge ?? 0) - (a.evEdge ?? 0))[0];
+    const bestVal =
+      bestValRaw && !isDisallowedMarketKey(bestValRaw.key) && tip?.convictionTier !== 'SKIP'
+        ? bestValRaw
+        : undefined;
     if (bestVal?.key) {
       const bvOdds =
         (bestVal.marketOdds && bestVal.marketOdds > 1.01 ? bestVal.marketOdds : undefined) ||

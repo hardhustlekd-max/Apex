@@ -3178,6 +3178,20 @@ export class ApexEngine {
       }
     };
 
+    const EXCLUDED_TIP_KEYS = new Set<MarketOption['key']>([
+      'DOUBLE_CHANCE_12',
+      'DNB_HOME',
+      'DNB_AWAY',
+      'UNDER_45',
+      'OVER_45',
+      'HOME_UNDER_25',
+      'AWAY_UNDER_25',
+      'HOME_OVER_25',
+      'AWAY_OVER_25',
+      'HANDICAP_HOME_MINUS_1',
+      'HANDICAP_AWAY_MINUS_1',
+    ]);
+
     let bestValueBet: ValueBetRecommendation | undefined;
 
     const addMarket = (
@@ -3185,6 +3199,16 @@ export class ApexEngine {
       name: string,
       prob: number
     ) => {
+      const upperKey = String(key || '').trim().toUpperCase();
+      if (
+        /(?:^|_)05(?:_|$)/.test(upperKey) ||
+        upperKey === 'GOALS_ODD' ||
+        upperKey === 'GOALS_EVEN' ||
+        upperKey === 'ODD_EVEN'
+      ) {
+        return;
+      }
+
       const isBanker = prob >= (settings.safeWinThreshold || 0.70);
       const decOdds = lookupMarketDecimalOdds(key);
       let evEdge: number | undefined;
@@ -3200,7 +3224,22 @@ export class ApexEngine {
           ? Number(Math.min(0.25, fullKelly * kellyFractionEffective).toFixed(4))
           : 0;
 
-        if (isPositiveEV && (!bestValueBet || evEdge > bestValueBet.evEdge)) {
+        const isTwoWayNonCombo =
+          upperKey.startsWith('OVER_') ||
+          upperKey.startsWith('UNDER_') ||
+          upperKey.startsWith('BTTS_') ||
+          upperKey.startsWith('DOUBLE_CHANCE_') ||
+          upperKey.startsWith('HOME_') ||
+          upperKey.startsWith('AWAY_') ||
+          upperKey.startsWith('MULTIGOALS_');
+        const passesCoinFlipFloor = isTwoWayNonCombo ? prob >= 0.55 : prob >= 0.45;
+
+        if (
+          isPositiveEV &&
+          !EXCLUDED_TIP_KEYS.has(key) &&
+          passesCoinFlipFloor &&
+          (!bestValueBet || evEdge > bestValueBet.evEdge)
+        ) {
           bestValueBet = {
             key,
             name,
@@ -3256,7 +3295,6 @@ export class ApexEngine {
     let over45 = 0;
     let homeOver05 = 0, homeOver15 = 0, homeOver25 = 0;
     let awayOver05 = 0, awayOver15 = 0, awayOver25 = 0;
-    let goalsOdd = 0;
     let homeCleanSheet = 0, awayCleanSheet = 0;
     let homeWinToNil = 0, awayWinToNil = 0;
     let hMinus1 = 0, aMinus1 = 0;
@@ -3286,7 +3324,6 @@ export class ApexEngine {
           if (a >= 1) awayOver05 += p;
           if (a >= 2) awayOver15 += p;
           if (a >= 3) awayOver25 += p;
-          if (tot % 2 === 1) goalsOdd += p;
           if (a === 0) homeCleanSheet += p;
           if (h === 0) awayCleanSheet += p;
           if (h > a && a === 0) homeWinToNil += p;
@@ -3343,7 +3380,6 @@ export class ApexEngine {
       awayOver05 = Math.min(0.90, prediction.awayWinProb + prediction.drawProb * 0.5);
       awayOver15 = Math.max(0.10, prediction.awayWinProb * 0.6);
       awayOver25 = Math.max(0.03, awayOver15 * 0.4);
-      goalsOdd = 0.5;
       homeCleanSheet = Number((1 - awayOver05).toFixed(3));
       awayCleanSheet = Number((1 - homeOver05).toFixed(3));
       homeWinToNil = Math.max(0.05, prediction.homeWinProb * 0.35);
@@ -3458,31 +3494,14 @@ export class ApexEngine {
     addMarket('HANDICAP_HOME_MINUS_1', `${homeTeam} (-1.5) Handicap`, r3(hMinus1));
     addMarket('HANDICAP_AWAY_MINUS_1', `${awayTeam} (-1.5) Handicap`, r3(aMinus1));
 
-    // Multi-Goals & Odd/Even Specials
+    // Multi-Goals Specials
     addMarket('MULTIGOALS_1_3', 'Multi-Goals: 1 - 3 Goals', r3(mg13));
     addMarket('MULTIGOALS_2_4', 'Multi-Goals: 2 - 4 Goals', r3(mg24));
     addMarket('MULTIGOALS_2_5', 'Multi-Goals: 2 - 5 Goals', r3(mg25));
-    addMarket('GOALS_ODD', 'Total Goals - Odd', r3(goalsOdd));
-    addMarket('GOALS_EVEN', 'Total Goals - Even', r3(1 - goalsOdd));
 
     // Identify MOST LIKELY Outcome with conviction & abstention gating:
-    // Exclude trivial extreme goal lines, coin-flip Odd/Even specials, DNB void-prone picks,
+    // Exclude trivial extreme goal lines, DNB void-prone picks,
     // double chance 12, fragile extreme handicaps, and any 0.5 lines from leading tip selection.
-    const EXCLUDED_TIP_KEYS = new Set<MarketOption['key']>([
-      'DOUBLE_CHANCE_12',
-      'DNB_HOME',
-      'DNB_AWAY',
-      'UNDER_45',
-      'OVER_45',
-      'HOME_UNDER_25',
-      'AWAY_UNDER_25',
-      'HOME_OVER_25',
-      'AWAY_OVER_25',
-      'GOALS_ODD',
-      'GOALS_EVEN',
-      'HANDICAP_HOME_MINUS_1',
-      'HANDICAP_AWAY_MINUS_1',
-    ]);
     const FRAGILE_BAND_KEYS = new Set<MarketOption['key']>([
       'MULTIGOALS_1_3',
       'MULTIGOALS_2_4',
@@ -3602,12 +3621,16 @@ export class ApexEngine {
         ((selectedIsStraight1X2 && inferredMinDepth < activeRule.minTeamDepth) ||
           (inferredMinDepth === 0 && p < minMediumProb + 0.08));
 
+      const failsCoinFlipFloor = p < 0.55;
+
       let convictionTier: ConvictionTier;
       let selectionReason: string;
 
-      if (fails1X2Gate || failsDepthGate) {
+      if (failsCoinFlipFloor || fails1X2Gate || failsDepthGate) {
         convictionTier = 'SKIP';
-        selectionReason = fails1X2Gate
+        selectionReason = failsCoinFlipFloor
+          ? `Coin-flip probability (${(p * 100).toFixed(1)}% < 55%); Skip advised`
+          : fails1X2Gate
           ? `1X2 pick (${(p * 100).toFixed(1)}%) below ${activeRule.tierLabel} ${Math.round(activeRule.straight1X2MinProb * 100)}% 1X2 gate; Skip advised`
           : `Team depth ${inferredMinDepth} below ${activeRule.tierLabel} floor (${activeRule.minTeamDepth}); Skip advised`;
       } else if (
@@ -3631,6 +3654,10 @@ export class ApexEngine {
       } else {
         convictionTier = 'SKIP';
         selectionReason = `Below ${activeRule.tierLabel} ≥${Math.round(minMediumProb * 100)}% floor (${(p * 100).toFixed(1)}%, depth=${inferredMinDepth}); Skip advised`;
+      }
+
+      if (convictionTier === 'SKIP') {
+        bestValueBet = undefined;
       }
 
       const commentary = `${mostLikelyMarket.name} is the most likely outcome with a ${(p * 100).toFixed(1)}% probability [${convictionTier} conviction].`;

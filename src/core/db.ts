@@ -31,6 +31,24 @@ function safeJsonParse<T>(raw: any, fallback: T): T {
 function parseMelbetOdds(raw: any): ScrapedMarketOdds | undefined {
   const parsed = typeof raw === 'string' ? safeJsonParse<ScrapedMarketOdds | null>(raw, null) : raw;
   if (parsed && parsed.provider === 'MELBET') {
+    if (parsed.marketOddsByKey && typeof parsed.marketOddsByKey === 'object') {
+      const cleaned: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed.marketOddsByKey)) {
+        const up = String(k || '').trim().toUpperCase();
+        if (
+          up === 'GOALS_ODD' ||
+          up === 'GOALS_EVEN' ||
+          up === 'ODD_EVEN' ||
+          /(?:^|_)05(?:_|$)/.test(up)
+        ) {
+          continue;
+        }
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          cleaned[k] = v;
+        }
+      }
+      parsed.marketOddsByKey = cleaned as ScrapedMarketOdds['marketOddsByKey'];
+    }
     return parsed;
   }
   return undefined;
@@ -3035,8 +3053,9 @@ export class FootballDB {
           case 'MULTIGOALS_1_3': return tot >= 1 && tot <= 3 ? 'WON' : 'LOST';
           case 'MULTIGOALS_2_4': return tot >= 2 && tot <= 4 ? 'WON' : 'LOST';
           case 'MULTIGOALS_2_5': return tot >= 2 && tot <= 5 ? 'WON' : 'LOST';
-          case 'GOALS_ODD': return tot % 2 === 1 ? 'WON' : 'LOST';
-          case 'GOALS_EVEN': return tot % 2 === 0 ? 'WON' : 'LOST';
+          case 'GOALS_ODD':
+          case 'GOALS_EVEN':
+            return 'VOID';
           default:
             return null;
         }

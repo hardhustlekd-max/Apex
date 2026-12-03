@@ -1,7 +1,7 @@
 import { Fixture, MarketKey, ScrapedMarketOdds } from '../core/types.js';
 import { foldLatinAccents, teamMatchScore } from '../core/feedParser.js';
 import { isSimulationLeague } from '../core/leagueMapper.js';
-import { isZeroFiveGoalsKey } from '../core/marketEvaluator.js';
+import { isDisallowedMarketKey } from '../core/marketEvaluator.js';
 import { db } from '../core/db.js';
 import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { getLeaguePriority } from '../core/leaguePriority.js';
@@ -426,7 +426,7 @@ export class MelbetOddsService {
     const correctScores: Record<string, number> = {};
 
     const setMarket = (key: MarketKey, coeff: unknown) => {
-      if (isZeroFiveGoalsKey(key)) return;
+      if (isDisallowedMarketKey(key)) return;
       if (!isValidDecimalOdds(coeff)) return;
       if (marketOddsByKey[key] === undefined) {
         marketOddsByKey[key] = roundOdds(coeff);
@@ -507,11 +507,6 @@ export class MelbetOddsService {
             else if (approxEq(p, 1.5)) setMarket('AWAY_UNDER_15', c);
             else if (approxEq(p, 2.5)) setMarket('AWAY_UNDER_25', c);
           }
-          break;
-        }
-        case 14: {
-          if (t === 182) setMarket('GOALS_EVEN', c);
-          else if (t === 183) setMarket('GOALS_ODD', c);
           break;
         }
         case 136: {

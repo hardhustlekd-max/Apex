@@ -48,8 +48,6 @@ export const MODEL_EXCLUDED_TIP_KEYS = new Set<string>([
   'AWAY_UNDER_25',
   'HOME_OVER_25',
   'AWAY_OVER_25',
-  'GOALS_ODD',
-  'GOALS_EVEN',
   'HANDICAP_HOME_MINUS_1',
   'HANDICAP_AWAY_MINUS_1',
 ]);
@@ -66,6 +64,22 @@ export function isZeroFiveGoalsKey(rawKey?: string | null): boolean {
     k === 'AWAY_UNDER_05' ||
     /(?:^|_)05(?:_|$)/.test(k)
   );
+}
+
+export function isCoinFlipMarketKey(rawKey?: string | null): boolean {
+  const k = String(rawKey || '').trim().toUpperCase();
+  if (!k) return false;
+  return (
+    k === 'GOALS_ODD' ||
+    k === 'GOALS_EVEN' ||
+    k === 'ODD_EVEN' ||
+    k === 'TOTAL_GOALS_ODD' ||
+    k === 'TOTAL_GOALS_EVEN'
+  );
+}
+
+export function isDisallowedMarketKey(rawKey?: string | null): boolean {
+  return isZeroFiveGoalsKey(rawKey) || isCoinFlipMarketKey(rawKey);
 }
 
 export const SPECIFIC_MARKET_OPTIONS_BY_CATEGORY: Record<
@@ -152,8 +166,6 @@ export const SPECIFIC_MARKET_OPTIONS_BY_CATEGORY: Record<
     { key: 'MULTIGOALS_1_3', label: 'Multi-Goals: 1 - 3' },
     { key: 'MULTIGOALS_2_4', label: 'Multi-Goals: 2 - 4' },
     { key: 'MULTIGOALS_2_5', label: 'Multi-Goals: 2 - 5' },
-    { key: 'GOALS_ODD', label: 'Total Goals - Odd' },
-    { key: 'GOALS_EVEN', label: 'Total Goals - Even' },
   ],
 };
 
@@ -246,6 +258,9 @@ export function evaluateMarketOutcome(
   aG: number
 ): MarketOutcomeState {
   const k = normalizeMarketKey(rawMarketKey);
+  if (isCoinFlipMarketKey(k)) {
+    return 'VOID';
+  }
   const totalGoals = hG + aG;
   const bothScored = hG > 0 && aG > 0;
 
@@ -413,10 +428,6 @@ export function evaluateMarketOutcome(
       return totalGoals >= 2 && totalGoals <= 4 ? 'WON' : 'LOST';
     case 'MULTIGOALS_2_5':
       return totalGoals >= 2 && totalGoals <= 5 ? 'WON' : 'LOST';
-    case 'GOALS_ODD':
-      return totalGoals % 2 === 1 ? 'WON' : 'LOST';
-    case 'GOALS_EVEN':
-      return totalGoals % 2 === 0 ? 'WON' : 'LOST';
 
     default:
       return 'LOST';
@@ -442,7 +453,7 @@ export function getFixtureMarketsForEvaluation(f: Fixture): MarketOption[] {
   const hasStoredTotals = Boolean(f.markets?.some((m) => m.key === 'OVER_25'));
   const hasStoredCombos = Boolean(f.markets?.some((m) => String(m.key || '').startsWith('COMBO_')));
   if (f.markets && f.markets.length > 0 && hasStoredTotals && hasStoredCombos) {
-    return f.markets.filter((m) => !isZeroFiveGoalsKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12');
+    return f.markets.filter((m) => !isDisallowedMarketKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12');
   }
   if (f.prediction) {
     try {
@@ -453,30 +464,39 @@ export function getFixtureMarketsForEvaluation(f: Fixture): MarketOption[] {
         f.awayTeam
       );
       return (calc.markets || []).filter(
-        (m) => !isZeroFiveGoalsKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12'
+        (m) => !isDisallowedMarketKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12'
       );
     } catch {
       const p = f.prediction;
       const hw = Number(p.homeWinProb ?? 0);
       const dr = Number(p.drawProb ?? 0);
       const aw = Number(p.awayWinProb ?? 0);
-      const o25 = Number(p.over25Prob ?? 0.5);
-      const btts = Number(p.bttsProb ?? 0.5);
-      return [
+      const fallback: MarketOption[] = [
         { key: 'HOME_WIN', name: `${f.homeTeam} to Win`, probability: hw, isBanker: hw >= 0.72 },
         { key: 'DRAW', name: 'Draw', probability: dr, isBanker: dr >= 0.72 },
         { key: 'AWAY_WIN', name: `${f.awayTeam} to Win`, probability: aw, isBanker: aw >= 0.72 },
         { key: 'DOUBLE_CHANCE_1X', name: `${f.homeTeam} or Draw (1X)`, probability: Math.min(0.99, hw + dr), isBanker: hw + dr >= 0.72 },
         { key: 'DOUBLE_CHANCE_X2', name: `Draw or ${f.awayTeam} (X2)`, probability: Math.min(0.99, aw + dr), isBanker: aw + dr >= 0.72 },
-        { key: 'OVER_25', name: 'Over 2.5 Goals', probability: o25, isBanker: o25 >= 0.72 },
-        { key: 'UNDER_25', name: 'Under 2.5 Goals', probability: Math.max(0, 1 - o25), isBanker: 1 - o25 >= 0.72 },
-        { key: 'BTTS_YES', name: 'Both Teams to Score (Yes)', probability: btts, isBanker: btts >= 0.72 },
-        { key: 'BTTS_NO', name: 'Both Teams to Score (No)', probability: 1 - btts, isBanker: 1 - btts >= 0.72 },
       ];
+      if (p.over25Prob !== undefined && p.over25Prob !== null && Number.isFinite(Number(p.over25Prob))) {
+        const o25 = Number(p.over25Prob);
+        fallback.push(
+          { key: 'OVER_25', name: 'Over 2.5 Goals', probability: o25, isBanker: o25 >= 0.72 },
+          { key: 'UNDER_25', name: 'Under 2.5 Goals', probability: Math.max(0, 1 - o25), isBanker: 1 - o25 >= 0.72 }
+        );
+      }
+      if (p.bttsProb !== undefined && p.bttsProb !== null && Number.isFinite(Number(p.bttsProb))) {
+        const btts = Number(p.bttsProb);
+        fallback.push(
+          { key: 'BTTS_YES', name: 'Both Teams to Score (Yes)', probability: btts, isBanker: btts >= 0.72 },
+          { key: 'BTTS_NO', name: 'Both Teams to Score (No)', probability: Math.max(0, 1 - btts), isBanker: 1 - btts >= 0.72 }
+        );
+      }
+      return fallback;
     }
   }
   if (f.markets && f.markets.length > 0) {
-    return f.markets.filter((m) => !isZeroFiveGoalsKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12');
+    return f.markets.filter((m) => !isDisallowedMarketKey(m.key) && normalizeMarketKey(m.key) !== 'DOUBLE_CHANCE_12');
   }
   return [];
 }
@@ -540,7 +560,7 @@ export function evaluateFixtureForMarketFilter(
   const canHonorAuthoritativeTip = Boolean(
     authKey &&
       !MODEL_EXCLUDED_TIP_KEYS.has(authKey) &&
-      !isZeroFiveGoalsKey(authKey)
+      !isDisallowedMarketKey(authKey)
   );
 
   if (allEvaluatedMarkets.length === 0) {
@@ -611,13 +631,13 @@ export function evaluateFixtureForMarketFilter(
 
     if (!selected) {
       let pool = allEvaluatedMarkets.filter(
-        (m) => !MODEL_EXCLUDED_TIP_KEYS.has(String(m.key)) && !isZeroFiveGoalsKey(String(m.key))
+        (m) => !MODEL_EXCLUDED_TIP_KEYS.has(String(m.key)) && !isDisallowedMarketKey(String(m.key))
       );
       if (pool.length === 0) {
-        pool = allEvaluatedMarkets.filter((m) => !TRIVIAL_EXTREME_LINES.has(String(m.key)));
+        pool = allEvaluatedMarkets.filter((m) => !TRIVIAL_EXTREME_LINES.has(String(m.key)) && !isDisallowedMarketKey(String(m.key)));
       }
       if (pool.length === 0) {
-        pool = allEvaluatedMarkets;
+        pool = allEvaluatedMarkets.filter((m) => !isDisallowedMarketKey(String(m.key)));
       }
       if (pool.length > 0) {
         selected = pool.reduce((best, cur) =>
@@ -645,12 +665,12 @@ export function evaluateFixtureForMarketFilter(
       (m) =>
         m.category === category &&
         !MODEL_EXCLUDED_TIP_KEYS.has(String(m.key)) &&
-        !isZeroFiveGoalsKey(String(m.key))
+        !isDisallowedMarketKey(String(m.key))
     );
     const pool =
       cleanPool.length > 0
         ? cleanPool
-        : allEvaluatedMarkets.filter((m) => m.category === category);
+        : allEvaluatedMarkets.filter((m) => m.category === category && !isDisallowedMarketKey(String(m.key)));
 
     if (pool.length > 0) {
       selected = pool.reduce((best, cur) =>

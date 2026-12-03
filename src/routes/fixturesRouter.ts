@@ -9,6 +9,15 @@ import { loggerService } from '../services/loggerService.js';
 import { OnDemandParser } from '../core/onDemandParser.js';
 import { fixturesWorkerService } from '../services/fixturesWorkerService.js';
 import { getMatchDetailById } from '../services/matchDetailService.js';
+import {
+  buildHistoryCsvExport,
+  buildHistoryJsonExport,
+  buildHistorySqliteBufferExport,
+  HistoryExportFormat,
+  HistoryExportMode,
+  HistoryExportScope,
+  hydrateHistoryExportRecords,
+} from '../services/historyExportService.js';
 
 export const fixturesRouter = Router();
 
@@ -197,6 +206,119 @@ fixturesRouter.get('/history', async (req, res) => {
   } catch (err: any) {
     console.error('Error fetching historical matches from predictions db:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to fetch history' });
+  }
+});
+
+fixturesRouter.post('/history/export', async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const rawFormat = typeof body.format === 'string' ? body.format.trim().toLowerCase() : 'json';
+    if (rawFormat !== 'json' && rawFormat !== 'csv' && rawFormat !== 'sqlite') {
+      return res.status(400).json({
+        success: false,
+        error: 'Unsupported export format. Allowed formats: json, csv, sqlite.',
+      });
+    }
+    const format: HistoryExportFormat = rawFormat;
+
+    const rawMode = typeof body.mode === 'string' ? body.mode.trim().toLowerCase() : 'database';
+    if (rawMode !== 'database' && rawMode !== 'imported') {
+      return res.status(400).json({
+        success: false,
+        error: 'Unsupported export mode. Allowed modes: database, imported.',
+      });
+    }
+    const mode: HistoryExportMode = rawMode;
+
+    const rawScope = typeof body.scope === 'string' ? body.scope.trim().toLowerCase() : 'filtered';
+    if (rawScope !== 'filtered' && rawScope !== 'all') {
+      return res.status(400).json({
+        success: false,
+        error: 'Unsupported export scope. Allowed scopes: filtered, all.',
+      });
+    }
+    const scope: HistoryExportScope = rawScope;
+
+    if (mode === 'database' && !isSqliteEnabled()) {
+      return res.status(409).json({
+        success: false,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        error: 'Load Data (SQLite DB) is turned off. Turn on Load Data to export database prediction history.',
+      });
+    }
+
+    const selections = Array.isArray(body.selections)
+      ? body.selections.filter((s: any) => s && typeof s.fixtureId === 'string' && s.fixtureId.trim().length > 0)
+      : undefined;
+    const importedItems = Array.isArray(body.importedItems) ? body.importedItems : undefined;
+
+    if (mode === 'imported' && (!importedItems || importedItems.length === 0)) {
+      return res.status(400).json({
+        success: false,
+        error: 'No imported evaluation rows provided to export.',
+      });
+    }
+
+    if (mode === 'database' && scope === 'filtered' && (!selections || selections.length === 0)) {
+      return res.status(400).json({
+        success: false,
+        error: 'No filtered matches selected for export.',
+      });
+    }
+
+    const hydrated = await hydrateHistoryExportRecords({
+      format,
+      mode,
+      scope,
+      selections,
+      importedItems,
+      importedFileName: typeof body.importedFileName === 'string' ? body.importedFileName.slice(0, 180) : undefined,
+      filterSummary: body.filterSummary && typeof body.filterSummary === 'object' ? body.filterSummary : undefined,
+    });
+
+    if (hydrated.predictions.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'No matching historical records found to export.',
+      });
+    }
+
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const modePrefix = mode === 'imported' ? 'imported_evaluation' : 'history_evaluation';
+    const scopeSuffix = scope === 'all' ? 'all' : 'filtered';
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Export-Count', String(hydrated.predictions.length));
+    res.setHeader('X-Export-Format', format);
+
+    if (format === 'json') {
+      const jsonText = buildHistoryJsonExport(hydrated);
+      const filename = `apex_${modePrefix}_${scopeSuffix}_${dateStamp}.json`;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      return res.status(200).send(jsonText);
+    }
+
+    if (format === 'csv') {
+      const csvText = buildHistoryCsvExport(hydrated);
+      const filename = `apex_${modePrefix}_${scopeSuffix}_${dateStamp}.csv`;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      return res.status(200).send(csvText);
+    }
+
+    const sqliteBuffer = buildHistorySqliteBufferExport(hydrated);
+    const filename = `apex_${modePrefix}_${scopeSuffix}_${dateStamp}.db`;
+    res.setHeader('Content-Type', 'application/vnd.sqlite3');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.status(200).send(sqliteBuffer);
+  } catch (err: any) {
+    console.error('Error exporting historical prediction evaluation:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to export historical prediction evaluation',
+    });
   }
 });
 

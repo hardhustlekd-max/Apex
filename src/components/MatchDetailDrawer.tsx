@@ -15,6 +15,7 @@ import {
   toggleFavoriteLeague,
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
+import { isDisallowedMarketKey } from '../core/marketEvaluator.js';
 import {
   Badge,
   Card,
@@ -106,8 +107,6 @@ const MARKET_KEY_SORT_ORDER: Record<string, number> = {
   MULTIGOALS_1_3: 3,
   MULTIGOALS_2_4: 4,
   MULTIGOALS_2_5: 5,
-  GOALS_ODD: 6,
-  GOALS_EVEN: 7,
 };
 
 function getMarketSectionInfo(key: string): {
@@ -138,8 +137,8 @@ function getMarketSectionInfo(key: string): {
   if (key.startsWith('HOME_') || key.startsWith('AWAY_')) {
     return { sectionId: 'team', sectionTitle: 'Team Goals & Clean Sheets', sectionOrder: 7, columnsClass: 'grid-cols-2', category: 'TEAM' };
   }
-  if (key.startsWith('MULTIGOALS_') || key.startsWith('GOALS_')) {
-    return { sectionId: 'specials-goals', sectionTitle: 'Multi-Goals & Odd/Even', sectionOrder: 8, columnsClass: 'grid-cols-2', category: 'SPECIALS' };
+  if (key.startsWith('MULTIGOALS_')) {
+    return { sectionId: 'specials-goals', sectionTitle: 'Multi-Goals', sectionOrder: 8, columnsClass: 'grid-cols-2', category: 'SPECIALS' };
   }
   return { sectionId: 'specials', sectionTitle: 'Handicaps & Specials', sectionOrder: 9, columnsClass: 'grid-cols-2', category: 'SPECIALS' };
 }
@@ -167,8 +166,6 @@ function formatSportsbookMarketLabel(key: string, fullName: string): string {
     case 'MULTIGOALS_1_3': return '1 - 3 Goals';
     case 'MULTIGOALS_2_4': return '2 - 4 Goals';
     case 'MULTIGOALS_2_5': return '2 - 5 Goals';
-    case 'GOALS_ODD': return 'Odd';
-    case 'GOALS_EVEN': return 'Even';
     default:
       return fullName.replace(/\s+Goals$/i, '').replace(/^Multi-Goals:\s*/i, '');
   }
@@ -644,7 +641,7 @@ const MatchDetailDrawerContent: React.FC<{
     if (!currentFixture.markets || currentFixture.markets.length === 0) return [];
     const dedupedByKey = new Map<string, MarketOption>();
     for (const market of currentFixture.markets) {
-      if (/(?:^|_)05(?:_|$)/i.test(String(market.key)) || market.key === 'DOUBLE_CHANCE_12') continue;
+      if (isDisallowedMarketKey(market.key) || market.key === 'DOUBLE_CHANCE_12') continue;
       const existing = dedupedByKey.get(market.key);
       if (!existing || market.probability > existing.probability) {
         dedupedByKey.set(market.key, market);
@@ -727,7 +724,7 @@ const MatchDetailDrawerContent: React.FC<{
 
   const recommendedPick = useMemo(() => {
     const ml = currentFixture.mostLikelyOutcome || pred?.mostLikelyOutcome;
-    if (ml?.marketKey) {
+    if (ml?.marketKey && !isDisallowedMarketKey(ml.marketKey)) {
       const matchedMarket = allMarketsList.find((m) => m.key === ml.marketKey);
       const resolvedProb = matchedMarket?.probability ?? ml.probability;
       const pct = getProbValue(resolvedProb, 1);
@@ -2108,12 +2105,51 @@ const MatchDetailDrawerContent: React.FC<{
 
           return (
             <div className="space-y-2.5">
-              {/* Clickable Top Model Recommendation Card (No separate Add to Slip button) */}
+              {/* Top Model Recommendation or Non-Actionable Skip Notice */}
               {recommendedPick && (() => {
                 const authKey = recommendedPick.key;
                 const { odds: authOdds } = getOddsForMarket(authKey, recommendedPick.probability);
                 const isAuthSelected = isSel(authKey);
                 const tier = recommendedPick.convictionTier;
+                const isSkipSpot = tier === 'SKIP' || recommendedPick.probability < 0.55;
+
+                if (isSkipSpot) {
+                  return (
+                    <div
+                      aria-label={`Skip recommended — ${recommendedPick.selectionReason || 'No actionable edge / coin-flip risk'}`}
+                      className="w-full rounded-2xl px-3.5 py-2.5 text-left flex items-center justify-between gap-3 bg-theme-subtle/60 text-theme-main border border-theme-subdued"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-2xs font-bold uppercase tracking-[0.06em] text-theme-sub">
+                            Skip · No Actionable Edge
+                          </span>
+                          {pred?.calibrationApplied && (
+                            <>
+                              <span aria-hidden="true" className="text-theme-dim text-2xs">·</span>
+                              <span className="inline-flex items-center gap-0.5 text-2xs font-medium text-theme-success">
+                                <ShieldCheck className="w-3 h-3" />
+                                <span>Calibrated</span>
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className="text-sm font-semibold text-theme-main mt-0.5">
+                          No Bet Recommended (Coin-Flip / Thin Edge)
+                        </div>
+                        {recommendedPick.selectionReason && (
+                          <p className="text-xs leading-snug mt-0.5 text-theme-sub line-clamp-2">
+                            {recommendedPick.selectionReason}
+                          </p>
+                        )}
+                      </div>
+                      <span className="px-2 py-1 rounded-lg bg-theme-card border border-theme-subdued text-2xs font-bold uppercase tracking-wider text-theme-sub shrink-0">
+                        SKIP
+                      </span>
+                    </div>
+                  );
+                }
+
                 const tierLabel =
                   tier === 'ELITE'
                     ? 'Elite Conviction'
@@ -2121,8 +2157,6 @@ const MatchDetailDrawerContent: React.FC<{
                     ? 'High Conviction'
                     : tier === 'MEDIUM'
                     ? 'Moderate'
-                    : tier === 'SKIP'
-                    ? 'Low Conviction'
                     : null;
                 const tierCls = isAuthSelected
                   ? 'text-theme-primary-text/90'
@@ -2130,9 +2164,7 @@ const MatchDetailDrawerContent: React.FC<{
                   ? 'text-theme-primary'
                   : tier === 'HIGH'
                   ? 'text-theme-success'
-                  : tier === 'MEDIUM'
-                  ? 'text-theme-warning'
-                  : 'text-theme-dim';
+                  : 'text-theme-warning';
 
                 return (
                   <button
@@ -2210,7 +2242,10 @@ const MatchDetailDrawerContent: React.FC<{
               })()}
 
               {/* Best Melbet Value Edge Callout */}
-              {pred?.bestValueBet && pred.bestValueBet.evEdge > 0 && (() => {
+              {pred?.bestValueBet &&
+                pred.bestValueBet.evEdge > 0 &&
+                !isDisallowedMarketKey(pred.bestValueBet.key) &&
+                recommendedPick?.convictionTier !== 'SKIP' && (() => {
                 const vb = pred.bestValueBet;
                 const isVbSelected = isSel(vb.key);
                 const evPct = (vb.evEdge * 100).toFixed(1);

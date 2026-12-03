@@ -142,8 +142,6 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
       case 'MULTIGOALS_1_3': return 'MG 1-3';
       case 'MULTIGOALS_2_4': return 'MG 2-4';
       case 'MULTIGOALS_2_5': return 'MG 2-5';
-      case 'GOALS_ODD': return 'Odd';
-      case 'GOALS_EVEN': return 'Even';
       default: {
         const csMatch = /^CORRECT_SCORE_(\d+)_(\d+)$/.exec(key);
         if (csMatch) return `CS ${csMatch[1]}-${csMatch[2]}`;

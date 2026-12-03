@@ -1,7 +1,7 @@
 import {
   SPECIFIC_MARKET_OPTIONS_BY_CATEGORY,
   getGenericMarketLabel,
-  isZeroFiveGoalsKey,
+  isDisallowedMarketKey,
   normalizeMarketKey,
 } from './marketEvaluator.js';
 
@@ -87,8 +87,6 @@ export function getShortMarketTag(rawKey: string): string {
     case 'MULTIGOALS_1_3': return 'MG 1-3';
     case 'MULTIGOALS_2_4': return 'MG 2-4';
     case 'MULTIGOALS_2_5': return 'MG 2-5';
-    case 'GOALS_ODD': return 'Odd Goals';
-    case 'GOALS_EVEN': return 'Even Goals';
     default:
       return KNOWN_MARKET_LABELS.get(k) || getGenericMarketLabel(k, 'Home', 'Away');
   }
@@ -109,7 +107,7 @@ function readStoredActivity(): Record<string, MarketActivityRecord> {
     const cleaned: Record<string, MarketActivityRecord> = {};
     for (const [key, val] of Object.entries(parsed as Record<string, any>)) {
       const norm = normalizeMarketKey(key);
-      if (!norm || isZeroFiveGoalsKey(norm) || norm === 'DOUBLE_CHANCE_12') continue;
+      if (!norm || isDisallowedMarketKey(norm) || norm === 'DOUBLE_CHANCE_12') continue;
       if (
         norm === 'MOST_LIKELY' ||
         norm === 'ALL' ||
@@ -154,11 +152,11 @@ export function resolveTrackedMarketKey(rawKey?: string | null): {
   }
   if (CATEGORY_REPRESENTATIVE_MARKET[k]) {
     const rep = CATEGORY_REPRESENTATIVE_MARKET[k];
-    return isZeroFiveGoalsKey(rep)
+    return isDisallowedMarketKey(rep)
       ? { marketKey: null, isCategoryLevel: true }
       : { marketKey: rep, isCategoryLevel: true };
   }
-  if (isZeroFiveGoalsKey(k) || k === 'DOUBLE_CHANCE_12') {
+  if (isDisallowedMarketKey(k) || k === 'DOUBLE_CHANCE_12') {
     return { marketKey: null, isCategoryLevel: false };
   }
   if (VALID_SPECIFIC_MARKET_KEYS.has(k) || k.startsWith('COMBO_') || k.startsWith('CORRECT_SCORE_')) {
@@ -192,7 +190,7 @@ export function recordMarketActivity(
 export function getTopPopularMarkets(limit = 3): PopularMarketEntry[] {
   const stored = readStoredActivity();
   const sortedEntries = Object.entries(stored)
-    .filter(([key, val]) => !isZeroFiveGoalsKey(key) && key !== 'DOUBLE_CHANCE_12' && val.count > 0)
+    .filter(([key, val]) => !isDisallowedMarketKey(key) && key !== 'DOUBLE_CHANCE_12' && val.count > 0)
     .sort((a, b) => {
       if (b[1].count !== a[1].count) return b[1].count - a[1].count;
       return b[1].lastSelectedAt - a[1].lastSelectedAt;

@@ -81,6 +81,11 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
 
   const convictionTier = marketFilter === 'MOST_LIKELY' ? fixture.mostLikelyOutcome?.convictionTier : undefined;
   const convictionReason = marketFilter === 'MOST_LIKELY' ? fixture.mostLikelyOutcome?.selectionReason : undefined;
+  const isTwoWayCoinFlip =
+    (marketFilter === 'OVER_UNDER' || marketFilter === 'BTTS' || marketFilter === 'DOUBLE_CHANCE') &&
+    Boolean(pick && pick.probabilityPercent < 55);
+  const isSkipPick = convictionTier === 'SKIP' || isTwoWayCoinFlip;
+
   const convictionLabel =
     convictionTier === 'ELITE'
       ? { text: 'Elite', cls: 'text-theme-primary font-semibold' }
@@ -88,8 +93,8 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
       ? { text: 'High Conf.', cls: 'text-theme-success font-semibold' }
       : convictionTier === 'MEDIUM'
       ? { text: 'Moderate', cls: 'text-theme-warning font-medium' }
-      : convictionTier === 'SKIP'
-      ? { text: 'Low Conf.', cls: 'text-theme-dim font-normal' }
+      : isSkipPick
+      ? { text: 'Skip', cls: 'text-theme-dim font-medium' }
       : pick && pick.probabilityPercent >= 65
       ? { text: 'High Conf.', cls: 'text-theme-primary font-semibold' }
       : null;
@@ -281,7 +286,14 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
 
       {/* Pick & Action Footer */}
       <div className="mt-2 pt-1.5 flex items-center justify-between gap-2 text-xs min-w-0">
-        {hasPred && topPredictionLabel ? (
+        {hasPred && isSkipPick ? (
+          <span
+            className="text-xs font-medium text-theme-dim truncate"
+            title={convictionReason || 'Coin-flip / low-conviction match — no bet recommended'}
+          >
+            Skip · No Actionable Pick
+          </span>
+        ) : hasPred && topPredictionLabel ? (
           <div className="flex items-center gap-1.5 min-w-0 truncate text-sm">
             <span className="text-theme-sub font-normal shrink-0">Pick:</span>
             <span className="font-semibold text-theme-model-pick truncate tabular-nums">

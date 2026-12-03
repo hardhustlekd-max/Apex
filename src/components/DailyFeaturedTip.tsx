@@ -15,6 +15,7 @@ import {
   toggleFavoriteLeague,
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
+import { isDisallowedMarketKey } from '../core/marketEvaluator.js';
 import {
   Card,
   FavoriteStarButton,
@@ -111,7 +112,18 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
         if (!isCancelled) {
           const sanitizedTips = (res.tips || []).filter((tip) => {
             const key = String(tip.market?.key || '').toUpperCase();
-            if (/(?:^|_)05(?:_|$)/.test(key)) return false;
+            if (isDisallowedMarketKey(key)) return false;
+            if (tip.convictionTier === 'SKIP') return false;
+            const prob = Number(tip.market?.probability ?? 0);
+            const isTwoWayNonCombo =
+              key.startsWith('OVER_') ||
+              key.startsWith('UNDER_') ||
+              key.startsWith('BTTS_') ||
+              key.startsWith('DOUBLE_CHANCE_') ||
+              key.startsWith('HOME_') ||
+              key.startsWith('AWAY_') ||
+              key.startsWith('MULTIGOALS_');
+            if (prob < (isTwoWayNonCombo ? 0.55 : 0.45)) return false;
             const ev = Number(tip.evEdge ?? tip.market?.evEdge ?? 0);
             return Number.isFinite(ev) && ev > 0 && tip.hasScrapedOdds && tip.odds > 1.01;
           });
@@ -147,7 +159,8 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = ({
             .filter(
               (m) =>
                 m.key.startsWith('COMBO_') &&
-                !/(?:^|_)05(?:_|$)/.test(String(m.key).toUpperCase()) &&
+                !isDisallowedMarketKey(m.key) &&
+                m.probability >= 0.45 &&
                 m.isPositiveEV === true &&
                 typeof m.evEdge === 'number' &&
                 m.evEdge > 0 &&

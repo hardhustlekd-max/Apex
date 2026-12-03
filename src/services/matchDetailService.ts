@@ -9,7 +9,7 @@ import { OnDemandParser } from '../core/onDemandParser.js';
 import { ApexEngine } from '../core/poisson.js';
 import { ServerEngine } from '../core/serverEngine.js';
 import { isSimulationLeague } from '../core/leagueMapper.js';
-import { isZeroFiveGoalsKey } from '../core/marketEvaluator.js';
+import { isDisallowedMarketKey } from '../core/marketEvaluator.js';
 import { resolveTierRuleFallback, toLeagueRuleContext } from '../core/leagueRules.js';
 import { loggerService } from './loggerService.js';
 
@@ -323,7 +323,7 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
       if (repredicted.prediction) {
         repredicted.marketOdds = stored.marketOdds;
         repredicted.prediction.marketOdds = stored.marketOdds;
-        repredicted.markets = (repredicted.markets || []).filter((m) => !isZeroFiveGoalsKey(m.key));
+        repredicted.markets = (repredicted.markets || []).filter((m) => !isDisallowedMarketKey(m.key));
         stored = {
           ...stored,
           ...repredicted,
@@ -356,7 +356,10 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
     const has1x2Markets = Array.isArray(stored.markets) && stored.markets.some((m) => m.key === 'HOME_WIN');
     const hasComprehensiveMarkets = Array.isArray(stored.markets) && stored.markets.some((m) => m.key === 'COMBO_1X_BTTS');
     const hasOverUnderMarkets = Array.isArray(stored.markets) && stored.markets.some((m) => m.key === 'OVER_25');
-    const hasDisallowedZeroFive = Array.isArray(stored.markets) && stored.markets.some((m) => isZeroFiveGoalsKey(m.key));
+    const hasDisallowedMarket =
+      (Array.isArray(stored.markets) && stored.markets.some((m) => isDisallowedMarketKey(m.key))) ||
+      isDisallowedMarketKey(stored.prediction.mostLikelyOutcome?.marketKey) ||
+      isDisallowedMarketKey(stored.prediction.bestValueBet?.key);
     const needsEvPopulation = Boolean(
       stored.marketOdds &&
         stored.markets &&
@@ -375,7 +378,7 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
       };
     }
 
-    if (!has1x2Markets || !hasComprehensiveMarkets || !hasOverUnderMarkets || hasDisallowedZeroFive || needsEvPopulation) {
+    if (!has1x2Markets || !hasComprehensiveMarkets || !hasOverUnderMarkets || hasDisallowedMarket || needsEvPopulation) {
       const settings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
       const updatedPrediction = {
         ...stored.prediction,
@@ -393,10 +396,13 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
         mostLikelyOutcome: recalc.mostLikelyOutcome,
         bestValueBet: recalc.bestValueBet,
       };
-      stored.markets = recalc.markets.filter((m) => !isZeroFiveGoalsKey(m.key));
+      stored.markets = recalc.markets.filter((m) => !isDisallowedMarketKey(m.key));
       stored.mostLikelyOutcome = recalc.mostLikelyOutcome;
     } else if (Array.isArray(stored.markets)) {
-      stored.markets = stored.markets.filter((m) => !isZeroFiveGoalsKey(m.key));
+      stored.markets = stored.markets.filter((m) => !isDisallowedMarketKey(m.key));
+      if (stored.prediction.mostLikelyOutcome?.convictionTier === 'SKIP') {
+        stored.prediction.bestValueBet = undefined;
+      }
     }
   }
 

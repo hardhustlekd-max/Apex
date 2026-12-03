@@ -30,7 +30,7 @@ import {
 } from '../core/leaguePriority.js';
 import {
   getHistoryMarketCategory,
-  isZeroFiveGoalsKey,
+  isDisallowedMarketKey,
   normalizeMarketKey,
   parseUpcomingMarketFilter,
 } from '../core/marketEvaluator.js';
@@ -176,8 +176,6 @@ const WORKER_TRIVIAL_EXTREME_KEYS = new Set<MarketOption['key']>([
   'AWAY_UNDER_25',
   'HOME_OVER_25',
   'AWAY_OVER_25',
-  'GOALS_ODD',
-  'GOALS_EVEN',
   'HANDICAP_HOME_MINUS_1',
   'HANDICAP_AWAY_MINUS_1',
 ]);
@@ -250,8 +248,6 @@ function getShortMarketLabel(key: MarketOption['key'], fallbackName?: string): s
     case 'MULTIGOALS_1_3': return '1-3 G';
     case 'MULTIGOALS_2_4': return '2-4 G';
     case 'MULTIGOALS_2_5': return '2-5 G';
-    case 'GOALS_ODD': return 'Odd';
-    case 'GOALS_EVEN': return 'Even';
     default:
       return fallbackName ? fallbackName.slice(0, 12) : String(key).slice(0, 12);
   }
@@ -358,9 +354,12 @@ function computePrecomputedFields(
     Array.isArray(f.markets) && f.markets.some((m) => m.key === 'OVER_25');
   let resolvedMarkets: MarketOption[];
   let calcMostLikely = f.mostLikelyOutcome || pred.mostLikelyOutcome;
+  if (calcMostLikely?.marketKey && isDisallowedMarketKey(calcMostLikely.marketKey)) {
+    calcMostLikely = undefined;
+  }
 
   if (hasStoredCombos && hasStoredTotals && f.markets) {
-    resolvedMarkets = f.markets.filter((m) => !isZeroFiveGoalsKey(m.key) && m.key !== 'DOUBLE_CHANCE_12');
+    resolvedMarkets = f.markets.filter((m) => !isDisallowedMarketKey(m.key) && m.key !== 'DOUBLE_CHANCE_12');
   } else {
     const activeSettings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
     const calc = ApexEngine.calculateMarkets(
@@ -370,20 +369,20 @@ function computePrecomputedFields(
       f.awayTeam,
       f.marketOdds || pred.marketOdds
     );
-    resolvedMarkets = (calc.markets || []).filter((m) => !isZeroFiveGoalsKey(m.key) && m.key !== 'DOUBLE_CHANCE_12');
+    resolvedMarkets = (calc.markets || []).filter((m) => !isDisallowedMarketKey(m.key) && m.key !== 'DOUBLE_CHANCE_12');
     if (!calcMostLikely) {
       calcMostLikely = calc.mostLikelyOutcome;
     }
   }
 
-  const marketCandidates = resolvedMarkets.filter((m) => !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key));
+  const marketCandidates = resolvedMarkets.filter((m) => !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key) && !isDisallowedMarketKey(m.key));
   const bestMarket = (marketCandidates.length > 0 ? marketCandidates : resolvedMarkets)
     .slice()
     .sort((a, b) => b.probability - a.probability)[0];
 
   const useCalcMostLikely = Boolean(
     calcMostLikely?.marketKey &&
-      !isZeroFiveGoalsKey(calcMostLikely.marketKey) &&
+      !isDisallowedMarketKey(calcMostLikely.marketKey) &&
       !WORKER_TRIVIAL_EXTREME_KEYS.has(calcMostLikely.marketKey)
   );
   const mlMarketMatch = useCalcMostLikely
@@ -464,6 +463,14 @@ function computePrecomputedFields(
     tipProbDoubleChance: dcPick?.probabilityPercent,
   };
 
+  const sanitizedBestValueBet =
+    pred.bestValueBet &&
+    !isDisallowedMarketKey(pred.bestValueBet.key) &&
+    !WORKER_TRIVIAL_EXTREME_KEYS.has(pred.bestValueBet.key) &&
+    calcMostLikely?.convictionTier !== 'SKIP'
+      ? pred.bestValueBet
+      : undefined;
+
   // Minimal prediction summary for list views (eliminates heavy 6x6 matrix, H2H, elo, stats blobs)
   const slimPrediction = {
     homeXG: pred.homeXG,
@@ -476,7 +483,7 @@ function computePrecomputedFields(
     over35Prob: pred.over35Prob,
     bttsProb: pred.bttsProb,
     mostLikelyOutcome: calcMostLikely,
-    bestValueBet: pred.bestValueBet,
+    bestValueBet: sanitizedBestValueBet,
     calibrationApplied: pred.calibrationApplied,
     calibrationVersion: pred.calibrationVersion,
     volatilityContext: pred.volatilityContext
@@ -597,7 +604,7 @@ function resolveMarketPickForMarkets(
         : [...DEFAULT_POPULAR_MARKET_KEYS]
     )
       .map((k) => normalizeMarketKey(k))
-      .filter((k) => k && !isZeroFiveGoalsKey(k))
+      .filter((k) => k && !isDisallowedMarketKey(k))
       .slice(0, 3);
 
     const priorityPool =
@@ -605,7 +612,7 @@ function resolveMarketPickForMarkets(
 
     const matchingMarkets = markets.filter((m) => {
       const normKey = normalizeMarketKey(m.key);
-      return !isZeroFiveGoalsKey(normKey) && priorityPool.includes(normKey);
+      return !isDisallowedMarketKey(normKey) && priorityPool.includes(normKey);
     });
 
     if (matchingMarkets.length > 0) {
@@ -623,7 +630,7 @@ function resolveMarketPickForMarkets(
         })[0];
     } else {
       const fallbackPool = markets.filter(
-        (m) => !isZeroFiveGoalsKey(m.key) && !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key)
+        (m) => !isDisallowedMarketKey(m.key) && !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key)
       );
       matched = (fallbackPool.length > 0 ? fallbackPool : markets)
         .slice()
@@ -1437,6 +1444,8 @@ class FixturesWorkerService {
         if (excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) continue;
         if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') continue;
         if (!matchesResolvedDateFilter(f, dateFilter)) continue;
+        const mlTier = f.mostLikelyOutcome?.convictionTier || f.prediction?.mostLikelyOutcome?.convictionTier;
+        if (mlTier === 'SKIP') continue;
 
         const vL = Math.max(
           0.75,
@@ -1449,10 +1458,20 @@ class FixturesWorkerService {
         const bestByCategory = new Map<string, CandidateEvEntry>();
 
         for (const market of rec.fullMarkets) {
-          if (isZeroFiveGoalsKey(market.key) || WORKER_TRIVIAL_EXTREME_KEYS.has(market.key)) continue;
+          if (isDisallowedMarketKey(market.key) || WORKER_TRIVIAL_EXTREME_KEYS.has(market.key)) continue;
 
           const prob = Number(market.probability ?? 0);
-          if (!Number.isFinite(prob) || prob < 0.22 || prob >= 0.995) continue;
+          const upperK = String(market.key).toUpperCase();
+          const isTwoWayNonCombo =
+            upperK.startsWith('OVER_') ||
+            upperK.startsWith('UNDER_') ||
+            upperK.startsWith('BTTS_') ||
+            upperK.startsWith('DOUBLE_CHANCE_') ||
+            upperK.startsWith('HOME_') ||
+            upperK.startsWith('AWAY_') ||
+            upperK.startsWith('MULTIGOALS_');
+          const minEvProb = isTwoWayNonCombo ? 0.55 : 0.45;
+          if (!Number.isFinite(prob) || prob < minEvProb || prob >= 0.995) continue;
 
           const melbetOdd = extractMelbetOddsServer(market.key, rec.marketOdds);
           if (melbetOdd === null || melbetOdd <= 1.01) continue;
@@ -1620,9 +1639,9 @@ class FixturesWorkerService {
       if (qualifyingFixtureIds.has(f.id) && !comboMarketsByFixture[f.id]) {
         const evCombos: typeof comboMarketsByFixture[string] = [];
         for (const m of entry.record.fullMarkets || []) {
-          if (!m.key.startsWith('COMBO_') || isZeroFiveGoalsKey(m.key)) continue;
+          if (!m.key.startsWith('COMBO_') || isDisallowedMarketKey(m.key)) continue;
           const prob = Number(m.probability ?? 0);
-          if (!Number.isFinite(prob) || prob < 0.22 || prob >= 0.995) continue;
+          if (!Number.isFinite(prob) || prob < 0.45 || prob >= 0.995) continue;
           const melbetOdd = extractMelbetOddsServer(m.key, entry.record.marketOdds);
           if (melbetOdd === null || melbetOdd <= 1.01) continue;
           const evEdge = Number((prob * melbetOdd - 1).toFixed(4));
@@ -1776,7 +1795,7 @@ class FixturesWorkerService {
               m.awayTeam,
               m.marketOdds || m.prediction.marketOdds
             ).markets;
-      const rawMarkets = (rawMarketsSource || []).filter((mk) => !isZeroFiveGoalsKey(mk.key) && mk.key !== 'DOUBLE_CHANCE_12');
+      const rawMarkets = (rawMarketsSource || []).filter((mk) => !isDisallowedMarketKey(mk.key) && mk.key !== 'DOUBLE_CHANCE_12');
       if (rawMarkets.length > 0) {
         slimFixture.markets = rawMarkets.map((mk) => ({
           key: mk.key,

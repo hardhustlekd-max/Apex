@@ -20,6 +20,9 @@ import {
   Trophy,
   ChevronDown,
   RefreshCw,
+  Download,
+  FileJson,
+  Database,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -39,6 +42,7 @@ import {
   evaluateMarketOutcome,
   getGenericMarketLabel,
   getHistoryMarketCategory,
+  isDisallowedMarketKey,
   normalizeMarketKey,
 } from '../core/marketEvaluator.js';
 import {
@@ -199,6 +203,10 @@ function buildSyntheticFixtureFromImport(item: EvaluatedImportItem): Fixture {
     (item.over25Prob !== null && item.over25Prob !== undefined) ||
     (item.bttsProb !== null && item.bttsProb !== undefined);
 
+  const cleanImportedMarkets = Array.isArray(item.markets)
+    ? item.markets.filter((m) => !isDisallowedMarketKey(m.key))
+    : undefined;
+
   return {
     id: item.fixtureId,
     providerId: item.fixtureId,
@@ -212,7 +220,7 @@ function buildSyntheticFixtureFromImport(item: EvaluatedImportItem): Fixture {
     score: hasScore
       ? { home: Number(item.homeScore), away: Number(item.awayScore) }
       : undefined,
-    markets: item.markets,
+    markets: cleanImportedMarkets,
     prediction: hasAnyPredictionProb
       ? {
           homeXG: Number(item.homeXG ?? 1.25),
@@ -220,10 +228,10 @@ function buildSyntheticFixtureFromImport(item: EvaluatedImportItem): Fixture {
           homeWinProb: hw,
           drawProb: dr,
           awayWinProb: aw,
-          over15Prob: Number(item.over15Prob ?? 0.72),
-          over25Prob: Number(item.over25Prob ?? 0.48),
-          over35Prob: Number(item.over35Prob ?? 0.24),
-          bttsProb: Number(item.bttsProb ?? 0.5),
+          over15Prob: Number(item.over15Prob ?? 0),
+          over25Prob: Number(item.over25Prob ?? 0),
+          over35Prob: Number(item.over35Prob ?? 0),
+          bttsProb: Number(item.bttsProb ?? 0),
           topCorrectScores: [],
           homeAttackStrength: 1,
           homeDefenseStrength: 1,
@@ -670,6 +678,12 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importedEvaluation, setImportedEvaluation] = useState<ImportedEvaluationData | null>(null);
+
+  // Export Menu States
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [exportScope, setExportScope] = useState<'filtered' | 'all'>('filtered');
   const [calibrationTelemetry, setCalibrationTelemetry] = useState<{
     settledCount: number;
     overallHitRate: number;
@@ -906,6 +920,126 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     } finally {
       setIsImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isExportMenuOpen]);
+
+  const handleExportHistory = async (format: 'json' | 'csv' | 'sqlite') => {
+    if (isExporting) return;
+    const hasFilterSubset = filteredRows.length !== totalRawCount;
+    const effectiveScope: 'filtered' | 'all' = hasFilterSubset ? exportScope : 'all';
+    const targetCount = effectiveScope === 'filtered' ? filteredRows.length : totalRawCount;
+
+    if (targetCount === 0) {
+      onShowToast?.('No matches available in the selected export scope.', 'info');
+      setIsExportMenuOpen(false);
+      return;
+    }
+
+    setIsExportMenuOpen(false);
+    setIsExporting(true);
+
+    try {
+      const filterSummary = {
+        marketCategory,
+        specificMarket,
+        selectedLeague,
+        searchQuery: searchQuery.trim() || undefined,
+        dateFilter,
+        probFilter,
+        outcomeFilter,
+        sortMode,
+      };
+
+      let res;
+      if (importedEvaluation) {
+        const importItemMap = new Map<string, EvaluatedImportItem>();
+        importedEvaluation.evaluated.forEach((item, idx) => {
+          importItemMap.set(`${item.fixtureId}_${idx}`, item);
+        });
+
+        const importedItemsToSend =
+          effectiveScope === 'filtered'
+            ? filteredRows
+                .map((row) => {
+                  const base = importItemMap.get(row.rowKey);
+                  if (!base) return null;
+                  return {
+                    ...base,
+                    pickKey: row.pickKey,
+                    pickName: row.predictedLabel,
+                    pickCategory: row.pickCategory,
+                    pickProb: row.topProb,
+                    outcomeState: row.outcomeState,
+                  };
+                })
+                .filter((x): x is NonNullable<typeof x> => x !== null)
+            : importedEvaluation.evaluated;
+
+        res = await EngineService.exportHistoricalEvaluation({
+          format,
+          mode: 'imported',
+          scope: effectiveScope,
+          importedItems: importedItemsToSend,
+          importedFileName: importedEvaluation.fileName,
+          filterSummary,
+        });
+      } else {
+        const selections =
+          effectiveScope === 'filtered'
+            ? filteredRows.map((row) => ({
+                fixtureId: row.fixtureId,
+                pickKey: row.pickKey,
+                pickName: row.predictedLabel,
+                pickCategory: row.pickCategory,
+                pickProb: row.topProb,
+                outcomeState: row.outcomeState,
+              }))
+            : undefined;
+
+        res = await EngineService.exportHistoricalEvaluation({
+          format,
+          mode: 'database',
+          scope: effectiveScope,
+          selections,
+          filterSummary,
+        });
+      }
+
+      if (res.success) {
+        const formatLabel = format === 'sqlite' ? 'SQLite DB' : format.toUpperCase();
+        onShowToast?.(
+          `Exported ${res.count ?? targetCount} matches to ${formatLabel} (${res.filename || formatLabel})`,
+          'success'
+        );
+      } else if (res.sqliteBlocked) {
+        onShowToast?.('Turn on Load Data to export full database prediction history.', 'info');
+      } else {
+        onShowToast?.(res.error || 'Failed to export prediction history.', 'danger');
+      }
+    } catch (err: any) {
+      onShowToast?.(err?.message || 'Failed to export prediction history.', 'danger');
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -1323,6 +1457,138 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                 <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
               </Button>
             </>
+          )}
+
+          {totalRawCount > 0 && (
+            <div className="relative" ref={exportMenuRef}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setIsExportMenuOpen((prev) => !prev)}
+                disabled={isExporting || isImporting}
+                aria-haspopup="menu"
+                aria-expanded={isExportMenuOpen}
+                title="Export full match & team evaluation data to JSON, SQLite DB, or CSV"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{isExporting ? 'Exporting...' : 'Export'}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                    isExportMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </Button>
+
+              <AnimatePresence>
+                {isExportMenuOpen && (
+                  <motion.div
+                    role="menu"
+                    aria-label="Export full evaluation history"
+                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                    transition={{ duration: 0.14 }}
+                    className="absolute right-0 mt-1.5 w-[calc(100vw-2rem)] sm:w-[20.5rem] max-w-[20.5rem] z-50 rounded-2xl bg-theme-card-elevated border border-theme-subdued shadow-theme-md p-2 space-y-1.5"
+                  >
+                    <div className="px-2 pt-1 pb-1.5 border-b border-theme-subdued flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-theme-main">
+                          Export Full Match &amp; Team Data
+                        </div>
+                        <div className="text-2xs text-theme-dim tabular-nums">
+                          {filteredRows.length !== totalRawCount
+                            ? `${exportScope === 'filtered' ? filteredRows.length : totalRawCount} matches selected`
+                            : `${totalRawCount} matches ready`}
+                        </div>
+                      </div>
+
+                      {filteredRows.length !== totalRawCount && (
+                        <div className="inline-flex items-center rounded-lg border border-theme-subdued bg-theme-surface p-0.5 text-2xs shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setExportScope('filtered')}
+                            className={`px-2 py-0.5 rounded-md font-medium transition-colors duration-150 cursor-pointer tabular-nums ${
+                              exportScope === 'filtered'
+                                ? 'bg-theme-card-elevated text-theme-main border border-theme-subdued'
+                                : 'text-theme-sub hover:text-theme-main'
+                            }`}
+                          >
+                            Filtered ({filteredRows.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExportScope('all')}
+                            className={`px-2 py-0.5 rounded-md font-medium transition-colors duration-150 cursor-pointer tabular-nums ${
+                              exportScope === 'all'
+                                ? 'bg-theme-card-elevated text-theme-main border border-theme-subdued'
+                                : 'text-theme-sub hover:text-theme-main'
+                            }`}
+                          >
+                            All ({totalRawCount})
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleExportHistory('json')}
+                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-theme-subtle transition-colors duration-150 flex items-start gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                    >
+                      <FileJson className="w-4 h-4 text-theme-primary shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-semibold text-theme-main">
+                            JSON (.json)
+                          </span>
+                          <Badge variant="accent" size="xs">
+                            Recommended
+                          </Badge>
+                        </div>
+                        <div className="text-2xs text-theme-sub leading-snug mt-0.5">
+                          Lossless match, full team profiles, H2H, stats &amp; re-importable
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleExportHistory('sqlite')}
+                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-theme-subtle transition-colors duration-150 flex items-start gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                    >
+                      <Database className="w-4 h-4 text-theme-sub shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-theme-main">
+                          SQLite Database (.db)
+                        </div>
+                        <div className="text-2xs text-theme-sub leading-snug mt-0.5">
+                          Normalized 11-table relational DB with indexed queries &amp; summary view
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleExportHistory('csv')}
+                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-theme-subtle transition-colors duration-150 flex items-start gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-theme-sub shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-theme-main">
+                          CSV Spreadsheet (.csv)
+                        </div>
+                        <div className="text-2xs text-theme-sub leading-snug mt-0.5">
+                          Flattened columns for Excel/Sheets with team metrics &amp; rules
+                        </div>
+                      </div>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           )}
         </div>
       </div>
