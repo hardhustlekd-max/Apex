@@ -14,6 +14,7 @@ import {
   SqliteGateState,
   ScrapingGateState,
   LeagueVolatilityRecord,
+  LeagueRuleProfile,
   TeamSuggestionsResponse,
 } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
@@ -1383,8 +1384,22 @@ export class EngineService {
           oneX2?: { logLoss: number; brierScore?: number; brier?: number; ece: number; hitRate: number };
           tipPerformance?: { overallCount: number; overallWon: number; overallHitRate: number };
           tipMarket?: { total: number; hits: number; hitRate: number };
+          leagueRulesImpact?: {
+            baselineTipHitRate: number;
+            ruleTipHitRate: number;
+            tipHitDeltaPct: number;
+            baselineActionableCount: number;
+            ruleActionableCount: number;
+            baselineActionableHitRate: number;
+            ruleActionableHitRate: number;
+            baselineOneX2LogLoss: number;
+            ruleOneX2LogLoss: number;
+            baselineEce: number;
+            ruleEce: number;
+          };
         };
       } | null;
+      leagueRules?: LeagueRuleProfile[];
     } | null;
   }> {
     const res = await this.safeJsonFetch('/api/stats/calibration');
@@ -1392,5 +1407,18 @@ export class EngineService {
       return res;
     }
     return { success: false, calibration: null };
+  }
+
+  public static async recomputeLeagueRules(): Promise<{
+    success: boolean;
+    sqliteBlocked?: boolean;
+    count?: number;
+    leagueRules?: LeagueRuleProfile[];
+  }> {
+    const res = await this.safeJsonFetch('/api/stats/league-rules/recompute', { method: 'POST' });
+    if (res && res.success) {
+      return res;
+    }
+    return { success: false, leagueRules: [] };
   }
 }

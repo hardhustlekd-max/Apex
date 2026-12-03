@@ -1,6 +1,9 @@
 import { cleanStr, classifyLeagueTier, getCompetitionHomeAdvantageScale, getLeagueAliases } from './leagueMapper.js';
+import { DEFAULT_DIXON_COLES_RHO, estimateEmpiricalDixonColesRho } from './leagueRules.js';
 import { ApexEngine } from './poisson.js';
 import { HistoricalMatch, LeagueVolatilityRecord } from './types.js';
+
+export { DEFAULT_DIXON_COLES_RHO, estimateEmpiricalDixonColesRho };
 
 export interface VolatilityEvaluationSample {
   leagueId: string;
@@ -422,85 +425,6 @@ function runChronologicalWalkForward(
   }
 
   return { samples, finalEloByLeague };
-}
-
-export const DEFAULT_DIXON_COLES_RHO = -0.065;
-
-/**
- * Estimates empirical Dixon-Coles low-score correlation rho via profile Poisson log-likelihood
- * shrunk toward global prior -0.065 and safely bounded inside [-0.14, 0.02].
- */
-export function estimateEmpiricalDixonColesRho(
-  leagueMatches: Array<{ fthg: number; ftag: number }>,
-  priorRho = DEFAULT_DIXON_COLES_RHO
-): number {
-  if (!leagueMatches || leagueMatches.length < 30) {
-    return priorRho;
-  }
-
-  let n = 0;
-  let sumH = 0;
-  let sumA = 0;
-  let c00 = 0;
-  let c10 = 0;
-  let c01 = 0;
-  let c11 = 0;
-
-  for (const m of leagueMatches) {
-    if (!Number.isFinite(m.fthg) || !Number.isFinite(m.ftag)) continue;
-    n++;
-    sumH += m.fthg;
-    sumA += m.ftag;
-    if (m.fthg === 0 && m.ftag === 0) c00++;
-    else if (m.fthg === 1 && m.ftag === 0) c10++;
-    else if (m.fthg === 0 && m.ftag === 1) c01++;
-    else if (m.fthg === 1 && m.ftag === 1) c11++;
-  }
-
-  if (n < 30) return priorRho;
-
-  const lam = Math.max(0.5, Math.min(3.2, sumH / n));
-  const mu = Math.max(0.4, Math.min(3.0, sumA / n));
-  const p00 = Math.exp(-lam - mu);
-  const p10 = lam * p00;
-  const p01 = mu * p00;
-  const p11 = lam * mu * p00;
-
-  let bestRho = priorRho;
-  let bestLL = -Infinity;
-
-  for (let step = -14; step <= 2; step++) {
-    const rho = Number((step * 0.01).toFixed(2));
-    const tau00 = 1 - lam * mu * rho;
-    const tau10 = 1 + mu * rho;
-    const tau01 = 1 + lam * rho;
-    const tau11 = 1 - rho;
-    if (tau00 <= 0.05 || tau10 <= 0.05 || tau01 <= 0.05 || tau11 <= 0.05) continue;
-
-    const z =
-      1 +
-      p00 * (tau00 - 1) +
-      p10 * (tau10 - 1) +
-      p01 * (tau01 - 1) +
-      p11 * (tau11 - 1);
-    if (z <= 0.05) continue;
-
-    const ll =
-      c00 * Math.log(tau00) +
-      c10 * Math.log(tau10) +
-      c01 * Math.log(tau01) +
-      c11 * Math.log(tau11) -
-      n * Math.log(z);
-
-    if (ll > bestLL) {
-      bestLL = ll;
-      bestRho = rho;
-    }
-  }
-
-  // Empirical Bayes shrinkage toward priorRho (-0.065)
-  const shrunk = (n * bestRho + 120 * priorRho) / (n + 120);
-  return Number(Math.max(-0.14, Math.min(0.02, shrunk)).toFixed(4));
 }
 
 /**

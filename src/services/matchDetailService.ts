@@ -10,6 +10,7 @@ import { ApexEngine } from '../core/poisson.js';
 import { ServerEngine } from '../core/serverEngine.js';
 import { isSimulationLeague } from '../core/leagueMapper.js';
 import { isZeroFiveGoalsKey } from '../core/marketEvaluator.js';
+import { resolveTierRuleFallback, toLeagueRuleContext } from '../core/leagueRules.js';
 import { loggerService } from './loggerService.js';
 
 function buildFallbackTeamStats(teamName: string, recentMatches: TeamFormMatch[]): TeamStatsSummary {
@@ -363,6 +364,16 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
           (stored.marketOdds.provider === 'MELBET' &&
             stored.prediction?.marketOdds?.provider !== 'MELBET'))
     );
+
+    if (stored.prediction && !stored.prediction.leagueRuleContext) {
+      const dbRule = isSqliteEnabled() ? db.getLeagueRule(stored.league, stored.leagueName) : null;
+      stored.prediction = {
+        ...stored.prediction,
+        leagueRuleContext: dbRule
+          ? toLeagueRuleContext(dbRule)
+          : resolveTierRuleFallback(stored.league, stored.leagueName, stored.stage),
+      };
+    }
 
     if (!has1x2Markets || !hasComprehensiveMarkets || !hasOverUnderMarkets || hasDisallowedZeroFive || needsEvPopulation) {
       const settings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;

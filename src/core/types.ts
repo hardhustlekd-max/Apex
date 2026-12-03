@@ -418,6 +418,65 @@ export interface VolatilityCalibrationContext {
   isFallback: boolean;
 }
 
+export type LeagueRuleTier =
+  | 'TOP_DOMESTIC'
+  | 'SECONDARY_DOMESTIC'
+  | 'LOWER_NON_LEAGUE'
+  | 'CUP_QUALIFIER'
+  | 'INTERNATIONAL_FRIENDLY'
+  | 'YOUTH_RESERVE'
+  | 'WOMEN_SENIOR'
+  | 'NOVELTY_SMALL_SIDED';
+
+export interface LeagueRuleProfile {
+  league_id: string;
+  league_name: string;
+  tier: LeagueRuleTier;
+  tier_label: string;
+  source: 'TIER_PRIOR' | 'EMPIRICAL_BLENDED';
+  sample_size: number;
+  settled_predictions_count: number;
+  goal_scale: number;
+  home_adv_scale: number;
+  avg_goals_per_match: number;
+  empirical_draw_rate: number;
+  empirical_home_win_rate: number;
+  one_x2_penalty: number;
+  safe_market_boost: number;
+  min_team_depth: number;
+  min_actionable_prob: number;
+  straight_1x2_min_prob: number;
+  historical_hit_rate?: number;
+  dixon_coles_rho: number;
+  volatility_coefficient: number;
+  rule_notes: string[];
+  updated_at?: string;
+}
+
+export interface LeagueRuleContext {
+  leagueId: string;
+  leagueName: string;
+  tier: LeagueRuleTier;
+  tierLabel: string;
+  source: 'TIER_PRIOR' | 'EMPIRICAL_BLENDED';
+  sampleSize: number;
+  settledPredictionsCount: number;
+  goalScale: number;
+  homeAdvScale: number;
+  avgGoalsPerMatch: number;
+  empiricalDrawRate: number;
+  empiricalHomeWinRate: number;
+  oneX2Penalty: number;
+  safeMarketBoost: number;
+  minTeamDepth: number;
+  minActionableProb: number;
+  straight1X2MinProb: number;
+  historicalHitRate?: number;
+  dixonColesRho: number;
+  volatilityCoefficient: number;
+  ruleNotes: string[];
+}
+
 export interface MonteCarloSimulationSummary {
   iterations: number;
   sigmaEffective: number;
@@ -473,6 +532,7 @@ export interface PoissonPrediction {
   mostLikelyOutcome?: MostLikelyOutcome;
   marketOdds?: ScrapedMarketOdds;
   volatilityContext?: VolatilityCalibrationContext;
+  leagueRuleContext?: LeagueRuleContext;
   monteCarlo?: MonteCarloSimulationSummary;
   bestValueBet?: ValueBetRecommendation;
   calibrationApplied?: boolean;

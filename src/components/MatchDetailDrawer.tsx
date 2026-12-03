@@ -16,6 +16,7 @@ import {
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
 import {
+  Badge,
   Card,
   EmptyState,
   FavoriteStarButton,
@@ -25,6 +26,10 @@ import {
   StatTile,
   TeamAvatar,
 } from './ui/index.js';
+import {
+  formatLeagueRuleBadge,
+  resolveTierRuleFallback,
+} from '../core/leagueRules.js';
 import { EloTrendChartCard } from './EloTrendChartCard.js';
 import { computeTeamEloTrend } from '../core/eloTrend.js';
 
@@ -968,7 +973,20 @@ const MatchDetailDrawerContent: React.FC<{
               }
             />
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(pred?.standingsContext?.home || pred?.standingsContext?.away) && (
+              <Badge
+                variant="default"
+                size="xs"
+                title={`${pred.standingsContext.groupName ? `${pred.standingsContext.groupName} · ` : ''}${fixture.homeTeam}: ${pred.standingsContext.home ? `#${pred.standingsContext.home.rank}/${pred.standingsContext.home.totalTeams} (${pred.standingsContext.home.ppg.toFixed(2)} ppg)` : '-'} vs ${fixture.awayTeam}: ${pred.standingsContext.away ? `#${pred.standingsContext.away.rank}/${pred.standingsContext.away.totalTeams} (${pred.standingsContext.away.ppg.toFixed(2)} ppg)` : '-'}`}
+              >
+                <span>
+                  {pred.standingsContext.home ? `#${pred.standingsContext.home.rank}` : '#-'}
+                  {' vs '}
+                  {pred.standingsContext.away ? `#${pred.standingsContext.away.rank}` : '#-'}
+                </span>
+              </Badge>
+            )}
             <button
               type="button"
               onClick={() => void handleCopyText(`${fixture.homeTeam} vs ${fixture.awayTeam}`, 'MATCHUP')}
@@ -1302,26 +1320,82 @@ const MatchDetailDrawerContent: React.FC<{
                           </div>
                         ) : null}
 
-                        {pred?.standingsContext && (pred.standingsContext.home || pred.standingsContext.away) && (
-                          <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5">
-                            <span className="text-theme-sub font-normal truncate">
-                              League Rank{pred.standingsContext.groupName ? ` · ${pred.standingsContext.groupName}` : ''}
-                            </span>
-                            <div className="font-semibold text-theme-main shrink-0">
-                              <span className="text-theme-primary">
-                                {pred.standingsContext.home
-                                  ? `#${pred.standingsContext.home.rank}/${pred.standingsContext.home.totalTeams} (${pred.standingsContext.home.ppg.toFixed(2)})`
-                                  : '-'}
-                              </span>
-                              <span aria-hidden="true" className="text-theme-dim px-1.5 font-normal">vs</span>
-                              <span className="text-theme-info">
-                                {pred.standingsContext.away
-                                  ? `#${pred.standingsContext.away.rank}/${pred.standingsContext.away.totalTeams} (${pred.standingsContext.away.ppg.toFixed(2)})`
-                                  : '-'}
-                              </span>
+                        {(() => {
+                          const activeLeagueRule =
+                            pred?.leagueRuleContext ||
+                            resolveTierRuleFallback(
+                              fixture.league,
+                              fixture.leagueName,
+                              fixture.stage
+                            );
+                          const ruleBadge = formatLeagueRuleBadge(activeLeagueRule);
+                          const ruleBadgeVariant =
+                            ruleBadge.variant === 'neutral' ? 'default' : ruleBadge.variant;
+
+                          return (
+                            <div className="px-3 py-2 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="text-theme-sub font-normal">Learned League Rules</span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <Badge variant={ruleBadgeVariant} size="xs" title={ruleBadge.title}>
+                                    {activeLeagueRule.tierLabel}
+                                  </Badge>
+                                  <span className="text-xs font-medium text-theme-dim tabular-nums">
+                                    {activeLeagueRule.source === 'EMPIRICAL_BLENDED'
+                                      ? `Empirical · N=${activeLeagueRule.sampleSize}`
+                                      : 'Tier Prior'}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 text-xs tabular-nums">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-theme-dim">xG / HA Scale</span>
+                                  <span className="font-semibold text-theme-main">
+                                    {activeLeagueRule.goalScale.toFixed(2)}× / {activeLeagueRule.homeAdvScale.toFixed(2)}×
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-theme-dim">Draw % · ρ</span>
+                                  <span className="font-semibold text-theme-main">
+                                    {(activeLeagueRule.empiricalDrawRate * 100).toFixed(0)}% · {activeLeagueRule.dixonColesRho.toFixed(2)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-theme-dim">1X2 Pen / Safe</span>
+                                  <span className="font-semibold text-theme-main">
+                                    -{(activeLeagueRule.oneX2Penalty * 100).toFixed(1)}% / +{(activeLeagueRule.safeMarketBoost * 100).toFixed(1)}%
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-theme-dim">1X2 Gate</span>
+                                  <span className="font-semibold text-theme-primary">
+                                    ≥{Math.round(activeLeagueRule.straight1X2MinProb * 100)}%
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-theme-dim">Skip Floor</span>
+                                  <span className="font-semibold text-theme-warning">
+                                    &lt;{Math.round(activeLeagueRule.minActionableProb * 100)}% · D≥{activeLeagueRule.minTeamDepth}
+                                  </span>
+                                </div>
+                                {activeLeagueRule.historicalHitRate !== undefined &&
+                                  activeLeagueRule.settledPredictionsCount > 0 && (
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-theme-dim">History Hit</span>
+                                      <span className="font-semibold text-theme-success">
+                                        {(activeLeagueRule.historicalHitRate * 100).toFixed(1)}% ({activeLeagueRule.settledPredictionsCount})
+                                      </span>
+                                    </div>
+                                  )}
+                              </div>
+                              {activeLeagueRule.ruleNotes && activeLeagueRule.ruleNotes.length > 0 && (
+                                <div className="text-2xs text-theme-dim leading-snug pt-0.5">
+                                  {activeLeagueRule.ruleNotes.slice(0, 2).join(' · ')}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
 
                         {pred?.tacticalContext && (
                           <div className="min-h-[2rem] px-3 py-1.5 flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5">

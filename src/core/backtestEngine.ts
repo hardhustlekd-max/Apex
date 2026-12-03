@@ -14,12 +14,20 @@ import {
   DEFAULT_ENGINE_SETTINGS,
   Fixture,
   HistoricalMatch,
+  LeagueRuleContext,
   MarketKey,
 } from './types.js';
 import { evaluateMarketOutcome, getHistoryMarketCategory } from './marketEvaluator.js';
 import { normalizeDateStr } from './dateUtils.js';
 import { getTeamHistoricalMatches } from './feedParser.js';
-import { cleanStr, isSimulationLeague } from './leagueMapper.js';
+import { cleanStr, getCompetitionHomeAdvantageScale, isSimulationLeague } from './leagueMapper.js';
+import {
+  buildLeagueRuleLookup,
+  DEFAULT_DIXON_COLES_RHO,
+  learnLeagueRules,
+  LeagueRuleLookup,
+  resolveLeagueRule,
+} from './leagueRules.js';
 import { isSqliteEnabled } from './sqliteClient.js';
 import {
   BinaryCalibrationSample,
@@ -101,6 +109,19 @@ export interface WalkForwardRealModelReport {
     gatedTipPerformance: GatedTipPerformanceSummary;
     bySampleDepth: SampleDepthBucketMetrics[];
     byCategory: Array<{ category: string; count: number; won: number; hitRate: number }>;
+  };
+  leagueRulesImpact?: {
+    baselineTipHitRate: number;
+    ruleTipHitRate: number;
+    tipHitDeltaPct: number;
+    baselineActionableCount: number;
+    ruleActionableCount: number;
+    baselineActionableHitRate: number;
+    ruleActionableHitRate: number;
+    baselineOneX2LogLoss: number;
+    ruleOneX2LogLoss: number;
+    baselineEce: number;
+    ruleEce: number;
   };
 }
 
@@ -633,8 +654,11 @@ export function runRealModelWalkForwardBacktest(
     warmupFraction?: number;
     modelVersion?: string;
     persist?: boolean;
+    useLeagueRules?: boolean;
+    includeBaselineComparison?: boolean;
   }
 ): WalkForwardRealModelReport {
+  const useLeagueRules = options?.useLeagueRules !== false;
   const modelVersion = options?.modelVersion || 'baseline_v1';
   const rawUniverse = matchesOverride ?? ServerEngine.getUnifiedHistoricalUniverse();
   const validSorted = rawUniverse
@@ -650,9 +674,33 @@ export function runRealModelWalkForwardBacktest(
     .sort((a, b) => normalizeDateStr(a.matchDate).localeCompare(normalizeDateStr(b.matchDate)));
 
   const settings = db.getSettings() || { ...DEFAULT_ENGINE_SETTINGS };
-  const volatilityLookup = buildLeagueVolatilityLookup(db.getAllLeagueVolatilities());
+  const volatilityRecords = db.getAllLeagueVolatilities();
+  const volatilityLookup = buildLeagueVolatilityLookup(volatilityRecords);
   const volFn = (div?: string, lName?: string) =>
     resolveLeagueVolatility(volatilityLookup, div, lName).volatilityCoefficient;
+
+  const buildNeutralBaselineRule = (leagueId?: string, leagueName?: string): LeagueRuleContext => ({
+    leagueId: leagueId || 'DEFAULT',
+    leagueName: leagueName || leagueId || 'DEFAULT',
+    tier: 'TOP_DOMESTIC',
+    tierLabel: 'Baseline (Neutral)',
+    source: 'TIER_PRIOR',
+    sampleSize: 0,
+    settledPredictionsCount: 0,
+    goalScale: 1.0,
+    homeAdvScale: getCompetitionHomeAdvantageScale(leagueId, leagueName),
+    avgGoalsPerMatch: 2.75,
+    empiricalDrawRate: 0.25,
+    empiricalHomeWinRate: 0.45,
+    oneX2Penalty: 0,
+    safeMarketBoost: 0,
+    minTeamDepth: 1,
+    minActionableProb: 0.63,
+    straight1X2MinProb: 0,
+    dixonColesRho: DEFAULT_DIXON_COLES_RHO,
+    volatilityCoefficient: 1.0,
+    ruleNotes: [],
+  });
 
   const nTotal = validSorted.length;
   const warmupFraction = Math.max(0.25, Math.min(0.95, options?.warmupFraction ?? 0.45));
@@ -676,6 +724,9 @@ export function runRealModelWalkForwardBacktest(
   const calStart = Math.min(350, Math.floor(warmupCount * 0.25));
   const priorMatches: HistoricalMatch[] = validSorted.slice(0, calStart);
   let causalEloMap = ApexEngine.computeAugmentedEloRatings(priorMatches, volFn);
+  let causalRuleLookup: LeagueRuleLookup | null = useLeagueRules
+    ? buildLeagueRuleLookup(learnLeagueRules(priorMatches, { volatilityRecords }))
+    : null;
   let lastEloRefreshCount = priorMatches.length;
 
   const leaguePriorIndex = new Map<string, HistoricalMatch[]>();
@@ -732,6 +783,9 @@ export function runRealModelWalkForwardBacktest(
       const priorSnapshot = priorMatches.slice();
       if (priorSnapshot.length - lastEloRefreshCount >= 45) {
         causalEloMap = ApexEngine.computeAugmentedEloRatings(priorSnapshot, volFn);
+        if (useLeagueRules) {
+          causalRuleLookup = buildLeagueRuleLookup(learnLeagueRules(priorSnapshot, { volatilityRecords }));
+        }
         lastEloRefreshCount = priorSnapshot.length;
       }
 
@@ -742,6 +796,9 @@ export function runRealModelWalkForwardBacktest(
         const divKey = cleanStr(m.div);
         const leagueHist = (leaguePriorIndex.get(divKey) || leaguePriorIndex.get(lKey) || []).slice();
         const resolvedVol = resolveLeagueVolatility(volatilityLookup, m.div, m.leagueName);
+        const activeRuleForCal = useLeagueRules
+          ? resolveLeagueRule(causalRuleLookup, m.div, m.leagueName)
+          : buildNeutralBaselineRule(m.div, m.leagueName);
         const { prediction } = ApexEngine.predictMatch(
           m.homeTeam,
           m.awayTeam,
@@ -759,9 +816,10 @@ export function runRealModelWalkForwardBacktest(
             volatilityCoefficient: resolvedVol.volatilityCoefficient,
             temperatureAlpha: resolvedVol.temperatureAlpha,
             isFallback: resolvedVol.isFallback,
+            leagueRule: activeRuleForCal,
           },
           null,
-          { calibrationProfile: null }
+          { calibrationProfile: null, leagueRule: activeRuleForCal }
         );
 
         const pSum = prediction.homeWinProb + prediction.drawProb + prediction.awayWinProb || 1;
@@ -793,6 +851,9 @@ export function runRealModelWalkForwardBacktest(
       : null;
 
   causalEloMap = ApexEngine.computeAugmentedEloRatings(priorMatches, volFn);
+  if (useLeagueRules) {
+    causalRuleLookup = buildLeagueRuleLookup(learnLeagueRules(priorMatches, { volatilityRecords }));
+  }
   lastEloRefreshCount = priorMatches.length;
 
   const oneX2Samples: VolatilityEvaluationSample[] = [];
@@ -848,6 +909,9 @@ export function runRealModelWalkForwardBacktest(
       const priorSnapshot = priorMatches.slice();
       if (priorSnapshot.length - lastEloRefreshCount >= 45) {
         causalEloMap = ApexEngine.computeAugmentedEloRatings(priorSnapshot, volFn);
+        if (useLeagueRules) {
+          causalRuleLookup = buildLeagueRuleLookup(learnLeagueRules(priorSnapshot, { volatilityRecords }));
+        }
         lastEloRefreshCount = priorSnapshot.length;
       }
 
@@ -865,6 +929,9 @@ export function runRealModelWalkForwardBacktest(
           minTeamHistory < 4 ? '<4_matches' : minTeamHistory < 6 ? '4_5_matches' : '>=6_matches';
 
         const resolvedVol = resolveLeagueVolatility(volatilityLookup, m.div, m.leagueName);
+        const activeRuleForEval = useLeagueRules
+          ? resolveLeagueRule(causalRuleLookup, m.div, m.leagueName)
+          : buildNeutralBaselineRule(m.div, m.leagueName);
         const { prediction } = ApexEngine.predictMatch(
           m.homeTeam,
           m.awayTeam,
@@ -882,9 +949,10 @@ export function runRealModelWalkForwardBacktest(
             volatilityCoefficient: resolvedVol.volatilityCoefficient,
             temperatureAlpha: resolvedVol.temperatureAlpha,
             isFallback: resolvedVol.isFallback,
+            leagueRule: activeRuleForEval,
           },
           null,
-          { calibrationProfile: causalCalibrationProfile, effectiveMinDepth: minTeamHistory }
+          { calibrationProfile: causalCalibrationProfile, effectiveMinDepth: minTeamHistory, leagueRule: activeRuleForEval }
         );
 
         const { markets, mostLikelyOutcome } = ApexEngine.calculateMarkets(
@@ -893,7 +961,7 @@ export function runRealModelWalkForwardBacktest(
           m.homeTeam,
           m.awayTeam,
           null,
-          { effectiveMinDepth: minTeamHistory }
+          { effectiveMinDepth: minTeamHistory, leagueRule: activeRuleForEval }
         );
 
         const pSum = prediction.homeWinProb + prediction.drawProb + prediction.awayWinProb || 1;
@@ -1034,6 +1102,30 @@ export function runRealModelWalkForwardBacktest(
     },
   };
 
+  if (useLeagueRules && options?.includeBaselineComparison && report.evaluatedMatches > 0) {
+    const baseline = runRealModelWalkForwardBacktest(validSorted, {
+      maxEvalMatches: options?.maxEvalMatches,
+      warmupFraction: options?.warmupFraction,
+      modelVersion: `${modelVersion}_baseline_cmp`,
+      persist: false,
+      useLeagueRules: false,
+      includeBaselineComparison: false,
+    });
+    report.leagueRulesImpact = {
+      baselineTipHitRate: baseline.tipPerformance.overallHitRate,
+      ruleTipHitRate: report.tipPerformance.overallHitRate,
+      tipHitDeltaPct: Number(((report.tipPerformance.overallHitRate - baseline.tipPerformance.overallHitRate) * 100).toFixed(2)),
+      baselineActionableCount: baseline.tipPerformance.gatedTipPerformance.actionableCount,
+      ruleActionableCount: report.tipPerformance.gatedTipPerformance.actionableCount,
+      baselineActionableHitRate: baseline.tipPerformance.gatedTipPerformance.actionableHitRate,
+      ruleActionableHitRate: report.tipPerformance.gatedTipPerformance.actionableHitRate,
+      baselineOneX2LogLoss: baseline.oneX2.logLoss,
+      ruleOneX2LogLoss: report.oneX2.logLoss,
+      baselineEce: baseline.oneX2.ece,
+      ruleEce: report.oneX2.ece,
+    };
+  }
+
   if (options?.persist !== false && isSqliteEnabled() && report.evaluatedMatches > 0) {
     db.saveModelBacktestReport({
       id: `wf_${modelVersion}_${Date.now()}`,
@@ -1046,6 +1138,47 @@ export function runRealModelWalkForwardBacktest(
   }
 
   return report;
+}
+
+export function compareLeagueRulesWalkForward(
+  matchesOverride?: HistoricalMatch[],
+  options?: { maxEvalMatches?: number; warmupFraction?: number }
+): {
+  baseline: WalkForwardRealModelReport;
+  withRules: WalkForwardRealModelReport;
+  impact: NonNullable<WalkForwardRealModelReport['leagueRulesImpact']>;
+} {
+  const baseline = runRealModelWalkForwardBacktest(matchesOverride, {
+    maxEvalMatches: options?.maxEvalMatches ?? 300,
+    warmupFraction: options?.warmupFraction ?? 0.45,
+    modelVersion: 'wf_neutral_baseline',
+    persist: false,
+    useLeagueRules: false,
+    includeBaselineComparison: false,
+  });
+  const withRules = runRealModelWalkForwardBacktest(matchesOverride, {
+    maxEvalMatches: options?.maxEvalMatches ?? 300,
+    warmupFraction: options?.warmupFraction ?? 0.45,
+    modelVersion: 'wf_league_rules',
+    persist: false,
+    useLeagueRules: true,
+    includeBaselineComparison: false,
+  });
+  const impact = {
+    baselineTipHitRate: baseline.tipPerformance.overallHitRate,
+    ruleTipHitRate: withRules.tipPerformance.overallHitRate,
+    tipHitDeltaPct: Number(((withRules.tipPerformance.overallHitRate - baseline.tipPerformance.overallHitRate) * 100).toFixed(2)),
+    baselineActionableCount: baseline.tipPerformance.gatedTipPerformance.actionableCount,
+    ruleActionableCount: withRules.tipPerformance.gatedTipPerformance.actionableCount,
+    baselineActionableHitRate: baseline.tipPerformance.gatedTipPerformance.actionableHitRate,
+    ruleActionableHitRate: withRules.tipPerformance.gatedTipPerformance.actionableHitRate,
+    baselineOneX2LogLoss: baseline.oneX2.logLoss,
+    ruleOneX2LogLoss: withRules.oneX2.logLoss,
+    baselineEce: baseline.oneX2.ece,
+    ruleEce: withRules.oneX2.ece,
+  };
+  withRules.leagueRulesImpact = impact;
+  return { baseline, withRules, impact };
 }
 
 /**

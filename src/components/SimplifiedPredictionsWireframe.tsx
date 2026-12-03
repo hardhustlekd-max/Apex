@@ -8,7 +8,11 @@ import {
   toggleFavoriteLeague,
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
-import { FavoriteStarButton, PaginationBar, TeamAvatar } from './ui/index.js';
+import {
+  formatLeagueRuleBadge,
+  resolveTierRuleFallback,
+} from '../core/leagueRules.js';
+import { Badge, FavoriteStarButton, PaginationBar, TeamAvatar } from './ui/index.js';
 
 interface SimplifiedPredictionsWireframeProps {
   fixtures: Fixture[];
@@ -599,6 +603,11 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
               : group.fixtures;
 
             const isFavLeague = isLeagueFavorited(group.leagueKey, group.leagueName, favorites);
+            const groupRule =
+              group.fixtures.find((f) => f.prediction?.leagueRuleContext)?.prediction?.leagueRuleContext ||
+              resolveTierRuleFallback(group.leagueKey, group.leagueName, group.subDivision);
+            const ruleBadge = formatLeagueRuleBadge(groupRule);
+            const ruleBadgeVariant = ruleBadge.variant === 'neutral' ? 'default' : ruleBadge.variant;
 
             return (
               <div
@@ -633,9 +642,15 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                           {group.subDivision || group.leagueName}
                         </span>
                       </div>
-                      <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-md bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center shrink-0">
-                        {totalGroupMatches}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Badge variant={ruleBadgeVariant} size="xs" title={ruleBadge.title}>
+                          <span className="sm:hidden">{ruleBadge.shortTag}</span>
+                          <span className="hidden sm:inline">{ruleBadge.label}</span>
+                        </Badge>
+                        <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-md bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center shrink-0">
+                          {totalGroupMatches}
+                        </span>
+                      </div>
                     </button>
                   </div>
                 ) : (
@@ -657,14 +672,18 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                         onClick={() => toggleLeagueExpand(group.headerKey)}
                         aria-expanded={isExpanded}
                         aria-controls={panelId}
-                        className="flex-1 min-h-[1.5rem] flex items-center gap-2 text-left cursor-pointer rounded-lg hover:text-theme-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent min-w-0"
+                        className="flex-1 min-h-[1.5rem] flex items-center gap-1.5 sm:gap-2 text-left cursor-pointer rounded-lg hover:text-theme-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent min-w-0"
                       >
-                        <span className="font-semibold text-theme-main text-xs leading-snug tracking-[-0.01em] break-words">
+                        <span className="font-semibold text-theme-main text-xs leading-snug tracking-[-0.01em] truncate sm:break-words">
                           {group.subDivision || group.leagueName}
                         </span>
                         <span className="text-theme-dim tabular-nums text-2xs font-medium shrink-0">
                           · {totalGroupMatches}
                         </span>
+                        <Badge variant={ruleBadgeVariant} size="xs" title={ruleBadge.title} className="ml-auto sm:ml-0">
+                          <span className="sm:hidden">{ruleBadge.shortTag}</span>
+                          <span className="hidden sm:inline">{ruleBadge.label}</span>
+                        </Badge>
                       </button>
                     </div>
 

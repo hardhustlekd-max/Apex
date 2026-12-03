@@ -8,6 +8,9 @@ import {
   HeadToHeadMeasurement,
   TeamFormMatch,
   LeagueStandingTable,
+  LeagueRuleContext,
+  LeagueRuleProfile,
+  LeagueVolatilityRecord,
 } from './types.js';
 import { ApexEngine, StandingsStrengthIndex } from './poisson.js';
 import { loggerService } from '../services/loggerService.js';
@@ -24,6 +27,12 @@ import {
   LeagueVolatilityLookup,
   resolveLeagueVolatility,
 } from './leagueVolatility.js';
+import {
+  buildLeagueRuleLookup,
+  learnLeagueRules,
+  LeagueRuleLookup,
+  resolveLeagueRule,
+} from './leagueRules.js';
 import { CalibrationProfile, getActiveCalibrationProfile, setActiveCalibrationProfile } from './calibration.js';
 import { recalibrateAndSaveLiveProfile } from './backtestEngine.js';
 
@@ -386,6 +395,28 @@ export class ServerEngine {
     return firstCandidate;
   }
 
+  public static refreshAndPersistLeagueRules(
+    matchesOverride?: HistoricalMatch[],
+    volatilityRecordsOverride?: LeagueVolatilityRecord[]
+  ): LeagueRuleProfile[] {
+    const allMatches = matchesOverride ?? this.getUnifiedHistoricalUniverse();
+    const volatilityRecords = volatilityRecordsOverride ?? (isSqliteEnabled() ? db.getAllLeagueVolatilities() : []);
+    let settledPredictions: Fixture[] = [];
+    if (isSqliteEnabled()) {
+      try {
+        settledPredictions = predictionsDb.getPredictions({ state: 'completed', skipSort: true });
+      } catch {}
+    }
+    const rules = learnLeagueRules(allMatches, {
+      volatilityRecords,
+      settledPredictions,
+    });
+    if (isSqliteEnabled() && rules.length > 0) {
+      db.saveLeagueRulesBatch(rules);
+    }
+    return rules;
+  }
+
   public static predictFixtureUnified(
     fixture: Fixture,
     allMatches: HistoricalMatch[],
@@ -403,6 +434,8 @@ export class ServerEngine {
       calibrationProfile?: CalibrationProfile | null;
       beforeDate?: string;
       excludeFixtureId?: string;
+      leagueRuleLookup?: LeagueRuleLookup | null;
+      leagueRule?: LeagueRuleProfile | LeagueRuleContext | null;
     }
   ): Fixture {
     // Standardize date/time for the incoming fixture
@@ -542,6 +575,14 @@ export class ServerEngine {
               : (resolvedStandings ? [resolvedStandings] : [])
           );
 
+    const resolvedLeagueRule =
+      options?.leagueRule ??
+      (options?.leagueRuleLookup
+        ? resolveLeagueRule(options.leagueRuleLookup, f.league, f.leagueName, mergedTacticalInput.stage)
+        : isSqliteEnabled()
+        ? db.getLeagueRule(f.league, f.leagueName)
+        : null);
+
     const { prediction, homeStats, awayStats } = ApexEngine.predictMatch(
       f.homeTeam,
       f.awayTeam,
@@ -553,10 +594,14 @@ export class ServerEngine {
       resolvedStandings,
       eloRatingsMap,
       f.marketOdds,
-      volCfg,
+      {
+        ...volCfg,
+        leagueRule: resolvedLeagueRule,
+      },
       resolvedStandingsStrengthIndex,
       {
         ...options,
+        leagueRule: resolvedLeagueRule,
         beforeDate: options?.beforeDate ?? f.matchDate,
         excludeFixtureId: options?.excludeFixtureId ?? f.id,
       }
@@ -568,7 +613,10 @@ export class ServerEngine {
       f.homeTeam,
       f.awayTeam,
       f.marketOdds,
-      { effectiveMinDepth: options?.effectiveMinDepth }
+      {
+        effectiveMinDepth: options?.effectiveMinDepth,
+        leagueRule: resolvedLeagueRule,
+      }
     );
 
     const sm = scrapedMap
@@ -833,6 +881,10 @@ export class ServerEngine {
     }
     const volatilityLookup = buildLeagueVolatilityLookup(volatilityRecords);
 
+    // Recompute empirical + tier-based league rules automatically during prediction recalculation
+    const learnedLeagueRules = this.refreshAndPersistLeagueRules(allMatches, volatilityRecords);
+    const leagueRuleLookup = buildLeagueRuleLookup(learnedLeagueRules);
+
     // Ensure an out-of-sample CalibrationProfile exists & stays fresh (<72h) for calibrated probabilities
     let activeCalProfile = db.getCalibrationProfile() || getActiveCalibrationProfile();
     const calAgeMs = activeCalProfile?.fittedAt ? Date.now() - Date.parse(activeCalProfile.fittedAt) : Infinity;
@@ -990,6 +1042,7 @@ export class ServerEngine {
               {
                 effectiveMinDepth: availability.effectiveMinDepth,
                 calibrationProfile: activeCalProfile,
+                leagueRuleLookup,
                 beforeDate: f.matchDate,
                 excludeFixtureId: f.id,
               }
@@ -1113,23 +1166,30 @@ export class ServerEngine {
     if (this.calibrationBootstrapInFlight || !isSqliteEnabled()) return;
     const existingVol = db.getAllLeagueVolatilities();
     const existingCal = db.getCalibrationProfile() || getActiveCalibrationProfile();
-    if (existingVol.length > 0 && existingCal) return;
+    const existingRules = db.getAllLeagueRules();
+    if (existingVol.length > 0 && existingCal && existingRules.length > 0) return;
 
     this.calibrationBootstrapInFlight = true;
     setTimeout(() => {
       try {
         if (!isSqliteEnabled()) return;
         const allMatches = this.getUnifiedHistoricalUniverse();
-        if (allMatches.length < 150) return;
+        if (allMatches.length < 50) return;
 
-        if (db.getAllLeagueVolatilities().length === 0) {
+        let volRecords = db.getAllLeagueVolatilities();
+        if (allMatches.length >= 150 && volRecords.length === 0) {
           const settings = db.getSettings() || { ...DEFAULT_ENGINE_SETTINGS };
           const calibrated = computeLeagueVolatilities(allMatches, {
             temperatureAlpha: settings.volatilityTemperatureAlpha ?? 1.0,
           });
           if (calibrated.records.length > 0) {
             db.saveLeagueVolatilitiesBatch(calibrated.records);
+            volRecords = calibrated.records;
           }
+        }
+
+        if (db.getAllLeagueRules().length === 0) {
+          this.refreshAndPersistLeagueRules(allMatches, volRecords);
         }
 
         if (allMatches.length >= 250 && !(db.getCalibrationProfile() || getActiveCalibrationProfile())) {

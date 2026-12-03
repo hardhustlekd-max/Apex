@@ -28,6 +28,11 @@ import {
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
 import {
+  formatLeagueRuleBadge,
+  resolveTierRuleFallback,
+} from '../core/leagueRules.js';
+import {
+  Badge,
   EmptyState,
   FavoriteStarButton,
   LoadingState,
@@ -667,6 +672,11 @@ export const FixturesList: React.FC<FixturesListProps> = ({
               : group.fixtures;
 
             const isFavLeague = isLeagueFavorited(group.leagueKey, group.leagueName, favorites);
+            const groupRule =
+              group.fixtures.find((f) => f.prediction?.leagueRuleContext)?.prediction?.leagueRuleContext ||
+              resolveTierRuleFallback(group.leagueKey, group.leagueName, group.subDivision);
+            const ruleBadge = formatLeagueRuleBadge(groupRule);
+            const ruleBadgeVariant = ruleBadge.variant === 'neutral' ? 'default' : ruleBadge.variant;
 
             return (
               <div key={group.headerKey} className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl overflow-hidden">
@@ -708,7 +718,11 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                      <Badge variant={ruleBadgeVariant} size="xs" title={ruleBadge.title}>
+                        <span className="sm:hidden">{ruleBadge.shortTag}</span>
+                        <span className="hidden sm:inline">{ruleBadge.label}</span>
+                      </Badge>
                       <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-md bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center">
                         {totalGroupMatches}
                       </span>

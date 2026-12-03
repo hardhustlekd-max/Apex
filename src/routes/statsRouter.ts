@@ -7,6 +7,7 @@ import {
   auditSettledPredictions,
   runRealModelWalkForwardBacktest,
 } from '../core/backtestEngine.js';
+import { ServerEngine } from '../core/serverEngine.js';
 
 export const statsRouter = Router();
 
@@ -68,11 +69,13 @@ statsRouter.get('/calibration', async (req, res) => {
 
     const settledAudit = auditSettledPredictions();
     let latestWalkForward = db.getLatestModelBacktestReport('WALK_FORWARD_REAL');
+    const includeBaselineComparison = req.query.compareBaseline === '1';
     if (runWalkForward) {
       const summary = runRealModelWalkForwardBacktest(undefined, {
         maxEvalMatches: Number.isFinite(maxMatches) ? maxMatches : 350,
         modelVersion,
         persist: true,
+        includeBaselineComparison,
       });
       latestWalkForward = {
         id: `wf_${modelVersion}_latest`,
@@ -84,6 +87,11 @@ statsRouter.get('/calibration', async (req, res) => {
       };
     }
 
+    let leagueRules = db.getAllLeagueRules();
+    if (leagueRules.length === 0 || req.query.recomputeRules === '1') {
+      leagueRules = ServerEngine.refreshAndPersistLeagueRules();
+    }
+
     const history = db.getModelBacktestHistory(10);
 
     res.json({
@@ -93,10 +101,62 @@ statsRouter.get('/calibration', async (req, res) => {
         settledAudit,
         latestWalkForward,
         history,
+        leagueRules,
       },
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'Failed to compute calibration metrics' });
+  }
+});
+
+statsRouter.get('/league-rules', async (_req, res) => {
+  try {
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        leagueRules: [],
+      });
+    }
+    await db.init();
+    await predictionsDb.init();
+    let leagueRules = db.getAllLeagueRules();
+    if (leagueRules.length === 0) {
+      leagueRules = ServerEngine.refreshAndPersistLeagueRules();
+    }
+    res.json({
+      success: true,
+      sqliteBlocked: false,
+      count: leagueRules.length,
+      leagueRules,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Failed to load league rules' });
+  }
+});
+
+statsRouter.post('/league-rules/recompute', async (_req, res) => {
+  try {
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: false,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        leagueRules: [],
+      });
+    }
+    await db.init();
+    await predictionsDb.init();
+    const leagueRules = ServerEngine.refreshAndPersistLeagueRules();
+    res.json({
+      success: true,
+      sqliteBlocked: false,
+      count: leagueRules.length,
+      leagueRules,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Failed to recompute league rules' });
   }
 });
 

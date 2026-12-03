@@ -633,6 +633,12 @@ export class SyncJobService {
 
       if (this.isTerminated(jobId)) return;
 
+      if (isSqliteEnabled()) {
+        try {
+          ServerEngine.refreshAndPersistLeagueRules();
+        } catch {}
+      }
+
       const histPredCount = predictionsDb.countHistoricalPredictions();
 
       // Step 8: Scrape active live scores (pure data scraping, no prediction calculation)

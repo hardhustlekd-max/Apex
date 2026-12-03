@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Fixture, MarketOption } from '../core/types.js';
+import { Fixture, LeagueRuleProfile, LeagueRuleTier, MarketOption } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
 import {
   CheckCircle2,
@@ -19,6 +19,7 @@ import {
   MinusCircle,
   Trophy,
   ChevronDown,
+  RefreshCw,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -45,6 +46,11 @@ import {
   toggleFavoriteLeague,
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
+import {
+  TIER_RULE_PRIORS,
+  formatLeagueRuleBadge,
+  toLeagueRuleContext,
+} from '../core/leagueRules.js';
 import {
   Badge,
   Button,
@@ -679,6 +685,27 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     bestValueCount?: number;
     bestValueFlatRoiPct?: number;
   } | null>(null);
+  const [leagueRules, setLeagueRules] = useState<LeagueRuleProfile[]>([]);
+  const [leagueRulesImpact, setLeagueRulesImpact] = useState<{
+    baselineTipHitRate: number;
+    ruleTipHitRate: number;
+    tipHitDeltaPct: number;
+    baselineActionableCount: number;
+    ruleActionableCount: number;
+    baselineActionableHitRate: number;
+    ruleActionableHitRate: number;
+    baselineOneX2LogLoss: number;
+    ruleOneX2LogLoss: number;
+    baselineEce: number;
+    ruleEce: number;
+  } | null>(null);
+  const [showLeagueRulesPanel, setShowLeagueRulesPanel] = useState<boolean>(false);
+  const [leagueRuleSearch, setLeagueRuleSearch] = useState<string>('');
+  const [leagueRuleTierFilter, setLeagueRuleTierFilter] = useState<'ALL' | LeagueRuleTier>('ALL');
+  const [leagueRuleSortBy, setLeagueRuleSortBy] = useState<
+    'SAMPLES_DESC' | 'HIT_DESC' | 'PENALTY_DESC' | 'GOAL_SCALE_ASC' | 'LEAGUE_ASC'
+  >('SAMPLES_DESC');
+  const [isRecomputingRules, setIsRecomputingRules] = useState<boolean>(false);
 
   const fetchHistory = async (showRefreshing = false) => {
     if (showRefreshing) {
@@ -724,6 +751,10 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
         if (cancelled || !res.success || !res.calibration) return;
         const audit = res.calibration.settledAudit;
         const wf = res.calibration.latestWalkForward?.summary;
+        if (Array.isArray(res.calibration.leagueRules)) {
+          setLeagueRules(res.calibration.leagueRules);
+        }
+        setLeagueRulesImpact(wf?.leagueRulesImpact || null);
         if (audit || wf) {
           const vClv = audit?.valueAndClv;
           setCalibrationTelemetry({
@@ -754,6 +785,54 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
       cancelled = true;
     };
   }, [refreshKey, importedEvaluation]);
+
+  const filteredLeagueRules = useMemo(() => {
+    const q = leagueRuleSearch.trim().toLowerCase();
+    const list = leagueRules.filter((r) => {
+      if (leagueRuleTierFilter !== 'ALL' && r.tier !== leagueRuleTierFilter) return false;
+      if (q) {
+        const hay = `${r.league_name} ${r.league_id} ${r.tier_label}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return list.slice().sort((a, b) => {
+      switch (leagueRuleSortBy) {
+        case 'HIT_DESC': {
+          const ah = a.historical_hit_rate ?? -1;
+          const bh = b.historical_hit_rate ?? -1;
+          return bh - ah || b.settled_predictions_count - a.settled_predictions_count || b.sample_size - a.sample_size;
+        }
+        case 'PENALTY_DESC':
+          return b.straight_1x2_min_prob - a.straight_1x2_min_prob || b.one_x2_penalty - a.one_x2_penalty;
+        case 'GOAL_SCALE_ASC':
+          return a.goal_scale - b.goal_scale || b.sample_size - a.sample_size;
+        case 'LEAGUE_ASC':
+          return a.league_name.localeCompare(b.league_name);
+        case 'SAMPLES_DESC':
+        default:
+          return b.sample_size - a.sample_size || b.settled_predictions_count - a.settled_predictions_count || a.league_name.localeCompare(b.league_name);
+      }
+    });
+  }, [leagueRules, leagueRuleSearch, leagueRuleTierFilter, leagueRuleSortBy]);
+
+  const handleRecomputeLeagueRules = async () => {
+    if (isRecomputingRules) return;
+    setIsRecomputingRules(true);
+    try {
+      const res = await EngineService.recomputeLeagueRules();
+      if (res.success && Array.isArray(res.leagueRules)) {
+        setLeagueRules(res.leagueRules);
+        onShowToast?.(`Recalculated ${res.leagueRules.length} league learning rules`, 'success');
+      } else if (res.sqliteBlocked) {
+        onShowToast?.('Turn on Load Data to recompute league rules from SQLite', 'info');
+      } else {
+        onShowToast?.('Could not recompute league rules', 'danger');
+      }
+    } finally {
+      setIsRecomputingRules(false);
+    }
+  };
 
   // Reset pagination to page 1 when filters, sort, or mode change
   useEffect(() => {
@@ -1677,83 +1756,293 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
         </div>
       )}
 
-      {!importedEvaluation && calibrationTelemetry && (calibrationTelemetry.settledCount > 0 || calibrationTelemetry.wfEce !== undefined) && (
-        <div className="px-3 py-2 rounded-xl bg-theme-card border border-theme-subdued flex items-center justify-between gap-2 flex-wrap text-xs tabular-nums text-theme-sub">
-          <div className="flex items-center gap-1.5 font-medium text-theme-main">
-            <ShieldCheck className="w-3.5 h-3.5 text-theme-primary shrink-0" />
-            <span>Calibration Telemetry</span>
-          </div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {calibrationTelemetry.gatedActionableCount > 0 && (
-              <span>
-                Gated Actionable:{' '}
-                <strong className="text-theme-primary font-semibold">
-                  {(calibrationTelemetry.gatedActionableHitRate * 100).toFixed(1)}%
-                </strong>{' '}
-                <span className="text-theme-dim">({calibrationTelemetry.gatedActionableCount})</span>
-              </span>
-            )}
-            {calibrationTelemetry.wfTipHit !== undefined && (
-              <span>
-                Walk-Forward Tip:{' '}
-                <strong className="text-theme-main font-semibold">
-                  {(calibrationTelemetry.wfTipHit * 100).toFixed(1)}%
-                </strong>
-              </span>
-            )}
-            {calibrationTelemetry.wfEce !== undefined && (
-              <span>
-                1X2 ECE:{' '}
-                <strong className="text-theme-success font-semibold">
-                  {calibrationTelemetry.wfEce.toFixed(4)}
-                </strong>
-              </span>
-            )}
-            {(calibrationTelemetry.clvSampleCount ?? 0) > 0 && calibrationTelemetry.avgHomeClvPct !== undefined && (
-              <span>
-                CLV:{' '}
-                <strong
-                  className={`font-semibold ${
-                    calibrationTelemetry.avgHomeClvPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
-                  }`}
-                >
-                  {calibrationTelemetry.avgHomeClvPct >= 0 ? '+' : ''}
-                  {calibrationTelemetry.avgHomeClvPct.toFixed(2)}%
-                </strong>{' '}
-                <span className="text-theme-dim">
-                  ({Math.round((calibrationTelemetry.beatClosingLineRate ?? 0) * 100)}% beat)
+      {!importedEvaluation && ((calibrationTelemetry && (calibrationTelemetry.settledCount > 0 || calibrationTelemetry.wfEce !== undefined)) || leagueRules.length > 0) && (
+        <div className="space-y-2">
+          <div className="px-3 py-2 rounded-xl bg-theme-card border border-theme-subdued flex items-center justify-between gap-2 flex-wrap text-xs tabular-nums text-theme-sub">
+            <div className="flex items-center gap-1.5 font-medium text-theme-main">
+              <ShieldCheck className="w-3.5 h-3.5 text-theme-primary shrink-0" />
+              <span>Calibration Telemetry</span>
+            </div>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {calibrationTelemetry && calibrationTelemetry.gatedActionableCount > 0 && (
+                <span>
+                  Gated Actionable:{' '}
+                  <strong className="text-theme-primary font-semibold">
+                    {(calibrationTelemetry.gatedActionableHitRate * 100).toFixed(1)}%
+                  </strong>{' '}
+                  <span className="text-theme-dim">({calibrationTelemetry.gatedActionableCount})</span>
                 </span>
-              </span>
-            )}
-            {(calibrationTelemetry.tipWithOddsCount ?? 0) > 0 && calibrationTelemetry.tipFlatRoiPct !== undefined && (
-              <span>
-                Tip ROI:{' '}
-                <strong
-                  className={`font-semibold ${
-                    calibrationTelemetry.tipFlatRoiPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
+              )}
+              {calibrationTelemetry?.wfTipHit !== undefined && (
+                <span>
+                  Walk-Forward Tip:{' '}
+                  <strong className="text-theme-main font-semibold">
+                    {(calibrationTelemetry.wfTipHit * 100).toFixed(1)}%
+                  </strong>
+                </span>
+              )}
+              {calibrationTelemetry?.wfEce !== undefined && (
+                <span>
+                  1X2 ECE:{' '}
+                  <strong className="text-theme-success font-semibold">
+                    {calibrationTelemetry.wfEce.toFixed(4)}
+                  </strong>
+                </span>
+              )}
+              {(calibrationTelemetry?.clvSampleCount ?? 0) > 0 && calibrationTelemetry?.avgHomeClvPct !== undefined && (
+                <span>
+                  CLV:{' '}
+                  <strong
+                    className={`font-semibold ${
+                      calibrationTelemetry.avgHomeClvPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
+                    }`}
+                  >
+                    {calibrationTelemetry.avgHomeClvPct >= 0 ? '+' : ''}
+                    {calibrationTelemetry.avgHomeClvPct.toFixed(2)}%
+                  </strong>{' '}
+                  <span className="text-theme-dim">
+                    ({Math.round((calibrationTelemetry.beatClosingLineRate ?? 0) * 100)}% beat)
+                  </span>
+                </span>
+              )}
+              {(calibrationTelemetry?.tipWithOddsCount ?? 0) > 0 && calibrationTelemetry?.tipFlatRoiPct !== undefined && (
+                <span>
+                  Tip ROI:{' '}
+                  <strong
+                    className={`font-semibold ${
+                      calibrationTelemetry.tipFlatRoiPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
+                    }`}
+                  >
+                    {calibrationTelemetry.tipFlatRoiPct >= 0 ? '+' : ''}
+                    {calibrationTelemetry.tipFlatRoiPct.toFixed(1)}%
+                  </strong>{' '}
+                  <span className="text-theme-dim">({calibrationTelemetry.tipWithOddsCount})</span>
+                </span>
+              )}
+              {(calibrationTelemetry?.bestValueCount ?? 0) > 0 && calibrationTelemetry?.bestValueFlatRoiPct !== undefined && (
+                <span>
+                  +EV ROI:{' '}
+                  <strong
+                    className={`font-semibold ${
+                      calibrationTelemetry.bestValueFlatRoiPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
+                    }`}
+                  >
+                    {calibrationTelemetry.bestValueFlatRoiPct >= 0 ? '+' : ''}
+                    {calibrationTelemetry.bestValueFlatRoiPct.toFixed(1)}%
+                  </strong>{' '}
+                  <span className="text-theme-dim">({calibrationTelemetry.bestValueCount})</span>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowLeagueRulesPanel((v) => !v)}
+                aria-expanded={showLeagueRulesPanel}
+                className="h-[1.5rem] px-2 rounded-lg bg-theme-subtle hover:bg-theme-card-elevated border border-theme-subdued text-theme-main text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <span>League Rules ({leagueRules.length})</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-theme-sub transition-transform duration-150 ${
+                    showLeagueRulesPanel ? 'rotate-180' : ''
                   }`}
-                >
-                  {calibrationTelemetry.tipFlatRoiPct >= 0 ? '+' : ''}
-                  {calibrationTelemetry.tipFlatRoiPct.toFixed(1)}%
-                </strong>{' '}
-                <span className="text-theme-dim">({calibrationTelemetry.tipWithOddsCount})</span>
-              </span>
-            )}
-            {(calibrationTelemetry.bestValueCount ?? 0) > 0 && calibrationTelemetry.bestValueFlatRoiPct !== undefined && (
-              <span>
-                +EV ROI:{' '}
-                <strong
-                  className={`font-semibold ${
-                    calibrationTelemetry.bestValueFlatRoiPct >= 0 ? 'text-theme-success' : 'text-theme-danger'
-                  }`}
-                >
-                  {calibrationTelemetry.bestValueFlatRoiPct >= 0 ? '+' : ''}
-                  {calibrationTelemetry.bestValueFlatRoiPct.toFixed(1)}%
-                </strong>{' '}
-                <span className="text-theme-dim">({calibrationTelemetry.bestValueCount})</span>
-              </span>
-            )}
+                />
+              </button>
+            </div>
           </div>
+
+          <AnimatePresence initial={false}>
+            {showLeagueRulesPanel && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="overflow-hidden"
+              >
+                <Card radius="2xl" className="overflow-hidden">
+                  <div className="px-3 py-2.5 bg-theme-card-elevated border-b border-theme-subdued flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <span className="text-xs font-semibold text-theme-main">
+                          Learned League Rules Inspector
+                        </span>
+                        <span className="text-2xs text-theme-sub tabular-nums">
+                          {leagueRules.filter((r) => r.source === 'EMPIRICAL_BLENDED').length} Empirical ·{' '}
+                          {leagueRules.filter((r) => r.source === 'TIER_PRIOR').length} Tier Prior
+                        </span>
+                        {leagueRulesImpact && (
+                          <span className="text-2xs text-theme-dim tabular-nums">
+                            · Walk-Forward Tip {(leagueRulesImpact.baselineTipHitRate * 100).toFixed(1)}% →{' '}
+                            <strong className="text-theme-success font-semibold">
+                              {(leagueRulesImpact.ruleTipHitRate * 100).toFixed(1)}%
+                            </strong>{' '}
+                            ({leagueRulesImpact.tipHitDeltaPct >= 0 ? '+' : ''}
+                            {leagueRulesImpact.tipHitDeltaPct.toFixed(1)}pp)
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => void handleRecomputeLeagueRules()}
+                        disabled={isRecomputingRules}
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isRecomputingRules ? 'animate-spin' : ''}`} />
+                        <span>{isRecomputingRules ? 'Learning...' : 'Recompute Rules'}</span>
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Input
+                        inputSize="sm"
+                        surface="card"
+                        containerClassName="flex-1 min-w-[11rem]"
+                        value={leagueRuleSearch}
+                        onChange={(e) => setLeagueRuleSearch(e.target.value)}
+                        onClear={() => setLeagueRuleSearch('')}
+                        placeholder="Search league name or code..."
+                        leftIcon={<Search className="w-3.5 h-3.5" />}
+                      />
+                      <Select
+                        selectSize="xs"
+                        surface="card"
+                        value={leagueRuleTierFilter}
+                        onChange={(e) => setLeagueRuleTierFilter(e.target.value as 'ALL' | LeagueRuleTier)}
+                        aria-label="Filter league rules by tier"
+                        options={[
+                          { value: 'ALL', label: 'All Tiers' },
+                          ...(Object.keys(TIER_RULE_PRIORS) as LeagueRuleTier[]).map((tierKey) => ({
+                            value: tierKey,
+                            label: TIER_RULE_PRIORS[tierKey].tierLabel,
+                          })),
+                        ]}
+                      />
+                      <Select
+                        selectSize="xs"
+                        surface="card"
+                        value={leagueRuleSortBy}
+                        onChange={(e) =>
+                          setLeagueRuleSortBy(
+                            e.target.value as
+                              | 'SAMPLES_DESC'
+                              | 'HIT_DESC'
+                              | 'PENALTY_DESC'
+                              | 'GOAL_SCALE_ASC'
+                              | 'LEAGUE_ASC'
+                          )
+                        }
+                        aria-label="Sort league rules"
+                        options={[
+                          { value: 'SAMPLES_DESC', label: 'Sort: Samples' },
+                          { value: 'HIT_DESC', label: 'Sort: History Hit %' },
+                          { value: 'PENALTY_DESC', label: 'Sort: Strictest 1X2 Gate' },
+                          { value: 'GOAL_SCALE_ASC', label: 'Sort: Lowest xG Scale' },
+                          { value: 'LEAGUE_ASC', label: 'Sort: League A–Z' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+
+                  {filteredLeagueRules.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-xs text-theme-sub">
+                      {leagueRules.length === 0
+                        ? 'No learned league profiles cached yet. Enable Load Data and run Update Predictions or Recompute Rules.'
+                        : 'No leagues match your active search or tier filter.'}
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto max-h-[22rem]">
+                      <table className="w-full text-left border-collapse text-xs tabular-nums">
+                        <thead className="sticky top-0 z-10 bg-theme-card-elevated border-b border-theme-subdued text-2xs font-semibold text-theme-sub uppercase tracking-wide">
+                          <tr>
+                            <th className="py-2 px-3">League</th>
+                            <th className="py-2 px-2">Tier</th>
+                            <th className="py-2 px-2">Source</th>
+                            <th className="py-2 px-2">xG / HA</th>
+                            <th className="py-2 px-2">Draw % / V_L</th>
+                            <th className="py-2 px-2">1X2 Gate / Skip</th>
+                            <th className="py-2 px-3 text-right">Hist Hit %</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-subdued)]">
+                          {filteredLeagueRules.slice(0, 80).map((rule) => {
+                            const badge = formatLeagueRuleBadge(toLeagueRuleContext(rule));
+                            const badgeVariant = badge.variant === 'neutral' ? 'default' : badge.variant;
+                            return (
+                              <tr
+                                key={`${rule.league_id}__${rule.league_name}`}
+                                className="hover:bg-theme-subtle/50 transition-colors"
+                                title={rule.rule_notes?.join(' · ') || badge.title}
+                              >
+                                <td className="py-2 px-3 min-w-[10rem]">
+                                  <div className="font-medium text-theme-main truncate max-w-[14rem]">
+                                    {rule.league_name}
+                                  </div>
+                                  <div className="text-2xs text-theme-dim">{rule.league_id}</div>
+                                </td>
+                                <td className="py-2 px-2 whitespace-nowrap">
+                                  <Badge variant={badgeVariant} size="xs">
+                                    {TIER_RULE_PRIORS[rule.tier]?.shortLabel || rule.tier_label}
+                                  </Badge>
+                                </td>
+                                <td className="py-2 px-2 whitespace-nowrap text-theme-sub">
+                                  {rule.source === 'EMPIRICAL_BLENDED' ? (
+                                    <span className="text-theme-main font-medium">
+                                      Empirical · N={rule.sample_size}
+                                    </span>
+                                  ) : (
+                                    <span className="text-theme-dim">Prior · N={rule.sample_size}</span>
+                                  )}
+                                </td>
+                                <td className="py-2 px-2 whitespace-nowrap text-theme-main font-medium">
+                                  {rule.goal_scale.toFixed(2)}× / {rule.home_adv_scale.toFixed(2)}×
+                                </td>
+                                <td className="py-2 px-2 whitespace-nowrap text-theme-sub">
+                                  {(rule.empirical_draw_rate * 100).toFixed(0)}% · V_L{' '}
+                                  {rule.volatility_coefficient.toFixed(2)}
+                                </td>
+                                <td className="py-2 px-2 whitespace-nowrap">
+                                  <span className="text-theme-primary font-semibold">
+                                    ≥{Math.round(rule.straight_1x2_min_prob * 100)}%
+                                  </span>{' '}
+                                  <span className="text-theme-dim">
+                                    · Skip &lt;{Math.round(rule.min_actionable_prob * 100)}% · D≥{rule.min_team_depth}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 text-right whitespace-nowrap">
+                                  {rule.historical_hit_rate !== undefined && rule.settled_predictions_count > 0 ? (
+                                    <span
+                                      className={`font-semibold ${
+                                        rule.historical_hit_rate >= 0.65
+                                          ? 'text-theme-success'
+                                          : rule.historical_hit_rate < 0.5
+                                          ? 'text-theme-danger'
+                                          : 'text-theme-main'
+                                      }`}
+                                    >
+                                      {(rule.historical_hit_rate * 100).toFixed(1)}%{' '}
+                                      <span className="text-theme-dim font-normal">
+                                        ({rule.settled_predictions_count})
+                                      </span>
+                                    </span>
+                                  ) : (
+                                    <span className="text-theme-dim">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                      {filteredLeagueRules.length > 80 && (
+                        <div className="px-3 py-1.5 text-2xs text-theme-dim border-t border-theme-subdued bg-theme-card-elevated">
+                          Showing top 80 of {filteredLeagueRules.length} leagues. Use search or tier filter to narrow.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </Card>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
 

@@ -173,18 +173,7 @@ export function disableLoadDataManually(): LoadDataGateState {
 }
 
 export function restoreLoadDataGateIfPersisted(): LoadDataGateState {
-  const persisted = readPersistedLoadDataGateFile();
-  if (persisted?.enabled && fs.existsSync(DB_PATH)) {
-    sqliteManualEnabled = true;
-    setScrapingGateEnabled(persisted.scrapingEnabled);
-    initSqliteSchema();
-    try {
-      const row = rawDbInstance?.prepare("SELECT value FROM app_settings WHERE key = 'scraping_gate_enabled'").get() as { value?: string } | undefined;
-      if (row?.value === 'true' || row?.value === 'false') {
-        setScrapingGateEnabled(row.value === 'true');
-      }
-    } catch {}
-  }
+  // Load data is strictly off by default on app startup
   return getLoadDataGateState();
 }
 
@@ -830,6 +819,33 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_league_vol_name ON league_volatility(league_name);
+
+    CREATE TABLE IF NOT EXISTS league_rules (
+      league_id TEXT PRIMARY KEY,
+      league_name TEXT NOT NULL,
+      tier TEXT NOT NULL,
+      tier_label TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'TIER_PRIOR',
+      sample_size INTEGER NOT NULL DEFAULT 0,
+      settled_predictions_count INTEGER NOT NULL DEFAULT 0,
+      goal_scale REAL NOT NULL DEFAULT 1.0,
+      home_adv_scale REAL NOT NULL DEFAULT 1.0,
+      avg_goals_per_match REAL NOT NULL DEFAULT 2.55,
+      empirical_draw_rate REAL NOT NULL DEFAULT 0.26,
+      empirical_home_win_rate REAL NOT NULL DEFAULT 0.44,
+      one_x2_penalty REAL NOT NULL DEFAULT 0.04,
+      safe_market_boost REAL NOT NULL DEFAULT 0.03,
+      min_team_depth INTEGER NOT NULL DEFAULT 3,
+      min_actionable_prob REAL NOT NULL DEFAULT 0.65,
+      straight_1x2_min_prob REAL NOT NULL DEFAULT 0.62,
+      historical_hit_rate REAL,
+      dixon_coles_rho REAL NOT NULL DEFAULT -0.065,
+      volatility_coefficient REAL NOT NULL DEFAULT 1.0,
+      rule_notes_json TEXT,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_league_rules_name ON league_rules(league_name);
+    CREATE INDEX IF NOT EXISTS idx_league_rules_tier ON league_rules(tier);
 
     CREATE TABLE IF NOT EXISTS model_backtests (
       id TEXT PRIMARY KEY,

@@ -1,4 +1,4 @@
-import { HistoricalMatch, Fixture, EngineSettings, HeadToHeadMeasurement, ScrapedMarketOdds, LeagueStandingTable, LeagueVolatilityRecord, DEFAULT_ENGINE_SETTINGS, cleanFixtureId, SlipBet, BetSelection } from './types.js';
+import { HistoricalMatch, Fixture, EngineSettings, HeadToHeadMeasurement, ScrapedMarketOdds, LeagueStandingTable, LeagueVolatilityRecord, LeagueRuleProfile, LeagueRuleTier, DEFAULT_ENGINE_SETTINGS, cleanFixtureId, SlipBet, BetSelection } from './types.js';
 import { normalizeDateStr, resolveDateFilter } from './dateUtils.js';
 import { loggerService } from '../services/loggerService.js';
 import { sortFixturesByPopularityInPlace } from './leaguePriority.js';
@@ -2359,6 +2359,130 @@ export class FootballDB {
       }
     } catch (err: any) {
       console.error('[FootballDB] Error getting league volatility:', err?.message);
+    }
+    return null;
+  }
+
+  saveLeagueRulesBatch(records: LeagueRuleProfile[]): void {
+    if (!isSqliteEnabled() || !records || records.length === 0) return;
+    const validRecords = records.filter((r) => !isSimulationLeague(r.league_id, r.league_name));
+    if (validRecords.length === 0) return;
+    try {
+      const stmt = sqliteDb.prepare(`
+        INSERT OR REPLACE INTO league_rules (
+          league_id, league_name, tier, tier_label, source, sample_size, settled_predictions_count,
+          goal_scale, home_adv_scale, avg_goals_per_match, empirical_draw_rate, empirical_home_win_rate,
+          one_x2_penalty, safe_market_boost, min_team_depth, min_actionable_prob, straight_1x2_min_prob,
+          historical_hit_rate, dixon_coles_rho, volatility_coefficient, rule_notes_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const now = new Date().toISOString();
+      const saveTx = sqliteDb.transaction((rows: LeagueRuleProfile[]) => {
+        for (const r of rows) {
+          stmt.run(
+            String(r.league_id),
+            String(r.league_name || r.league_id),
+            String(r.tier),
+            String(r.tier_label || r.tier),
+            r.source === 'EMPIRICAL_BLENDED' ? 'EMPIRICAL_BLENDED' : 'TIER_PRIOR',
+            Math.max(0, Math.round(r.sample_size || 0)),
+            Math.max(0, Math.round(r.settled_predictions_count || 0)),
+            Number(Math.max(0.75, Math.min(1.2, r.goal_scale || 1.0)).toFixed(4)),
+            Number(Math.max(0.35, Math.min(1.2, r.home_adv_scale || 1.0)).toFixed(4)),
+            Number((r.avg_goals_per_match ?? 2.55).toFixed(3)),
+            Number((r.empirical_draw_rate ?? 0.26).toFixed(4)),
+            Number((r.empirical_home_win_rate ?? 0.44).toFixed(4)),
+            Number(Math.max(0, Math.min(0.2, r.one_x2_penalty ?? 0.04)).toFixed(4)),
+            Number(Math.max(0, Math.min(0.15, r.safe_market_boost ?? 0.03)).toFixed(4)),
+            Math.max(1, Math.min(10, Math.round(r.min_team_depth ?? 3))),
+            Number(Math.max(0.55, Math.min(0.85, r.min_actionable_prob ?? 0.65)).toFixed(4)),
+            Number(Math.max(0.50, Math.min(0.85, r.straight_1x2_min_prob ?? 0.62)).toFixed(4)),
+            r.historical_hit_rate !== undefined && r.historical_hit_rate !== null && Number.isFinite(r.historical_hit_rate)
+              ? Number(r.historical_hit_rate.toFixed(4))
+              : null,
+            Number(Math.max(-0.14, Math.min(0.02, r.dixon_coles_rho ?? -0.065)).toFixed(4)),
+            Number(Math.max(0.75, Math.min(1.35, r.volatility_coefficient ?? 1.0)).toFixed(3)),
+            JSON.stringify(Array.isArray(r.rule_notes) ? r.rule_notes.slice(0, 6) : []),
+            r.updated_at || now
+          );
+        }
+      });
+      saveTx(validRecords);
+      notifyDbMutation();
+    } catch (err: any) {
+      console.error('[FootballDB] Error saving league rules table:', err?.message);
+    }
+  }
+
+  private mapLeagueRuleRow(r: any): LeagueRuleProfile {
+    return {
+      league_id: String(r.league_id),
+      league_name: String(r.league_name),
+      tier: String(r.tier) as LeagueRuleTier,
+      tier_label: String(r.tier_label || r.tier),
+      source: r.source === 'EMPIRICAL_BLENDED' ? 'EMPIRICAL_BLENDED' : 'TIER_PRIOR',
+      sample_size: Number(r.sample_size ?? 0),
+      settled_predictions_count: Number(r.settled_predictions_count ?? 0),
+      goal_scale: Number(r.goal_scale ?? 1.0),
+      home_adv_scale: Number(r.home_adv_scale ?? 1.0),
+      avg_goals_per_match: Number(r.avg_goals_per_match ?? 2.55),
+      empirical_draw_rate: Number(r.empirical_draw_rate ?? 0.26),
+      empirical_home_win_rate: Number(r.empirical_home_win_rate ?? 0.44),
+      one_x2_penalty: Number(r.one_x2_penalty ?? 0.04),
+      safe_market_boost: Number(r.safe_market_boost ?? 0.03),
+      min_team_depth: Number(r.min_team_depth ?? 3),
+      min_actionable_prob: Number(r.min_actionable_prob ?? 0.65),
+      straight_1x2_min_prob: Number(r.straight_1x2_min_prob ?? 0.62),
+      historical_hit_rate: r.historical_hit_rate !== null && r.historical_hit_rate !== undefined ? Number(r.historical_hit_rate) : undefined,
+      dixon_coles_rho: Number(r.dixon_coles_rho ?? -0.065),
+      volatility_coefficient: Number(r.volatility_coefficient ?? 1.0),
+      rule_notes: safeJsonParse<string[]>(r.rule_notes_json, []),
+      updated_at: r.updated_at ? String(r.updated_at) : undefined,
+    };
+  }
+
+  getAllLeagueRules(): LeagueRuleProfile[] {
+    if (!isSqliteEnabled()) return [];
+    try {
+      const rows = sqliteDb
+        .prepare("SELECT * FROM league_rules ORDER BY sample_size DESC, settled_predictions_count DESC, league_name ASC")
+        .all() as any[];
+      return rows
+        .filter((r) => !isSimulationLeague(r.league_id, r.league_name))
+        .map((r) => this.mapLeagueRuleRow(r));
+    } catch (err: any) {
+      console.error('[FootballDB] Error getting league rules:', err?.message);
+      return [];
+    }
+  }
+
+  getLeagueRule(leagueId?: string, leagueName?: string): LeagueRuleProfile | null {
+    if (!isSqliteEnabled() || (!leagueId && !leagueName)) return null;
+    if (isSimulationLeague(leagueId, leagueName)) return null;
+    try {
+      const candidates = Array.from(
+        new Set(
+          [
+            leagueId,
+            leagueName,
+            ...(leagueId ? getLeagueAliases(leagueId) : []),
+            ...(leagueName ? getLeagueAliases(leagueName) : []),
+          ]
+            .filter(Boolean)
+            .map((v) => String(v).trim())
+        )
+      );
+      for (const c of candidates) {
+        const row = sqliteDb
+          .prepare("SELECT * FROM league_rules WHERE LOWER(league_id) = LOWER(?) OR LOWER(league_name) = LOWER(?) LIMIT 1")
+          .get(c, c) as any;
+        if (row) {
+          if (isSimulationLeague(row.league_id, row.league_name)) return null;
+          return this.mapLeagueRuleRow(row);
+        }
+      }
+    } catch (err: any) {
+      console.error('[FootballDB] Error getting league rule:', err?.message);
     }
     return null;
   }
