@@ -756,8 +756,11 @@ export interface LeagueOptionDTO {
   historyVoid?: number;
   historySettled?: number;
   historyWinRate?: number;
+  historyLossRate?: number;
   isTopWinning?: boolean;
   topWinningRank?: number;
+  isMostLosing?: boolean;
+  mostLosingRank?: number;
 }
 
 export interface StandingsCatalogItem {

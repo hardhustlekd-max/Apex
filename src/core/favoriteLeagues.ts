@@ -14,6 +14,8 @@ const SENTINEL_CODES = new Set([
   'unknown_league',
   'favorites',
   'top_winning',
+  'exclude_losing',
+  'most_losing',
 ]);
 
 const GENERIC_COUNTRIES = new Set([

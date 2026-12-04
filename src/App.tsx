@@ -988,6 +988,11 @@ export default function App() {
     [leaguesCatalog]
   );
 
+  const mostLosingLeagues = useMemo(
+    () => leaguesCatalog.filter((l) => l.isMostLosing),
+    [leaguesCatalog]
+  );
+
   const handleSelectTeamSuggestion = useCallback(
     (team: TeamSuggestionDTO) => {
       const cleanName = team.name.trim();
@@ -1008,6 +1013,17 @@ export default function App() {
           )
         );
         if (!inTopWinning) {
+          setSelectedLeague('ALL');
+        }
+      } else if (selectedLeague === 'EXCLUDE_LOSING') {
+        const inMostLosing = mostLosingLeagues.some((l) =>
+          isFavoriteLeagueMatch(
+            { code: l.code, name: l.name, country: l.country },
+            team.leagueCode,
+            team.leagueName
+          )
+        );
+        if (inMostLosing) {
           setSelectedLeague('ALL');
         }
       } else if (
@@ -1046,7 +1062,7 @@ export default function App() {
         setActiveScope('HISTORY');
       }
     },
-    [selectedLeague, dateFilter, favorites, topWinningLeagues]
+    [selectedLeague, dateFilter, favorites, topWinningLeagues, mostLosingLeagues]
   );
 
   return (
@@ -1097,6 +1113,7 @@ export default function App() {
           totalMatchesCount={totalDatabaseCount || stats?.upcomingCount || fixtures.length}
           liveMatchesCount={liveScores.length}
           topWinningCount={topWinningLeagues.length}
+          mostLosingCount={mostLosingLeagues.length}
         />
 
         {/* Content Viewport */}

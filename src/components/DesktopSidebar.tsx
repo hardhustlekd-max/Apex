@@ -1,5 +1,5 @@
 import React from 'react';
-import { Star, Terminal, Trophy } from 'lucide-react';
+import { Ban, Star, Terminal, Trophy } from 'lucide-react';
 import {
   formatFavoriteLeagueDisplayName,
   isLeagueFavorited,
@@ -20,6 +20,7 @@ interface DesktopSidebarProps {
   totalMatchesCount?: number;
   liveMatchesCount?: number;
   topWinningCount?: number;
+  mostLosingCount?: number;
 }
 
 const POPULAR_LEAGUES = [
@@ -43,6 +44,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   totalMatchesCount = 0,
   liveMatchesCount = 0,
   topWinningCount = 0,
+  mostLosingCount = 0,
 }) => {
   const favorites = useFavoriteLeagues();
 
@@ -270,6 +272,29 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                 </span>
                 <span className="text-2xs tabular-nums text-theme-sub shrink-0">
                   {topWinningCount}
+                </span>
+              </button>
+            )}
+
+            {(mostLosingCount > 0 || selectedLeague === 'EXCLUDE_LOSING') && (
+              <button
+                type="button"
+                onClick={() =>
+                  handleChooseLeague(selectedLeague === 'EXCLUDE_LOSING' ? 'ALL' : 'EXCLUDE_LOSING')
+                }
+                className={`w-full h-[1.875rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'EXCLUDE_LOSING'
+                    ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
+                    : 'text-theme-main hover:bg-theme-subtle font-medium'
+                }`}
+                title="Exclude most losing leagues from Prediction History"
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <Ban strokeWidth={2} className="w-3 h-3 text-theme-danger shrink-0" />
+                  <span className="truncate">Excl. Losing</span>
+                </span>
+                <span className="text-2xs tabular-nums text-theme-sub shrink-0">
+                  {mostLosingCount}
                 </span>
               </button>
             )}

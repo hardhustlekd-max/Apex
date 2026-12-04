@@ -1,5 +1,5 @@
 import React from 'react';
-import { Filter, Layers, RotateCcw, Star, Trophy } from 'lucide-react';
+import { Ban, Filter, Layers, RotateCcw, Star, Trophy } from 'lucide-react';
 import { getDateFilterDisplayLabel, resolveDateFilter } from '../core/dateUtils.js';
 import {
   HISTORY_MARKET_CATEGORIES,
@@ -33,6 +33,7 @@ interface FixturesFilterModalProps {
   popularMarkets?: PopularMarketEntry[];
   sortOptions: { key: string; label: string }[];
   topWinningCount?: number;
+  mostLosingCount?: number;
 }
 
 export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
@@ -55,6 +56,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
   popularMarkets,
   sortOptions,
   topWinningCount = 0,
+  mostLosingCount = 0,
 }) => {
   const favorites = useFavoriteLeagues();
   const canonicalDateFilter = resolveDateFilter(dateFilter).canonicalKey;
@@ -141,6 +143,20 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
                 <span>Top Winning ({topWinningCount})</span>
               </button>
             )}
+            {(mostLosingCount > 0 || selectedLeague === 'EXCLUDE_LOSING') && (
+              <button
+                type="button"
+                onClick={() => onSelectLeague(selectedLeague === 'EXCLUDE_LOSING' ? 'ALL' : 'EXCLUDE_LOSING')}
+                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'EXCLUDE_LOSING'
+                    ? 'bg-theme-primary text-theme-primary-text font-semibold'
+                    : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
+                }`}
+              >
+                <Ban strokeWidth={2} className={`w-3 h-3 shrink-0 ${selectedLeague === 'EXCLUDE_LOSING' ? '' : 'text-theme-danger'}`} />
+                <span>Excl. Losing ({mostLosingCount})</span>
+              </button>
+            )}
             {favorites.length > 0 && (
               <button
                 type="button"
@@ -170,6 +186,8 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
               ? 'All Leagues & Competitions'
               : selectedLeague === 'TOP_WINNING'
               ? `Top Winning Leagues (${topWinningCount})`
+              : selectedLeague === 'EXCLUDE_LOSING'
+              ? `Exclude Most Losing (${mostLosingCount})`
               : selectedLeague === 'FAVORITES'
               ? `Favorite Leagues (${favorites.length})`
               : leagueOptions.find((l) => l.code === selectedLeague)?.name || selectedLeague}

@@ -22,8 +22,11 @@ import { matchesResolvedDateFilter, resolveDateFilter } from '../core/dateUtils.
 import { cleanStr, getLeagueAliases, isSimulationLeague, matchesLeague } from '../core/leagueMapper.js';
 import { isFavoriteLeagueMatch, matchesAnyFavoriteLeague } from '../core/favoriteLeagues.js';
 import {
+  extractMostLosingRefs,
   extractTopWinningRefs,
+  matchesMostLosingLeagueRefs,
   matchesTopWinningLeagueRefs,
+  MostLosingLeagueRef,
   rankTopWinningLeagues,
   TopWinningLeagueInput,
   TopWinningLeagueRef,
@@ -814,6 +817,10 @@ class FixturesWorkerService {
     return extractTopWinningRefs(this.getRankedHistoricalLeagues());
   }
 
+  private getMostLosingLeagueRefs(): MostLosingLeagueRef[] {
+    return extractMostLosingRefs(this.getRankedHistoricalLeagues());
+  }
+
   /**
    * Ensures the warm server-side projection index is loaded and merged once from SQLite.
    */
@@ -1127,6 +1134,7 @@ class FixturesWorkerService {
     const upperLeague = league.toUpperCase();
     const isFavoritesFilter = upperLeague === 'FAVORITES';
     const isTopWinningFilter = upperLeague === 'TOP_WINNING';
+    const isExcludeLosingFilter = upperLeague === 'EXCLUDE_LOSING';
     const resolvedFavoriteLeagues = isFavoritesFilter
       ? (params.favoriteLeagues && params.favoriteLeagues.length > 0
           ? params.favoriteLeagues
@@ -1134,6 +1142,9 @@ class FixturesWorkerService {
       : [];
     const resolvedTopWinningLeagues = isTopWinningFilter
       ? this.getTopWinningLeagueRefs()
+      : [];
+    const resolvedMostLosingLeagues = isExcludeLosingFilter
+      ? this.getMostLosingLeagueRefs()
       : [];
     const rawDateFilter = (params.dateFilter || 'ALL').trim();
     const dateParam = params.date;
@@ -1154,6 +1165,7 @@ class FixturesWorkerService {
       league,
       favs: isFavoritesFilter ? resolvedFavoriteLeagues : undefined,
       topWin: isTopWinningFilter ? resolvedTopWinningLeagues.map((t) => `${t.code}:${t.won}-${t.lost}`) : undefined,
+      exclLoss: isExcludeLosingFilter ? resolvedMostLosingLeagues.map((t) => `${t.code}:${t.won}-${t.lost}`) : undefined,
       rawDateFilter,
       dateParam,
       startDate,
@@ -1234,11 +1246,15 @@ class FixturesWorkerService {
         if (!matchesTopWinningLeagueRefs(f.league, f.leagueName, resolvedTopWinningLeagues)) {
           continue;
         }
+      } else if (isExcludeLosingFilter) {
+        if (matchesMostLosingLeagueRefs(f.league, f.leagueName, resolvedMostLosingLeagues)) {
+          continue;
+        }
       } else if (checkLeague && !matchesLeague(f.league, f.leagueName, league)) {
         continue;
       }
 
-      if (!checkLeague && excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) {
+      if ((!checkLeague || isExcludeLosingFilter) && excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) {
         continue;
       }
 
@@ -1324,6 +1340,7 @@ class FixturesWorkerService {
     const upperLeague = league.toUpperCase();
     const isFavoritesFilter = upperLeague === 'FAVORITES';
     const isTopWinningFilter = upperLeague === 'TOP_WINNING';
+    const isExcludeLosingFilter = upperLeague === 'EXCLUDE_LOSING';
     const resolvedFavoriteLeagues = isFavoritesFilter
       ? (params?.favoriteLeagues && params.favoriteLeagues.length > 0
           ? params.favoriteLeagues
@@ -1331,6 +1348,9 @@ class FixturesWorkerService {
       : [];
     const resolvedTopWinningLeagues = isTopWinningFilter
       ? this.getTopWinningLeagueRefs()
+      : [];
+    const resolvedMostLosingLeagues = isExcludeLosingFilter
+      ? this.getMostLosingLeagueRefs()
       : [];
     const search = (params?.search || '').trim().toLowerCase();
     const sortBy = (params?.sortBy || 'DEFAULT').toUpperCase();
@@ -1348,6 +1368,7 @@ class FixturesWorkerService {
       league,
       favs: isFavoritesFilter ? resolvedFavoriteLeagues : undefined,
       topWin: isTopWinningFilter ? resolvedTopWinningLeagues.map((t) => `${t.code}:${t.won}-${t.lost}`) : undefined,
+      exclLoss: isExcludeLosingFilter ? resolvedMostLosingLeagues.map((t) => `${t.code}:${t.won}-${t.lost}`) : undefined,
       search,
       sortBy,
       marketFilter,
@@ -1409,10 +1430,12 @@ class FixturesWorkerService {
         if (!matchesAnyFavoriteLeague(f.league, f.leagueName, resolvedFavoriteLeagues)) continue;
       } else if (isTopWinningFilter) {
         if (!matchesTopWinningLeagueRefs(f.league, f.leagueName, resolvedTopWinningLeagues)) continue;
+      } else if (isExcludeLosingFilter) {
+        if (matchesMostLosingLeagueRefs(f.league, f.leagueName, resolvedMostLosingLeagues)) continue;
       } else if (league !== 'ALL' && !matchesLeague(f.league, f.leagueName, league)) {
         continue;
       }
-      if (league === 'ALL' && excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) continue;
+      if ((league === 'ALL' || isExcludeLosingFilter) && excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) continue;
       if (search.length > 0) {
         const blob = `${f.homeTeam || ''} ${f.awayTeam || ''} ${f.leagueName || ''}`.toLowerCase();
         if (!blob.includes(search)) continue;
@@ -1837,6 +1860,7 @@ class FixturesWorkerService {
     const upperLeague = String(params?.league || '').toUpperCase();
     const isFavoritesFilter = upperLeague === 'FAVORITES';
     const isTopWinningFilter = upperLeague === 'TOP_WINNING';
+    const isExcludeLosingFilter = upperLeague === 'EXCLUDE_LOSING';
     const resolvedFavoriteLeagues = isFavoritesFilter
       ? (params?.favoriteLeagues && params.favoriteLeagues.length > 0
           ? params.favoriteLeagues
@@ -1845,7 +1869,10 @@ class FixturesWorkerService {
     const resolvedTopWinningLeagues = isTopWinningFilter
       ? this.getTopWinningLeagueRefs()
       : [];
-    const fetchAllForFilter = isFavoritesFilter || isTopWinningFilter;
+    const resolvedMostLosingLeagues = isExcludeLosingFilter
+      ? this.getMostLosingLeagueRefs()
+      : [];
+    const fetchAllForFilter = isFavoritesFilter || isTopWinningFilter || isExcludeLosingFilter;
     const effectiveLimit = params?.limit === 0 ? 0 : (params?.limit || 300);
     const rawMatches = await predictionsDb.getHistoricalPredictionsAsync({
       league: fetchAllForFilter ? undefined : params?.league,
@@ -1868,6 +1895,7 @@ class FixturesWorkerService {
       if (isSimulationLeague(m.league, m.leagueName, undefined, m.leagueUrl, m.stage, m.homeTeam, m.awayTeam)) continue;
       if (isFavoritesFilter && !matchesAnyFavoriteLeague(m.league, m.leagueName, resolvedFavoriteLeagues)) continue;
       if (isTopWinningFilter && !matchesTopWinningLeagueRefs(m.league, m.leagueName, resolvedTopWinningLeagues)) continue;
+      if (isExcludeLosingFilter && matchesMostLosingLeagueRefs(m.league, m.leagueName, resolvedMostLosingLeagues)) continue;
       if (resolvedDate && !matchesResolvedDateFilter(m, resolvedDate)) continue;
       if (search.length > 0) {
         const blob = `${m.homeTeam || ''} ${m.awayTeam || ''} ${m.leagueName || ''}`.toLowerCase();
@@ -2045,8 +2073,9 @@ class FixturesWorkerService {
       }
     }
 
-    // Attach prediction history win results and assign each topWinningRank at most once
-    const assignedRanks = new Set<number>();
+    // Attach prediction history win/loss results and assign each topWinningRank & mostLosingRank at most once
+    const assignedWinRanks = new Set<number>();
+    const assignedLossRanks = new Set<number>();
     for (const hist of rankedHistory) {
       const matchingEntries = catalogList.filter((entry) =>
         isFavoriteLeagueMatch(
@@ -2058,7 +2087,7 @@ class FixturesWorkerService {
       );
       if (matchingEntries.length === 0) continue;
 
-      // Prefer exact code match or canonical slug match when picking the primary Top Winning row
+      // Prefer exact code match or canonical slug match when picking the primary ranked row
       const primaryEntry =
         matchingEntries.find(
           (entry) => entry.code.toLowerCase() === (hist.code || '').toLowerCase()
@@ -2070,16 +2099,27 @@ class FixturesWorkerService {
         entry.historyVoid = hist.voidCount;
         entry.historySettled = hist.settled;
         entry.historyWinRate = hist.winRate;
+        entry.historyLossRate = hist.lossRate;
       }
 
       if (
         hist.isTopWinning &&
         hist.topWinningRank !== undefined &&
-        !assignedRanks.has(hist.topWinningRank)
+        !assignedWinRanks.has(hist.topWinningRank)
       ) {
-        assignedRanks.add(hist.topWinningRank);
+        assignedWinRanks.add(hist.topWinningRank);
         primaryEntry.isTopWinning = true;
         primaryEntry.topWinningRank = hist.topWinningRank;
+      }
+
+      if (
+        hist.isMostLosing &&
+        hist.mostLosingRank !== undefined &&
+        !assignedLossRanks.has(hist.mostLosingRank)
+      ) {
+        assignedLossRanks.add(hist.mostLosingRank);
+        primaryEntry.isMostLosing = true;
+        primaryEntry.mostLosingRank = hist.mostLosingRank;
       }
     }
 

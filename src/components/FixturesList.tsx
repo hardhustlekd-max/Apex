@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Calendar, Flame, Star, Trophy } from 'lucide-react';
+import { Ban, Calendar, Flame, Star, Trophy } from 'lucide-react';
 import { Fixture, LeagueGroupDTO, LeagueOptionDTO } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import {
@@ -236,6 +236,11 @@ export const FixturesList: React.FC<FixturesListProps> = ({
 
   const topWinningLeagues = useMemo(
     () => resolvedLeaguesCatalog.filter((l) => l.isTopWinning),
+    [resolvedLeaguesCatalog]
+  );
+
+  const mostLosingLeagues = useMemo(
+    () => resolvedLeaguesCatalog.filter((l) => l.isMostLosing),
     [resolvedLeaguesCatalog]
   );
 
@@ -566,75 +571,112 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           popularMarkets={popularMarkets}
           sortOptions={sortOptions}
           topWinningCount={topWinningLeagues.length}
+          mostLosingCount={mostLosingLeagues.length}
         />
       </div>
 
-      {/* Market Filter Tabs Strip + League Quick Toggles */}
+      {/* League Quick Toggles + Market Filter Tabs Strip */}
       <div className="space-y-1.5">
-        <div className="flex items-center gap-1.5">
-          {(topWinningLeagues.length > 0 || selectedLeague === 'TOP_WINNING') && (
-            <button
-              type="button"
-              onClick={() =>
-                onSelectLeague(selectedLeague === 'TOP_WINNING' ? 'ALL' : 'TOP_WINNING')
-              }
-              aria-pressed={selectedLeague === 'TOP_WINNING'}
-              title={
-                selectedLeague === 'TOP_WINNING'
-                  ? 'Show all leagues'
-                  : 'Filter by Top Winning Leagues from Prediction History'
-              }
-              className={`h-[2rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
-                selectedLeague === 'TOP_WINNING'
-                  ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
-                  : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
-              }`}
-            >
-              <Trophy
-                strokeWidth={2}
-                className={`w-3 h-3 shrink-0 ${
-                  selectedLeague === 'TOP_WINNING' ? '' : 'text-theme-success'
+        {(topWinningLeagues.length > 0 ||
+          mostLosingLeagues.length > 0 ||
+          favorites.length > 0 ||
+          selectedLeague === 'TOP_WINNING' ||
+          selectedLeague === 'EXCLUDE_LOSING' ||
+          selectedLeague === 'FAVORITES') && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(topWinningLeagues.length > 0 || selectedLeague === 'TOP_WINNING') && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSelectLeague(selectedLeague === 'TOP_WINNING' ? 'ALL' : 'TOP_WINNING')
+                }
+                aria-pressed={selectedLeague === 'TOP_WINNING'}
+                title={
+                  selectedLeague === 'TOP_WINNING'
+                    ? 'Show all leagues'
+                    : 'Filter by Top Winning Leagues from Prediction History'
+                }
+                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'TOP_WINNING'
+                    ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
+                    : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
                 }`}
-              />
-              <span>Top Winning</span>
-              <span className="tabular-nums opacity-80">({topWinningLeagues.length})</span>
-            </button>
-          )}
-          {(favorites.length > 0 || selectedLeague === 'FAVORITES') && (
-            <button
-              type="button"
-              onClick={() =>
-                onSelectLeague(selectedLeague === 'FAVORITES' ? 'ALL' : 'FAVORITES')
-              }
-              aria-pressed={selectedLeague === 'FAVORITES'}
-              title={
-                selectedLeague === 'FAVORITES'
-                  ? 'Show all leagues'
-                  : 'Filter by favorite leagues'
-              }
-              className={`h-[2rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
-                selectedLeague === 'FAVORITES'
-                  ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
-                  : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
-              }`}
-            >
-              <Star
-                strokeWidth={1.9}
-                className={`w-3 h-3 shrink-0 ${
+              >
+                <Trophy
+                  strokeWidth={2}
+                  className={`w-3 h-3 shrink-0 ${
+                    selectedLeague === 'TOP_WINNING' ? '' : 'text-theme-success'
+                  }`}
+                />
+                <span>Top Winning</span>
+                <span className="tabular-nums opacity-80">({topWinningLeagues.length})</span>
+              </button>
+            )}
+            {(mostLosingLeagues.length > 0 || selectedLeague === 'EXCLUDE_LOSING') && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSelectLeague(selectedLeague === 'EXCLUDE_LOSING' ? 'ALL' : 'EXCLUDE_LOSING')
+                }
+                aria-pressed={selectedLeague === 'EXCLUDE_LOSING'}
+                title={
+                  selectedLeague === 'EXCLUDE_LOSING'
+                    ? 'Show all leagues'
+                    : 'Exclude Most Losing Leagues from Prediction History'
+                }
+                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'EXCLUDE_LOSING'
+                    ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
+                    : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
+                }`}
+              >
+                <Ban
+                  strokeWidth={2}
+                  className={`w-3 h-3 shrink-0 ${
+                    selectedLeague === 'EXCLUDE_LOSING' ? '' : 'text-theme-danger'
+                  }`}
+                />
+                <span>Exclude Losing</span>
+                <span className="tabular-nums opacity-80">({mostLosingLeagues.length})</span>
+              </button>
+            )}
+            {(favorites.length > 0 || selectedLeague === 'FAVORITES') && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSelectLeague(selectedLeague === 'FAVORITES' ? 'ALL' : 'FAVORITES')
+                }
+                aria-pressed={selectedLeague === 'FAVORITES'}
+                title={
                   selectedLeague === 'FAVORITES'
-                    ? 'fill-current'
-                    : 'fill-current text-theme-primary'
+                    ? 'Show all leagues'
+                    : 'Filter by favorite leagues'
+                }
+                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'FAVORITES'
+                    ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
+                    : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
                 }`}
-              />
-              <span>Favorites</span>
-              <span className="tabular-nums opacity-80">({favorites.length})</span>
-            </button>
-          )}
-          <div
-            role="tablist"
-            aria-label="Market filter categories"
-            className="flex-1 min-w-0 flex items-center gap-0.5 overflow-x-auto no-scrollbar p-[0.1875rem] bg-theme-glass border border-theme-subdued rounded-xl"
-          >
+              >
+                <Star
+                  strokeWidth={1.9}
+                  className={`w-3 h-3 shrink-0 ${
+                    selectedLeague === 'FAVORITES'
+                      ? 'fill-current'
+                      : 'fill-current text-theme-primary'
+                  }`}
+                />
+                <span>Favorites</span>
+                <span className="tabular-nums opacity-80">({favorites.length})</span>
+              </button>
+            )}
+          </div>
+        )}
+        <div
+          role="tablist"
+          aria-label="Market filter categories"
+          className="w-full min-w-0 flex items-center gap-0.5 overflow-x-auto no-scrollbar p-[0.1875rem] bg-theme-glass border border-theme-subdued rounded-xl"
+        >
             {compactMarketTabs.map((tab) => {
               const isTabActive = activeMarketTabKey === tab.key;
               const isPopularTab = tab.key === 'POPULAR';
@@ -660,7 +702,6 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                 </button>
               );
             })}
-          </div>
         </div>
 
         {activeMarketTabKey === 'POPULAR' && popularMarkets.length > 0 && (
