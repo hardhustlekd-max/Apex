@@ -50,6 +50,7 @@ import {
   toggleFavoriteLeague,
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
+import { rankTopWinningLeagues } from '../core/topWinningLeagues.js';
 import {
   TIER_RULE_PRIORS,
   formatLeagueRuleBadge,
@@ -1068,47 +1069,100 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
 
   const hasActiveFilters = activeFilterCount > 0;
 
-  // Build available league options from active dataset (database or imported JSON), favorites pinned first
+  // Build available league options from active dataset (database or imported JSON), ranked with evaluation win stats
   const leagueOptions = useMemo(() => {
     const map = new Map<
       string,
-      { value: string; label: string; code?: string; count: number; isFav: boolean }
+      {
+        value: string;
+        label: string;
+        code?: string;
+        name: string;
+        count: number;
+        isFav: boolean;
+        won: number;
+        lost: number;
+        voidCount: number;
+      }
     >();
-    const addEntry = (rawName?: string, rawCode?: string) => {
+    const addEntry = (
+      rawName?: string,
+      rawCode?: string,
+      outcome?: 'WON' | 'LOST' | 'VOID' | 'PENDING'
+    ) => {
       const displayName = String(rawName || rawCode || 'Unknown League').trim();
       if (!displayName) return;
       const key = displayName.toLowerCase();
-      const existing = map.get(key);
+      let existing = map.get(key);
       if (existing) {
         existing.count += 1;
         if (!existing.code && rawCode) existing.code = rawCode;
       } else {
-        map.set(key, {
+        existing = {
           value: key,
           label: displayName,
           code: rawCode,
+          name: displayName,
           count: 1,
           isFav: isLeagueFavorited(rawCode, displayName, favorites),
-        });
+          won: 0,
+          lost: 0,
+          voidCount: 0,
+        };
+        map.set(key, existing);
       }
+      if (outcome === 'WON') existing.won += 1;
+      else if (outcome === 'LOST') existing.lost += 1;
+      else if (outcome === 'VOID') existing.voidCount += 1;
     };
 
     if (importedEvaluation) {
-      for (const item of importedEvaluation.evaluated) {
-        addEntry(item.leagueName, item.league);
-      }
+      importedEvaluation.evaluated.forEach((item, idx) => {
+        const baseline = evaluateImportItemForFilter(item, idx, 'ALL', 'AUTO');
+        addEntry(item.leagueName, item.league, baseline?.outcomeState);
+      });
     } else {
       for (const f of history) {
-        addEntry(f.leagueName, f.league);
+        const baseline = evaluateFixtureForMarketFilter(f, 'ALL', 'AUTO');
+        addEntry(f.leagueName, f.league, baseline.hasMatch ? baseline.outcome : undefined);
       }
     }
 
-    return Array.from(map.values()).sort((a, b) => {
+    const ranked = rankTopWinningLeagues(Array.from(map.values()), 15);
+    return ranked.sort((a, b) => {
       if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
       if (b.count !== a.count) return b.count - a.count;
       return a.label.localeCompare(b.label);
     });
   }, [history, importedEvaluation, favorites]);
+
+  const topWinningLeagues = useMemo(() => {
+    return leagueOptions
+      .filter((opt) => opt.isTopWinning)
+      .slice()
+      .sort((a, b) => (a.topWinningRank ?? 999) - (b.topWinningRank ?? 999));
+  }, [leagueOptions]);
+
+  const topWinningLeagueKeys = useMemo(
+    () => new Set(topWinningLeagues.map((opt) => opt.value)),
+    [topWinningLeagues]
+  );
+
+  const topWinningAggregate = useMemo(() => {
+    let won = 0;
+    let settled = 0;
+    for (const opt of topWinningLeagues) {
+      won += opt.won;
+      settled += opt.settled;
+    }
+    const winRate = settled > 0 ? Number(((won / settled) * 100).toFixed(1)) : 0;
+    return { won, settled, winRate };
+  }, [topWinningLeagues]);
+
+  const otherLeagueOptions = useMemo(
+    () => leagueOptions.filter((opt) => !opt.isTopWinning),
+    [leagueOptions]
+  );
 
   useEffect(() => {
     if (selectedLeague === 'FAVORITES') {
@@ -1117,16 +1171,25 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
       }
       return;
     }
+    if (selectedLeague === 'TOP_WINNING') {
+      if (topWinningLeagueKeys.size === 0) {
+        setSelectedLeague('ALL');
+      }
+      return;
+    }
     if (selectedLeague !== 'ALL' && !leagueOptions.some((opt) => opt.value === selectedLeague)) {
       setSelectedLeague('ALL');
     }
-  }, [leagueOptions, selectedLeague, favorites.length]);
+  }, [leagueOptions, selectedLeague, favorites.length, topWinningLeagueKeys]);
 
   const selectedLeagueLabel = useMemo(() => {
     if (selectedLeague === 'ALL') return null;
+    if (selectedLeague === 'TOP_WINNING') {
+      return `Top Winning Leagues (${topWinningLeagueKeys.size})`;
+    }
     if (selectedLeague === 'FAVORITES') return `Favorite Leagues (${favorites.length})`;
     return leagueOptions.find((opt) => opt.value === selectedLeague)?.label || null;
-  }, [leagueOptions, selectedLeague, favorites.length]);
+  }, [leagueOptions, selectedLeague, favorites.length, topWinningLeagueKeys.size]);
 
   // Build evaluated rows across all markets (including combos) for DB or Imported dataset
   const { allEvaluatedRows, categoryCounts } = useMemo(() => {
@@ -1149,6 +1212,8 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
         const itemLeagueKey = itemLeagueLabel.toLowerCase();
         if (selectedLeague === 'FAVORITES') {
           if (!isLeagueFavorited(item.league, itemLeagueLabel, favorites)) return;
+        } else if (selectedLeague === 'TOP_WINNING') {
+          if (!topWinningLeagueKeys.has(itemLeagueKey)) return;
         } else if (selectedLeague !== 'ALL' && itemLeagueKey !== selectedLeague) {
           return;
         }
@@ -1178,6 +1243,8 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
         const fixtureLeagueKey = fixtureLeagueLabel.toLowerCase();
         if (selectedLeague === 'FAVORITES') {
           if (!isLeagueFavorited(f.league, fixtureLeagueLabel, favorites)) continue;
+        } else if (selectedLeague === 'TOP_WINNING') {
+          if (!topWinningLeagueKeys.has(fixtureLeagueKey)) continue;
         } else if (selectedLeague !== 'ALL' && fixtureLeagueKey !== selectedLeague) {
           continue;
         }
@@ -1219,7 +1286,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     }
 
     return { allEvaluatedRows: rows, categoryCounts: counts };
-  }, [history, importedEvaluation, marketCategory, specificMarket, selectedLeague, favorites]);
+  }, [history, importedEvaluation, marketCategory, specificMarket, selectedLeague, favorites, topWinningLeagueKeys]);
 
   // Apply Search, Date, Probability, Outcome filters + Sorting
   const filteredRows = useMemo(() => {
@@ -1228,6 +1295,10 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     const matched = allEvaluatedRows.filter((row) => {
       if (selectedLeague === 'FAVORITES') {
         if (!isLeagueFavorited(row.leagueCode, row.leagueLabel, favorites)) {
+          return false;
+        }
+      } else if (selectedLeague === 'TOP_WINNING') {
+        if (!topWinningLeagueKeys.has(row.leagueKey)) {
           return false;
         }
       } else if (selectedLeague !== 'ALL' && row.leagueKey !== selectedLeague) {
@@ -1279,7 +1350,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
       const timeB = normalizeTimeStr(b.kickOffTime || '00:00');
       return timeB.localeCompare(timeA);
     });
-  }, [allEvaluatedRows, selectedLeague, favorites, searchQuery, dateFilter, probFilter, outcomeFilter, sortMode]);
+  }, [allEvaluatedRows, selectedLeague, favorites, topWinningLeagueKeys, searchQuery, dateFilter, probFilter, outcomeFilter, sortMode]);
 
   // Compute accuracy and summary metrics for current active filter selection
   const metrics = useMemo(() => {
@@ -1638,16 +1709,47 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
             </div>
           </button>
 
-          {hasActiveFilters && (
-            <Button
-              variant="subtle"
-              size="xs"
-              onClick={resetAllFilters}
-              title="Reset all market, search, date, confidence, outcome, and sort filters"
-            >
-              <span>Reset</span>
-            </Button>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(topWinningLeagues.length > 0 || selectedLeague === 'TOP_WINNING') && (
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedLeague((prev) => (prev === 'TOP_WINNING' ? 'ALL' : 'TOP_WINNING'))
+                }
+                aria-pressed={selectedLeague === 'TOP_WINNING'}
+                title={
+                  selectedLeague === 'TOP_WINNING'
+                    ? 'Show all leagues'
+                    : `Filter by Top Winning Leagues (${topWinningAggregate.winRate}% avg win)`
+                }
+                className={`h-[1.625rem] px-2 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'TOP_WINNING'
+                    ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
+                    : 'bg-theme-subtle border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
+                }`}
+              >
+                <Trophy
+                  className={`w-3 h-3 shrink-0 ${
+                    selectedLeague === 'TOP_WINNING' ? '' : 'text-theme-success'
+                  }`}
+                />
+                <span className="hidden sm:inline">Top Winning</span>
+                <span className="sm:hidden">Top</span>
+                <span className="tabular-nums opacity-80">({topWinningLeagues.length})</span>
+              </button>
+            )}
+
+            {hasActiveFilters && (
+              <Button
+                variant="subtle"
+                size="xs"
+                onClick={resetAllFilters}
+                title="Reset all market, search, date, confidence, outcome, and sort filters"
+              >
+                <span>Reset</span>
+              </Button>
+            )}
+          </div>
         </div>
 
         <AnimatePresence initial={false}>
@@ -1702,13 +1804,30 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
 
           {/* Filter by League */}
           <div className="space-y-1">
-            <label
-              htmlFor="history-league-filter"
-              className="text-2xs font-medium text-theme-sub uppercase tracking-[0.05em] flex items-center gap-1"
-            >
-              <Trophy className="w-3.5 h-3.5 text-theme-primary" />
-              <span>League</span>
-            </label>
+            <div className="flex items-center justify-between gap-1.5">
+              <label
+                htmlFor="history-league-filter"
+                className="text-2xs font-medium text-theme-sub uppercase tracking-[0.05em] flex items-center gap-1"
+              >
+                <Trophy className="w-3.5 h-3.5 text-theme-primary" />
+                <span>League</span>
+              </label>
+              {topWinningLeagues.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedLeague((prev) => (prev === 'TOP_WINNING' ? 'ALL' : 'TOP_WINNING'))
+                  }
+                  className={`text-2xs font-medium px-1.5 py-0.5 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    selectedLeague === 'TOP_WINNING'
+                      ? 'bg-theme-primary text-theme-primary-text font-semibold'
+                      : 'text-theme-success hover:bg-theme-subtle'
+                  }`}
+                >
+                  Top Winning ({topWinningLeagues.length})
+                </button>
+              )}
+            </div>
             <Select
               id="history-league-filter"
               aria-label="Filter predictions by league"
@@ -1717,24 +1836,50 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
               surface="subtle"
               selectSize="sm"
               containerClassName="w-full"
-              options={[
-                { value: 'ALL', label: `All Leagues (${totalRawCount})` },
-                ...(favorites.length > 0
-                  ? [
-                      {
-                        value: 'FAVORITES',
-                        label: `Favorite Leagues (${favorites.length})`,
-                      },
-                    ]
-                  : []),
-                ...leagueOptions.map((opt) => ({
-                  value: opt.value,
-                  label: opt.isFav
-                    ? `${opt.label} (${opt.count}) · Favorite`
-                    : `${opt.label} (${opt.count})`,
-                })),
-              ]}
-            />
+            >
+              <option value="ALL" className="bg-[var(--bg-primary)] text-[var(--text-primary)]">
+                All Leagues ({totalRawCount})
+              </option>
+              {topWinningLeagues.length > 0 && (
+                <option value="TOP_WINNING" className="bg-[var(--bg-primary)] text-[var(--text-primary)]">
+                  Top Winning Leagues ({topWinningLeagues.length} · {topWinningAggregate.winRate}% win)
+                </option>
+              )}
+              {favorites.length > 0 && (
+                <option value="FAVORITES" className="bg-[var(--bg-primary)] text-[var(--text-primary)]">
+                  Favorite Leagues ({favorites.length})
+                </option>
+              )}
+              {topWinningLeagues.length > 0 && (
+                <optgroup label="Top Winning Leagues (By Eval Win)">
+                  {topWinningLeagues.map((opt) => (
+                    <option
+                      key={`top-${opt.value}`}
+                      value={opt.value}
+                      className="bg-[var(--bg-primary)] text-[var(--text-primary)]"
+                    >
+                      #{opt.topWinningRank} {opt.label} ({opt.winRate}% · {opt.won}W-{opt.lost}L)
+                      {opt.isFav ? ' · Fav' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {otherLeagueOptions.length > 0 && (
+                <optgroup label={topWinningLeagues.length > 0 ? 'Other Evaluated Leagues' : 'Leagues'}>
+                  {otherLeagueOptions.map((opt) => (
+                    <option
+                      key={`other-${opt.value}`}
+                      value={opt.value}
+                      className="bg-[var(--bg-primary)] text-[var(--text-primary)]"
+                    >
+                      {opt.label} ({opt.count}
+                      {opt.settled > 0 ? ` · ${opt.winRate}%` : ''})
+                      {opt.isFav ? ' · Fav' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </Select>
           </div>
 
           {/* Specific Market (including Combo markets) */}

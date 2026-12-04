@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Calendar, Flame, Star } from 'lucide-react';
+import { Calendar, Flame, Star, Trophy } from 'lucide-react';
 import { Fixture, LeagueGroupDTO, LeagueOptionDTO } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import {
@@ -233,6 +233,11 @@ export const FixturesList: React.FC<FixturesListProps> = ({
     }
     return Array.from(byCode.values());
   }, [propLeaguesCatalog, fetchedLeaguesCatalog, fixtures, propLiveFixtures]);
+
+  const topWinningLeagues = useMemo(
+    () => resolvedLeaguesCatalog.filter((l) => l.isTopWinning),
+    [resolvedLeaguesCatalog]
+  );
 
   const leagueOptions = useMemo(
     () => [
@@ -560,12 +565,41 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           marketOptions={marketOptions}
           popularMarkets={popularMarkets}
           sortOptions={sortOptions}
+          topWinningCount={topWinningLeagues.length}
         />
       </div>
 
-      {/* Market Filter Tabs Strip + Favorites Quick Toggle */}
+      {/* Market Filter Tabs Strip + League Quick Toggles */}
       <div className="space-y-1.5">
         <div className="flex items-center gap-1.5">
+          {(topWinningLeagues.length > 0 || selectedLeague === 'TOP_WINNING') && (
+            <button
+              type="button"
+              onClick={() =>
+                onSelectLeague(selectedLeague === 'TOP_WINNING' ? 'ALL' : 'TOP_WINNING')
+              }
+              aria-pressed={selectedLeague === 'TOP_WINNING'}
+              title={
+                selectedLeague === 'TOP_WINNING'
+                  ? 'Show all leagues'
+                  : 'Filter by Top Winning Leagues from Prediction History'
+              }
+              className={`h-[2rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                selectedLeague === 'TOP_WINNING'
+                  ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
+                  : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
+              }`}
+            >
+              <Trophy
+                strokeWidth={2}
+                className={`w-3 h-3 shrink-0 ${
+                  selectedLeague === 'TOP_WINNING' ? '' : 'text-theme-success'
+                }`}
+              />
+              <span>Top Winning</span>
+              <span className="tabular-nums opacity-80">({topWinningLeagues.length})</span>
+            </button>
+          )}
           {(favorites.length > 0 || selectedLeague === 'FAVORITES') && (
             <button
               type="button"

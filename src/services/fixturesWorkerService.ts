@@ -20,7 +20,15 @@ import { ApexEngine } from '../core/poisson.js';
 import { computeTeamFormTrend } from '../core/formTrend.js';
 import { matchesResolvedDateFilter, resolveDateFilter } from '../core/dateUtils.js';
 import { cleanStr, getLeagueAliases, isSimulationLeague, matchesLeague } from '../core/leagueMapper.js';
-import { matchesAnyFavoriteLeague } from '../core/favoriteLeagues.js';
+import { isFavoriteLeagueMatch, matchesAnyFavoriteLeague } from '../core/favoriteLeagues.js';
+import {
+  extractTopWinningRefs,
+  matchesTopWinningLeagueRefs,
+  rankTopWinningLeagues,
+  TopWinningLeagueInput,
+  TopWinningLeagueRef,
+  TopWinningLeagueStat,
+} from '../core/topWinningLeagues.js';
 import { GLOBAL_LEAGUES_DATASET } from '../core/globalLeaguesDataset.js';
 import { isKnownVolatileLeague } from '../core/volatileLeagues.js';
 import {
@@ -747,6 +755,65 @@ class FixturesWorkerService {
     this.queryCache.clear();
   }
 
+  private getRankedHistoricalLeagues(): Array<TopWinningLeagueInput & TopWinningLeagueStat> {
+    if (!isSqliteEnabled()) return [];
+    const accMap = predictionsDb.getLeagueModelAccuracies();
+    const uniqueRecords = Array.from(new Set(accMap.values()));
+    if (uniqueRecords.length === 0) return [];
+
+    const parseCountryAndName = (rawName: string): { name: string; country?: string } => {
+      const trimmed = String(rawName || '').trim();
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx > 0) {
+        const prefix = trimmed.slice(0, colonIdx).trim();
+        const suffix = trimmed.slice(colonIdx + 1).trim();
+        if (suffix) {
+          return {
+            country: prefix.replace(/\b\w/g, (c) => c.toUpperCase()),
+            name: suffix,
+          };
+        }
+      }
+      return { name: trimmed };
+    };
+
+    // Consolidate any alias duplicates before ranking
+    const consolidated: TopWinningLeagueInput[] = [];
+    for (const rec of uniqueRecords) {
+      const rawName = String(rec.leagueName || rec.league || 'Unknown League').trim();
+      const parsed = parseCountryAndName(rawName);
+      const code = String(rec.league || parsed.name || '').trim();
+      const existing = consolidated.find((item) =>
+        isFavoriteLeagueMatch(
+          { code: item.code || item.name, name: item.name, country: item.country },
+          code,
+          parsed.name,
+          parsed.country
+        )
+      );
+      if (existing) {
+        existing.won += rec.won;
+        existing.lost += rec.lost;
+        existing.voidCount = (existing.voidCount || 0) + (rec.void || 0);
+      } else {
+        consolidated.push({
+          code,
+          name: parsed.name || code,
+          country: parsed.country,
+          won: rec.won,
+          lost: rec.lost,
+          voidCount: rec.void || 0,
+        });
+      }
+    }
+
+    return rankTopWinningLeagues(consolidated);
+  }
+
+  private getTopWinningLeagueRefs(): TopWinningLeagueRef[] {
+    return extractTopWinningRefs(this.getRankedHistoricalLeagues());
+  }
+
   /**
    * Ensures the warm server-side projection index is loaded and merged once from SQLite.
    */
@@ -1057,11 +1124,16 @@ class FixturesWorkerService {
     const liveData = await this.getCachedLiveScores(false);
 
     const league = params.league || 'ALL';
-    const isFavoritesFilter = league.toUpperCase() === 'FAVORITES';
+    const upperLeague = league.toUpperCase();
+    const isFavoritesFilter = upperLeague === 'FAVORITES';
+    const isTopWinningFilter = upperLeague === 'TOP_WINNING';
     const resolvedFavoriteLeagues = isFavoritesFilter
       ? (params.favoriteLeagues && params.favoriteLeagues.length > 0
           ? params.favoriteLeagues
           : db.getSettings()?.favoriteLeagues || [])
+      : [];
+    const resolvedTopWinningLeagues = isTopWinningFilter
+      ? this.getTopWinningLeagueRefs()
       : [];
     const rawDateFilter = (params.dateFilter || 'ALL').trim();
     const dateParam = params.date;
@@ -1081,6 +1153,7 @@ class FixturesWorkerService {
       liveSig: liveData.signature,
       league,
       favs: isFavoritesFilter ? resolvedFavoriteLeagues : undefined,
+      topWin: isTopWinningFilter ? resolvedTopWinningLeagues.map((t) => `${t.code}:${t.won}-${t.lost}`) : undefined,
       rawDateFilter,
       dateParam,
       startDate,
@@ -1155,6 +1228,10 @@ class FixturesWorkerService {
 
       if (isFavoritesFilter) {
         if (!matchesAnyFavoriteLeague(f.league, f.leagueName, resolvedFavoriteLeagues)) {
+          continue;
+        }
+      } else if (isTopWinningFilter) {
+        if (!matchesTopWinningLeagueRefs(f.league, f.leagueName, resolvedTopWinningLeagues)) {
           continue;
         }
       } else if (checkLeague && !matchesLeague(f.league, f.leagueName, league)) {
@@ -1244,11 +1321,16 @@ class FixturesWorkerService {
     const liveData = await this.getCachedLiveScores(false);
 
     const league = params?.league || 'ALL';
-    const isFavoritesFilter = league.toUpperCase() === 'FAVORITES';
+    const upperLeague = league.toUpperCase();
+    const isFavoritesFilter = upperLeague === 'FAVORITES';
+    const isTopWinningFilter = upperLeague === 'TOP_WINNING';
     const resolvedFavoriteLeagues = isFavoritesFilter
       ? (params?.favoriteLeagues && params.favoriteLeagues.length > 0
           ? params.favoriteLeagues
           : db.getSettings()?.favoriteLeagues || [])
+      : [];
+    const resolvedTopWinningLeagues = isTopWinningFilter
+      ? this.getTopWinningLeagueRefs()
       : [];
     const search = (params?.search || '').trim().toLowerCase();
     const sortBy = (params?.sortBy || 'DEFAULT').toUpperCase();
@@ -1265,6 +1347,7 @@ class FixturesWorkerService {
       liveSig: liveData.signature,
       league,
       favs: isFavoritesFilter ? resolvedFavoriteLeagues : undefined,
+      topWin: isTopWinningFilter ? resolvedTopWinningLeagues.map((t) => `${t.code}:${t.won}-${t.lost}`) : undefined,
       search,
       sortBy,
       marketFilter,
@@ -1324,6 +1407,8 @@ class FixturesWorkerService {
       if (isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)) continue;
       if (isFavoritesFilter) {
         if (!matchesAnyFavoriteLeague(f.league, f.leagueName, resolvedFavoriteLeagues)) continue;
+      } else if (isTopWinningFilter) {
+        if (!matchesTopWinningLeagueRefs(f.league, f.leagueName, resolvedTopWinningLeagues)) continue;
       } else if (league !== 'ALL' && !matchesLeague(f.league, f.leagueName, league)) {
         continue;
       }
@@ -1749,16 +1834,22 @@ class FixturesWorkerService {
     await predictionsDb.init();
     await predictionsDb.reconcileAndSyncResults({ force: Boolean(params?.forceRefresh) });
 
-    const isFavoritesFilter = String(params?.league || '').toUpperCase() === 'FAVORITES';
+    const upperLeague = String(params?.league || '').toUpperCase();
+    const isFavoritesFilter = upperLeague === 'FAVORITES';
+    const isTopWinningFilter = upperLeague === 'TOP_WINNING';
     const resolvedFavoriteLeagues = isFavoritesFilter
       ? (params?.favoriteLeagues && params.favoriteLeagues.length > 0
           ? params.favoriteLeagues
           : db.getSettings()?.favoriteLeagues || [])
       : [];
+    const resolvedTopWinningLeagues = isTopWinningFilter
+      ? this.getTopWinningLeagueRefs()
+      : [];
+    const fetchAllForFilter = isFavoritesFilter || isTopWinningFilter;
     const effectiveLimit = params?.limit === 0 ? 0 : (params?.limit || 300);
     const rawMatches = await predictionsDb.getHistoricalPredictionsAsync({
-      league: isFavoritesFilter ? undefined : params?.league,
-      limit: isFavoritesFilter ? 0 : effectiveLimit,
+      league: fetchAllForFilter ? undefined : params?.league,
+      limit: fetchAllForFilter ? 0 : effectiveLimit,
     });
     const summary = predictionsDb.getEvaluationSummary();
 
@@ -1776,6 +1867,7 @@ class FixturesWorkerService {
       if (!m.prediction) continue;
       if (isSimulationLeague(m.league, m.leagueName, undefined, m.leagueUrl, m.stage, m.homeTeam, m.awayTeam)) continue;
       if (isFavoritesFilter && !matchesAnyFavoriteLeague(m.league, m.leagueName, resolvedFavoriteLeagues)) continue;
+      if (isTopWinningFilter && !matchesTopWinningLeagueRefs(m.league, m.leagueName, resolvedTopWinningLeagues)) continue;
       if (resolvedDate && !matchesResolvedDateFilter(m, resolvedDate)) continue;
       if (search.length > 0) {
         const blob = `${m.homeTeam || ''} ${m.awayTeam || ''} ${m.leagueName || ''}`.toLowerCase();
@@ -1810,7 +1902,7 @@ class FixturesWorkerService {
         slimFixture.activeMarketPick = activeMarketPick;
       }
       slimmed.push(slimFixture);
-      if (isFavoritesFilter && effectiveLimit > 0 && slimmed.length >= effectiveLimit) {
+      if (fetchAllForFilter && effectiveLimit > 0 && slimmed.length >= effectiveLimit) {
         break;
       }
     }
@@ -1931,7 +2023,67 @@ class FixturesWorkerService {
       }
     }
 
-    const sorted: LeagueOptionDTO[] = Array.from(map.values()).sort((a, b) => {
+    const rankedHistory = sqliteActive ? this.getRankedHistoricalLeagues() : [];
+    const catalogList: LeagueOptionDTO[] = Array.from(map.values()).map((item) => ({ ...item }));
+
+    // Ensure every evaluated league from prediction history appears in the catalog
+    for (const hist of rankedHistory) {
+      const alreadyPresent = catalogList.some((entry) =>
+        isFavoriteLeagueMatch(
+          { code: hist.code || hist.name, name: hist.name, country: hist.country },
+          entry.code,
+          entry.name,
+          entry.country
+        )
+      );
+      if (!alreadyPresent && !isSimulationLeague(hist.code, hist.name, hist.country)) {
+        catalogList.push({
+          code: hist.code || hist.name,
+          name: hist.name,
+          country: hist.country || 'Global',
+        });
+      }
+    }
+
+    // Attach prediction history win results and assign each topWinningRank at most once
+    const assignedRanks = new Set<number>();
+    for (const hist of rankedHistory) {
+      const matchingEntries = catalogList.filter((entry) =>
+        isFavoriteLeagueMatch(
+          { code: hist.code || hist.name, name: hist.name, country: hist.country },
+          entry.code,
+          entry.name,
+          entry.country
+        )
+      );
+      if (matchingEntries.length === 0) continue;
+
+      // Prefer exact code match or canonical slug match when picking the primary Top Winning row
+      const primaryEntry =
+        matchingEntries.find(
+          (entry) => entry.code.toLowerCase() === (hist.code || '').toLowerCase()
+        ) || matchingEntries[0];
+
+      for (const entry of matchingEntries) {
+        entry.historyWon = hist.won;
+        entry.historyLost = hist.lost;
+        entry.historyVoid = hist.voidCount;
+        entry.historySettled = hist.settled;
+        entry.historyWinRate = hist.winRate;
+      }
+
+      if (
+        hist.isTopWinning &&
+        hist.topWinningRank !== undefined &&
+        !assignedRanks.has(hist.topWinningRank)
+      ) {
+        assignedRanks.add(hist.topWinningRank);
+        primaryEntry.isTopWinning = true;
+        primaryEntry.topWinningRank = hist.topWinningRank;
+      }
+    }
+
+    const sorted: LeagueOptionDTO[] = catalogList.sort((a, b) => {
       const scoreA = getLeaguePopularityScore(a.code, a.name, a.country ? `${a.country}: ${a.name}` : a.name);
       const scoreB = getLeaguePopularityScore(b.code, b.name, b.country ? `${b.country}: ${b.name}` : b.name);
       if (scoreA !== scoreB) return scoreB - scoreA;

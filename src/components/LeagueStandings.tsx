@@ -52,13 +52,13 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
 }) => {
   const favorites = useFavoriteLeagues();
   const [internalLeague, setInternalLeague] = useState<string>(
-    initialLeague && initialLeague !== 'ALL' && initialLeague !== 'FAVORITES'
+    initialLeague && initialLeague !== 'ALL' && initialLeague !== 'FAVORITES' && initialLeague !== 'TOP_WINNING'
       ? initialLeague
       : 'england_premier_league'
   );
 
   useEffect(() => {
-    if (initialLeague && initialLeague !== 'ALL' && initialLeague !== 'FAVORITES') {
+    if (initialLeague && initialLeague !== 'ALL' && initialLeague !== 'FAVORITES' && initialLeague !== 'TOP_WINNING') {
       setInternalLeague(initialLeague);
     }
   }, [initialLeague]);
@@ -66,7 +66,8 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
   const currentLeague =
     externalSelectedLeague &&
     externalSelectedLeague !== 'ALL' &&
-    externalSelectedLeague !== 'FAVORITES'
+    externalSelectedLeague !== 'FAVORITES' &&
+    externalSelectedLeague !== 'TOP_WINNING'
       ? externalSelectedLeague
       : internalLeague;
 
@@ -166,7 +167,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
       return;
     }
     const code =
-      currentLeague && currentLeague !== 'ALL' && currentLeague !== 'FAVORITES'
+      currentLeague && currentLeague !== 'ALL' && currentLeague !== 'FAVORITES' && currentLeague !== 'TOP_WINNING'
         ? currentLeague
         : 'england_premier_league';
     void fetchStandings(code);

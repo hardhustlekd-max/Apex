@@ -1,5 +1,5 @@
 import React from 'react';
-import { Filter, Layers, RotateCcw, Star } from 'lucide-react';
+import { Filter, Layers, RotateCcw, Star, Trophy } from 'lucide-react';
 import { getDateFilterDisplayLabel, resolveDateFilter } from '../core/dateUtils.js';
 import {
   HISTORY_MARKET_CATEGORIES,
@@ -32,6 +32,7 @@ interface FixturesFilterModalProps {
   marketOptions?: { key: string; label: string }[];
   popularMarkets?: PopularMarketEntry[];
   sortOptions: { key: string; label: string }[];
+  topWinningCount?: number;
 }
 
 export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
@@ -53,6 +54,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
   marketOptions,
   popularMarkets,
   sortOptions,
+  topWinningCount = 0,
 }) => {
   const favorites = useFavoriteLeagues();
   const canonicalDateFilter = resolveDateFilter(dateFilter).canonicalKey;
@@ -118,26 +120,42 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
     >
       {/* League Filter */}
       <div className="w-full relative min-w-0">
-        <div className="flex items-center justify-between mb-1.5 gap-2">
+        <div className="flex items-center justify-between mb-1.5 gap-2 flex-wrap">
           <label
             className="text-2xs font-medium text-theme-sub uppercase tracking-[0.06em] truncate"
           >
             League Filter
           </label>
-          {favorites.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onSelectLeague(selectedLeague === 'FAVORITES' ? 'ALL' : 'FAVORITES')}
-              className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
-                selectedLeague === 'FAVORITES'
-                  ? 'bg-theme-primary text-theme-primary-text font-semibold'
-                  : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
-              }`}
-            >
-              <Star strokeWidth={1.9} className={`w-3 h-3 shrink-0 ${selectedLeague === 'FAVORITES' ? 'fill-current' : 'fill-current text-theme-primary'}`} />
-              <span>Favorites ({favorites.length})</span>
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(topWinningCount > 0 || selectedLeague === 'TOP_WINNING') && (
+              <button
+                type="button"
+                onClick={() => onSelectLeague(selectedLeague === 'TOP_WINNING' ? 'ALL' : 'TOP_WINNING')}
+                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'TOP_WINNING'
+                    ? 'bg-theme-primary text-theme-primary-text font-semibold'
+                    : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
+                }`}
+              >
+                <Trophy strokeWidth={2} className={`w-3 h-3 shrink-0 ${selectedLeague === 'TOP_WINNING' ? '' : 'text-theme-success'}`} />
+                <span>Top Winning ({topWinningCount})</span>
+              </button>
+            )}
+            {favorites.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onSelectLeague(selectedLeague === 'FAVORITES' ? 'ALL' : 'FAVORITES')}
+                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'FAVORITES'
+                    ? 'bg-theme-primary text-theme-primary-text font-semibold'
+                    : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
+                }`}
+              >
+                <Star strokeWidth={1.9} className={`w-3 h-3 shrink-0 ${selectedLeague === 'FAVORITES' ? 'fill-current' : 'fill-current text-theme-primary'}`} />
+                <span>Favorites ({favorites.length})</span>
+              </button>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -150,6 +168,8 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
           <span className="truncate">
             {selectedLeague === 'ALL'
               ? 'All Leagues & Competitions'
+              : selectedLeague === 'TOP_WINNING'
+              ? `Top Winning Leagues (${topWinningCount})`
               : selectedLeague === 'FAVORITES'
               ? `Favorite Leagues (${favorites.length})`
               : leagueOptions.find((l) => l.code === selectedLeague)?.name || selectedLeague}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import PullToRefresh from 'react-simple-pull-to-refresh';
 import { Header } from './components/Header.js';
 import { DesktopSidebar } from './components/DesktopSidebar.js';
@@ -40,6 +40,7 @@ import {
   subscribeMarketActivity,
 } from './core/marketActivity.js';
 import {
+  isFavoriteLeagueMatch,
   isLeagueFavorited,
   syncFavoriteLeaguesFromSettings,
   useFavoriteLeagues,
@@ -922,6 +923,9 @@ export default function App() {
     await Promise.all([
       fetchSettingsAndProviders(),
       fetchFixtures({ forceRefresh: true }),
+      EngineService.getLeaguesCatalog(true).then((catalog) => {
+        if (Array.isArray(catalog)) setLeaguesCatalog(catalog);
+      }),
       scrapingGate?.enabled ? fetchLiveScores() : Promise.resolve(),
       activeScope === 'LIVE' ? fetchLivePredictions() : Promise.resolve(),
     ]);
@@ -979,6 +983,11 @@ export default function App() {
     (activeSyncJob && (activeSyncJob.status === 'RUNNING' || activeSyncJob.status === 'PENDING'))
   );
 
+  const topWinningLeagues = useMemo(
+    () => leaguesCatalog.filter((l) => l.isTopWinning),
+    [leaguesCatalog]
+  );
+
   const handleSelectTeamSuggestion = useCallback(
     (team: TeamSuggestionDTO) => {
       const cleanName = team.name.trim();
@@ -988,6 +997,17 @@ export default function App() {
 
       if (selectedLeague === 'FAVORITES') {
         if (!isLeagueFavorited(team.leagueCode, team.leagueName, favorites)) {
+          setSelectedLeague('ALL');
+        }
+      } else if (selectedLeague === 'TOP_WINNING') {
+        const inTopWinning = topWinningLeagues.some((l) =>
+          isFavoriteLeagueMatch(
+            { code: l.code, name: l.name, country: l.country },
+            team.leagueCode,
+            team.leagueName
+          )
+        );
+        if (!inTopWinning) {
           setSelectedLeague('ALL');
         }
       } else if (
@@ -1026,7 +1046,7 @@ export default function App() {
         setActiveScope('HISTORY');
       }
     },
-    [selectedLeague, dateFilter, favorites]
+    [selectedLeague, dateFilter, favorites, topWinningLeagues]
   );
 
   return (
@@ -1076,6 +1096,7 @@ export default function App() {
           onToggleTheme={toggleTheme}
           totalMatchesCount={totalDatabaseCount || stats?.upcomingCount || fixtures.length}
           liveMatchesCount={liveScores.length}
+          topWinningCount={topWinningLeagues.length}
         />
 
         {/* Content Viewport */}

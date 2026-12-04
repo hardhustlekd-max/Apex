@@ -1,5 +1,5 @@
 import React from 'react';
-import { Star, Terminal } from 'lucide-react';
+import { Star, Terminal, Trophy } from 'lucide-react';
 import {
   formatFavoriteLeagueDisplayName,
   isLeagueFavorited,
@@ -19,6 +19,7 @@ interface DesktopSidebarProps {
   onToggleTheme: () => void;
   totalMatchesCount?: number;
   liveMatchesCount?: number;
+  topWinningCount?: number;
 }
 
 const POPULAR_LEAGUES = [
@@ -41,6 +42,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   onToggleTheme,
   totalMatchesCount = 0,
   liveMatchesCount = 0,
+  topWinningCount = 0,
 }) => {
   const favorites = useFavoriteLeagues();
 
@@ -248,6 +250,29 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-theme-primary shrink-0" />
               )}
             </button>
+
+            {(topWinningCount > 0 || selectedLeague === 'TOP_WINNING') && (
+              <button
+                type="button"
+                onClick={() =>
+                  handleChooseLeague(selectedLeague === 'TOP_WINNING' ? 'ALL' : 'TOP_WINNING')
+                }
+                className={`w-full h-[1.875rem] flex items-center justify-between px-2.5 rounded-xl text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  selectedLeague === 'TOP_WINNING'
+                    ? 'bg-theme-primary-subtle text-theme-primary font-semibold'
+                    : 'text-theme-main hover:bg-theme-subtle font-medium'
+                }`}
+                title="Leagues with top win results in Prediction History"
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <Trophy strokeWidth={2} className="w-3 h-3 text-theme-success shrink-0" />
+                  <span className="truncate">Top Winning</span>
+                </span>
+                <span className="text-2xs tabular-nums text-theme-sub shrink-0">
+                  {topWinningCount}
+                </span>
+              </button>
+            )}
 
             {POPULAR_LEAGUES.map((league) => {
               const isSelected = selectedLeague.toUpperCase() === league.code.toUpperCase();

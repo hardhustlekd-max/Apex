@@ -1,5 +1,4 @@
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
 import { Fixture } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
 import { Card, TeamAvatar } from './ui/index.js';
@@ -303,9 +302,8 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
         ) : (
           <span className="text-xs font-normal text-theme-dim">Unpredicted</span>
         )}
-        <div className="flex items-center gap-1 text-xs font-medium text-theme-primary shrink-0">
+        <div className="text-xs font-medium text-theme-primary shrink-0">
           <span>Analysis</span>
-          <ArrowRight className="w-3.5 h-3.5" />
         </div>
       </div>
     </Card>

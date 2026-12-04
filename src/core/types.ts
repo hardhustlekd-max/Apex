@@ -751,6 +751,13 @@ export interface LeagueOptionDTO {
   name: string;
   country?: string;
   leagueUrl?: string;
+  historyWon?: number;
+  historyLost?: number;
+  historyVoid?: number;
+  historySettled?: number;
+  historyWinRate?: number;
+  isTopWinning?: boolean;
+  topWinningRank?: number;
 }
 
 export interface StandingsCatalogItem {
