@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { ChevronRight } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Fixture, LeagueGroupDTO } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
@@ -33,8 +33,11 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
   onSelectSortBy,
   selectedFixtureId,
 }) => {
+  const listTopRef = useRef<HTMLDivElement>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
+  const [leagueListPage, setLeagueListPage] = useState<number>(1);
+  const [leagueListPageSize, setLeagueListPageSize] = useState<number>(10);
   const [expandedLeagues, setExpandedLeagues] = useState<Record<string, boolean>>({});
   const [leaguePages, setLeaguePages] = useState<Record<string, number>>({});
   const favorites = useFavoriteLeagues();
@@ -117,17 +120,25 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
     return partitionFavoritesFirst(Array.from(groupMap.values()));
   }, [orderedFixtures, groups, favorites]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-    setLeaguePages({});
-  }, [marketFilter, sortBy]);
+  const leagueGroupsSignature = useMemo(
+    () => groupedByLeague.map((g) => g.headerKey).join('|'),
+    [groupedByLeague]
+  );
 
   useEffect(() => {
-    const next: Record<string, boolean> = {};
-    for (const g of groupedByLeague) {
-      next[g.headerKey] = true;
-    }
-    setExpandedLeagues(next);
+    setCurrentPage(1);
+    setLeagueListPage(1);
+    setLeaguePages({});
+  }, [marketFilter, sortBy, leagueGroupsSignature]);
+
+  useEffect(() => {
+    setExpandedLeagues((prev) => {
+      const next: Record<string, boolean> = {};
+      for (const g of groupedByLeague) {
+        next[g.headerKey] = prev[g.headerKey] ?? true;
+      }
+      return next;
+    });
   }, [groupedByLeague]);
 
   const toggleLeagueExpand = (headerKey: string) => {
@@ -153,6 +164,26 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
 
   const startItemIndex = orderedFixtures.length === 0 ? 0 : (safeCurrentPage - 1) * pageSize + 1;
   const endItemIndex = Math.min(safeCurrentPage * pageSize, orderedFixtures.length);
+
+  const totalLeaguePages = Math.max(1, Math.ceil(groupedByLeague.length / leagueListPageSize));
+  const safeLeagueListPage = Math.min(leagueListPage, totalLeaguePages);
+
+  useEffect(() => {
+    if (leagueListPage > totalLeaguePages && totalLeaguePages > 0) {
+      setLeagueListPage(totalLeaguePages);
+    }
+  }, [totalLeaguePages, leagueListPage]);
+
+  const leagueStartIdx = (safeLeagueListPage - 1) * leagueListPageSize;
+  const paginatedLeagues = useMemo(() => {
+    return groupedByLeague.slice(leagueStartIdx, leagueStartIdx + leagueListPageSize);
+  }, [groupedByLeague, leagueStartIdx, leagueListPageSize]);
+
+  const leagueStartDisplay = groupedByLeague.length === 0 ? 0 : leagueStartIdx + 1;
+  const leagueEndDisplay = Math.min(
+    safeLeagueListPage * leagueListPageSize,
+    groupedByLeague.length
+  );
 
 
 
@@ -485,22 +516,20 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
 
   const isPercentageSortActive = sortBy && sortBy !== 'DEFAULT';
   const areAllLeaguesExpanded =
-    groupedByLeague.length > 0 && groupedByLeague.every((g) => !!expandedLeagues[g.headerKey]);
+    paginatedLeagues.length > 0 && paginatedLeagues.every((g) => !!expandedLeagues[g.headerKey]);
 
   const handleToggleAllLeagues = () => {
-    if (areAllLeaguesExpanded) {
-      setExpandedLeagues({});
-    } else {
-      const next: Record<string, boolean> = {};
-      for (const g of groupedByLeague) {
-        next[g.headerKey] = true;
+    setExpandedLeagues((prev) => {
+      const next = { ...prev };
+      for (const g of paginatedLeagues) {
+        next[g.headerKey] = !areAllLeaguesExpanded;
       }
-      setExpandedLeagues(next);
-    }
+      return next;
+    });
   };
 
   return (
-    <div className="w-full max-w-full space-y-2.5 text-theme-main font-sans">
+    <div ref={listTopRef} className="w-full max-w-full space-y-2.5 text-theme-main font-sans">
       {orderedFixtures.length === 0 ? (
         <div className="p-6 text-center text-theme-sub bg-theme-card glass-surface border border-theme-subdued rounded-2xl font-medium text-sm">
           No matches found
@@ -593,6 +622,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             <div className="flex items-center justify-between px-1 py-0.5 text-xs text-theme-sub">
               <span className="font-normal tabular-nums">
                 {groupedByLeague.length} competitions · {orderedFixtures.length} {orderedFixtures.length === 1 ? 'match' : 'matches'}
+                {totalLeaguePages > 1 ? ` · Page ${safeLeagueListPage}/${totalLeaguePages}` : ''}
               </span>
               <button
                 type="button"
@@ -604,7 +634,7 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
             </div>
           )}
 
-          {groupedByLeague.map((group) => {
+          {paginatedLeagues.map((group) => {
             const isExpanded = !!expandedLeagues[group.headerKey];
             const isCollapsed = !isExpanded;
             const panelId = `league-accordion-${group.headerKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
@@ -666,6 +696,10 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                         <span className="h-[1.25rem] min-w-[1.375rem] px-1.5 rounded-md bg-theme-subtle text-theme-sub text-2xs font-medium tabular-nums flex items-center justify-center shrink-0">
                           {totalGroupMatches}
                         </span>
+                        <ChevronDown
+                          className="w-3.5 h-3.5 text-theme-sub shrink-0 transition-transform duration-200 rotate-0"
+                          aria-hidden="true"
+                        />
                       </div>
                     </button>
                   </div>
@@ -758,7 +792,16 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                           </>
                         )}
                       </div>
-                      <span className="w-3.5 shrink-0" aria-hidden="true" />
+                      <button
+                        type="button"
+                        onClick={() => toggleLeagueExpand(group.headerKey)}
+                        aria-expanded={isExpanded}
+                        aria-controls={panelId}
+                        aria-label={`Collapse ${group.subDivision || group.leagueName}`}
+                        className="w-5 h-5 -mr-1 flex items-center justify-center rounded-md text-theme-sub hover:text-theme-primary hover:bg-theme-subtle transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5 transition-transform duration-200 rotate-180" />
+                      </button>
                     </div>
                   </div>
                 )}
@@ -766,36 +809,44 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
                 <AnimatePresence initial={false}>
                   {!isCollapsed && (
                     <motion.div
+                      key="league-matches"
                       id={panelId}
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-                      className="bg-theme-card"
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      className="overflow-hidden bg-theme-card"
                     >
-                      {visibleGroupFixtures.map((fixture, idx) => renderFixtureRow(fixture, false, idx))}
-                      {showLeaguePagination && (
-                        <PaginationBar
-                          embedded
-                          currentPage={safeGroupPage}
-                          totalPages={totalGroupPages}
-                          totalItems={totalGroupMatches}
-                          startIndex={groupStartIdx + 1}
-                          endIndex={Math.min(safeGroupPage * pageSize, totalGroupMatches)}
-                          pageSize={pageSize}
-                          onPageChange={(nextPage) =>
-                            setLeaguePages((prev) => ({
-                              ...prev,
-                              [group.headerKey]: nextPage,
-                            }))
-                          }
-                          onPageSizeChange={(size) => {
-                            setPageSize(size);
-                            setLeaguePages({});
-                            setCurrentPage(1);
-                          }}
-                        />
-                      )}
+                      <motion.div
+                        initial={{ y: -6 }}
+                        animate={{ y: 0 }}
+                        exit={{ y: -6 }}
+                        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      >
+                        {visibleGroupFixtures.map((fixture, idx) => renderFixtureRow(fixture, false, idx))}
+                        {showLeaguePagination && (
+                          <PaginationBar
+                            embedded
+                            currentPage={safeGroupPage}
+                            totalPages={totalGroupPages}
+                            totalItems={totalGroupMatches}
+                            startIndex={groupStartIdx + 1}
+                            endIndex={Math.min(safeGroupPage * pageSize, totalGroupMatches)}
+                            pageSize={pageSize}
+                            onPageChange={(nextPage) =>
+                              setLeaguePages((prev) => ({
+                                ...prev,
+                                [group.headerKey]: nextPage,
+                              }))
+                            }
+                            onPageSizeChange={(size) => {
+                              setPageSize(size);
+                              setLeaguePages({});
+                              setCurrentPage(1);
+                            }}
+                          />
+                        )}
+                      </motion.div>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -805,7 +856,30 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
         </div>
       )}
 
-      {/* Flat list pagination only when percentage sort is active and matches exceed pageSize */}
+      {/* Bottom league-list pagination for grouped competitions */}
+      {!isPercentageSortActive && groupedByLeague.length > 0 && (
+        <PaginationBar
+          currentPage={safeLeagueListPage}
+          totalPages={totalLeaguePages}
+          totalItems={groupedByLeague.length}
+          startIndex={leagueStartDisplay}
+          endIndex={leagueEndDisplay}
+          pageSize={leagueListPageSize}
+          pageSizeOptions={[5, 10, 20, 50]}
+          itemLabel={groupedByLeague.length === 1 ? 'league' : 'leagues'}
+          onPageChange={(nextPage) => {
+            setLeagueListPage(nextPage);
+            listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          onPageSizeChange={(size) => {
+            setLeagueListPageSize(size);
+            setLeagueListPage(1);
+            listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
+      )}
+
+      {/* Flat list pagination when percentage sort is active */}
       {isPercentageSortActive && orderedFixtures.length > pageSize && (
         <PaginationBar
           currentPage={safeCurrentPage}
@@ -814,11 +888,15 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
           startIndex={startItemIndex}
           endIndex={endItemIndex}
           pageSize={pageSize}
-          onPageChange={setCurrentPage}
+          onPageChange={(nextPage) => {
+            setCurrentPage(nextPage);
+            listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
           onPageSizeChange={(size) => {
             setPageSize(size);
             setLeaguePages({});
             setCurrentPage(1);
+            listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }}
         />
       )}

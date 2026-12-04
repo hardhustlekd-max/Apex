@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import {
   ChevronsLeft,
   ChevronsRight,
@@ -16,6 +16,7 @@ export interface PaginationBarProps {
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
   embedded?: boolean;
+  itemLabel?: string;
 }
 
 export const PaginationBar: React.FC<PaginationBarProps> = ({
@@ -29,7 +30,9 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
   onPageChange,
   onPageSizeChange,
   embedded = false,
+  itemLabel,
 }) => {
+  const pageSizeSelectId = useId();
   const pages = Array.from({ length: totalPages }, (_, i) => i + 1)
     .filter((p) => {
       if (totalPages <= 5) return true;
@@ -63,9 +66,10 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
           </span>{' '}
           of{' '}
           <span className="font-semibold text-theme-main">{totalItems}</span>
+          {itemLabel ? ` ${itemLabel}` : ''}
         </span>
         <Select
-          id="table-page-size-dropdown"
+          id={pageSizeSelectId}
           selectSize="xs"
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}

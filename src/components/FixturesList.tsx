@@ -1,5 +1,6 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { Ban, Calendar, Flame, Star, Trophy } from 'lucide-react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { Ban, Calendar, ChevronDown, Flame, Star, Trophy } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Fixture, LeagueGroupDTO, LeagueOptionDTO } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import {
@@ -128,9 +129,12 @@ export const FixturesList: React.FC<FixturesListProps> = ({
   const [fetchedLeaguesCatalog, setFetchedLeaguesCatalog] = useState<LeagueOptionDTO[]>([]);
   const [debouncedHistorySearch, setDebouncedHistorySearch] = useState<string>(searchQuery);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const cardsListTopRef = useRef<HTMLDivElement>(null);
   const [expandedLeagues, setExpandedLeagues] = useState<Record<string, boolean>>({});
   const [cardsPageSize, setCardsPageSize] = useState<number>(10);
   const [cardsLeaguePages, setCardsLeaguePages] = useState<Record<string, number>>({});
+  const [cardsLeaguesPage, setCardsLeaguesPage] = useState<number>(1);
+  const [cardsLeaguesPageSize, setCardsLeaguesPageSize] = useState<number>(10);
   const [popularMarkets, setPopularMarkets] = useState<PopularMarketEntry[]>(() => getTopPopularMarkets(3));
   const favorites = useFavoriteLeagues();
 
@@ -430,13 +434,44 @@ export const FixturesList: React.FC<FixturesListProps> = ({
     return [...favGroups, ...otherGroups];
   }, [displayedFixtures, activeGroups, favorites]);
 
+  const cardsLeagueGroupsSignature = useMemo(
+    () => groupedByLeague.map((g) => g.headerKey).join('|'),
+    [groupedByLeague]
+  );
+
   useEffect(() => {
-    const next: Record<string, boolean> = {};
-    for (const g of groupedByLeague) {
-      next[g.headerKey] = true;
-    }
-    setExpandedLeagues(next);
+    setCardsLeaguesPage(1);
+    setCardsLeaguePages({});
+  }, [activeScope, selectedLeague, canonicalDateFilter, marketChoiceFilter, sortBy, cardsLeagueGroupsSignature]);
+
+  useEffect(() => {
+    setExpandedLeagues((prev) => {
+      const next: Record<string, boolean> = {};
+      for (const g of groupedByLeague) {
+        next[g.headerKey] = prev[g.headerKey] ?? true;
+      }
+      return next;
+    });
   }, [groupedByLeague]);
+
+  const totalCardsLeaguePages = Math.max(1, Math.ceil(groupedByLeague.length / cardsLeaguesPageSize));
+  const safeCardsLeaguesPage = Math.min(cardsLeaguesPage, totalCardsLeaguePages);
+
+  useEffect(() => {
+    if (cardsLeaguesPage > totalCardsLeaguePages && totalCardsLeaguePages > 0) {
+      setCardsLeaguesPage(totalCardsLeaguePages);
+    }
+  }, [totalCardsLeaguePages, cardsLeaguesPage]);
+
+  const cardsLeagueStartIdx = (safeCardsLeaguesPage - 1) * cardsLeaguesPageSize;
+  const paginatedCardsLeagues = useMemo(() => {
+    return groupedByLeague.slice(cardsLeagueStartIdx, cardsLeagueStartIdx + cardsLeaguesPageSize);
+  }, [groupedByLeague, cardsLeagueStartIdx, cardsLeaguesPageSize]);
+  const cardsLeagueStartDisplay = groupedByLeague.length === 0 ? 0 : cardsLeagueStartIdx + 1;
+  const cardsLeagueEndDisplay = Math.min(
+    safeCardsLeaguesPage * cardsLeaguesPageSize,
+    groupedByLeague.length
+  );
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -739,8 +774,40 @@ export const FixturesList: React.FC<FixturesListProps> = ({
           minHeight="min-h-[9.75rem]"
         />
       ) : viewMode === 'CARDS' ? (
-        <div className="space-y-2.5">
-          {groupedByLeague.map((group) => {
+        <div ref={cardsListTopRef} className="space-y-2.5">
+          {groupedByLeague.length > 1 && (
+            <div className="flex items-center justify-between px-1 py-0.5 text-xs text-theme-sub">
+              <span className="font-normal tabular-nums">
+                {groupedByLeague.length} competitions · {displayedFixtures.length}{' '}
+                {displayedFixtures.length === 1 ? 'match' : 'matches'}
+                {totalCardsLeaguePages > 1 ? ` · Page ${safeCardsLeaguesPage}/${totalCardsLeaguePages}` : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const allOpen =
+                    paginatedCardsLeagues.length > 0 &&
+                    paginatedCardsLeagues.every((g) => !!expandedLeagues[g.headerKey]);
+                  setExpandedLeagues((prev) => {
+                    const next = { ...prev };
+                    for (const g of paginatedCardsLeagues) {
+                      next[g.headerKey] = !allOpen;
+                    }
+                    return next;
+                  });
+                }}
+                className="h-[1.5rem] inline-flex items-center text-xs font-medium text-theme-sub hover:text-theme-primary hover:bg-theme-card transition-colors cursor-pointer px-2.5 rounded-lg whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              >
+                <span>
+                  {paginatedCardsLeagues.length > 0 &&
+                  paginatedCardsLeagues.every((g) => !!expandedLeagues[g.headerKey])
+                    ? 'Collapse all'
+                    : 'Expand all'}
+                </span>
+              </button>
+            </div>
+          )}
+          {paginatedCardsLeagues.map((group) => {
             const isExpanded = !!expandedLeagues[group.headerKey];
             const isCollapsed = !isExpanded;
             const panelId = `cards-accordion-${group.headerKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
@@ -812,49 +879,94 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                       <span className="text-2xs font-normal text-theme-sub hidden sm:inline">
                         {isCollapsed ? 'Expand' : 'Collapse'}
                       </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                          isCollapsed ? 'rotate-0 text-theme-sub' : 'rotate-180 text-theme-primary'
+                        }`}
+                        aria-hidden="true"
+                      />
                     </div>
                   </button>
                 </div>
 
-                {!isCollapsed && (
-                  <div id={panelId} className="bg-transparent">
-                    <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      {visibleGroupFixtures.map((fixture, idx) => (
-                        <FixtureCard
-                          key={`${fixture.id}_${idx}`}
-                          fixture={fixture}
-                          onSelectDetail={onSelectDetail}
-                          isSelected={selectedFixtureId !== undefined && String(selectedFixtureId) === String(fixture.id)}
-                          marketFilter={marketChoiceFilter as any}
-                        />
-                      ))}
-                    </div>
-                    {showLeaguePagination && (
-                      <PaginationBar
-                        embedded
-                        currentPage={safeGroupPage}
-                        totalPages={totalGroupPages}
-                        totalItems={totalGroupMatches}
-                        startIndex={groupStartIdx + 1}
-                        endIndex={Math.min(safeGroupPage * cardsPageSize, totalGroupMatches)}
-                        pageSize={cardsPageSize}
-                        onPageChange={(nextPage) =>
-                          setCardsLeaguePages((prev) => ({
-                            ...prev,
-                            [group.headerKey]: nextPage,
-                          }))
-                        }
-                        onPageSizeChange={(size) => {
-                          setCardsPageSize(size);
-                          setCardsLeaguePages({});
-                        }}
-                      />
-                    )}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {!isCollapsed && (
+                    <motion.div
+                      key="cards-league-matches"
+                      id={panelId}
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      className="overflow-hidden bg-transparent"
+                    >
+                      <motion.div
+                        initial={{ y: -6 }}
+                        animate={{ y: 0 }}
+                        exit={{ y: -6 }}
+                        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      >
+                        <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {visibleGroupFixtures.map((fixture, idx) => (
+                            <FixtureCard
+                              key={`${fixture.id}_${idx}`}
+                              fixture={fixture}
+                              onSelectDetail={onSelectDetail}
+                              isSelected={selectedFixtureId !== undefined && String(selectedFixtureId) === String(fixture.id)}
+                              marketFilter={marketChoiceFilter as any}
+                            />
+                          ))}
+                        </div>
+                        {showLeaguePagination && (
+                          <PaginationBar
+                            embedded
+                            currentPage={safeGroupPage}
+                            totalPages={totalGroupPages}
+                            totalItems={totalGroupMatches}
+                            startIndex={groupStartIdx + 1}
+                            endIndex={Math.min(safeGroupPage * cardsPageSize, totalGroupMatches)}
+                            pageSize={cardsPageSize}
+                            onPageChange={(nextPage) =>
+                              setCardsLeaguePages((prev) => ({
+                                ...prev,
+                                [group.headerKey]: nextPage,
+                              }))
+                            }
+                            onPageSizeChange={(size) => {
+                              setCardsPageSize(size);
+                              setCardsLeaguePages({});
+                            }}
+                          />
+                        )}
+                      </motion.div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             );
           })}
+
+          {groupedByLeague.length > 0 && (
+            <PaginationBar
+              currentPage={safeCardsLeaguesPage}
+              totalPages={totalCardsLeaguePages}
+              totalItems={groupedByLeague.length}
+              startIndex={cardsLeagueStartDisplay}
+              endIndex={cardsLeagueEndDisplay}
+              pageSize={cardsLeaguesPageSize}
+              pageSizeOptions={[5, 10, 20, 50]}
+              itemLabel={groupedByLeague.length === 1 ? 'league' : 'leagues'}
+              onPageChange={(nextPage) => {
+                setCardsLeaguesPage(nextPage);
+                cardsListTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              onPageSizeChange={(size) => {
+                setCardsLeaguesPageSize(size);
+                setCardsLeaguesPage(1);
+                cardsListTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            />
+          )}
         </div>
       ) : (
         <SimplifiedPredictionsWireframe
