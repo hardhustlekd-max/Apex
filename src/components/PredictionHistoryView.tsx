@@ -1634,7 +1634,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
                 <div
                   role="menu"
                   aria-label="Export full evaluation history"
-                  className="absolute right-0 mt-1.5 w-[calc(100vw-2rem)] sm:w-[20.5rem] max-w-[20.5rem] z-50 rounded-2xl bg-theme-card-elevated border border-theme-subdued shadow-theme-md p-2 space-y-1.5 animate-in fade-in duration-150"
+                  className="absolute right-0 mt-1.5 w-[calc(100vw-2rem)] sm:w-[20.5rem] max-w-[20.5rem] z-50 rounded-2xl bg-theme-card-elevated border border-theme-subdued shadow-theme-md p-2 space-y-1.5 popup-card-enter"
                 >
                     <div className="px-2 pt-1 pb-1.5 border-b border-theme-subdued flex items-center justify-between gap-2">
                       <div className="min-w-0">

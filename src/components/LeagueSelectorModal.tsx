@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react';
 import { Ban, Globe, Search, Star, Trophy } from 'lucide-react';
 import { LeagueOptionDTO } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
@@ -19,7 +19,106 @@ interface LeagueSelectorModalProps {
 
 type LeagueModalTab = 'ALL' | 'TOP_WINNING' | 'MOST_LOSING' | 'FAVORITES';
 
-export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
+interface LeagueModalRowProps {
+  league: LeagueOptionDTO;
+  isSelected: boolean;
+  isFav: boolean;
+  showLosingView: boolean;
+  isMostLosingTab: boolean;
+  onSelect: (code: string) => void;
+}
+
+const LeagueModalRow = React.memo<LeagueModalRowProps>(({
+  league,
+  isSelected,
+  isFav,
+  showLosingView,
+  isMostLosingTab,
+  onSelect,
+}) => {
+  const hasHistoryStats =
+    typeof league.historySettled === 'number' && league.historySettled > 0;
+
+  return (
+    <div
+      className={`list-row-contain w-full min-h-[2.25rem] flex items-center justify-between gap-2 pr-2 transition-colors duration-150 ${
+        isSelected
+          ? 'bg-theme-primary-subtle'
+          : 'hover:bg-theme-subtle/70'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => onSelect(league.code)}
+        className={`flex-1 min-w-0 text-left flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer focus-visible:outline-none focus-visible:bg-theme-subtle ${
+          isSelected
+            ? 'font-semibold text-theme-primary'
+            : 'font-medium text-theme-main'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          {league.isTopWinning && league.topWinningRank !== undefined ? (
+            <span className="text-2xs font-bold tabular-nums text-theme-success shrink-0 min-w-[1.25rem]">
+              #{league.topWinningRank}
+            </span>
+          ) : league.isMostLosing && league.mostLosingRank !== undefined ? (
+            <span className="text-2xs font-bold tabular-nums text-theme-danger shrink-0 min-w-[1.25rem]">
+              #{league.mostLosingRank}
+            </span>
+          ) : (
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isSelected ? 'bg-theme-primary' : 'bg-theme-sub/60'
+              }`}
+            />
+          )}
+          <div className="min-w-0 flex items-baseline gap-1.5 truncate">
+            <span className="text-base truncate">{league.name}</span>
+            <span className="text-xs font-normal text-theme-sub truncate shrink-0">
+              {league.country || 'International'}
+            </span>
+          </div>
+        </div>
+
+        {hasHistoryStats && (
+          <Badge
+            variant={
+              league.isTopWinning
+                ? 'success'
+                : showLosingView
+                ? 'danger'
+                : 'default'
+            }
+            size="xs"
+            title={`Prediction History: ${league.historyWon ?? 0} Won, ${league.historyLost ?? 0} Lost (${league.historySettled} settled)`}
+          >
+            {isMostLosingTab
+              ? `${league.historyLossRate ?? 0}% loss`
+              : `${league.historyWinRate ?? 0}%`}{' '}
+            · {league.historyWon ?? 0}W-{league.historyLost ?? 0}L
+          </Badge>
+        )}
+      </button>
+
+      <FavoriteStarButton
+        isFavorite={isFav}
+        size="sm"
+        label={league.name}
+        onToggle={() =>
+          toggleFavoriteLeague({
+            code: league.code,
+            name: league.name,
+            country: league.country,
+          })
+        }
+      />
+    </div>
+  );
+});
+
+LeagueModalRow.displayName = 'LeagueModalRow';
+
+export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = React.memo(({
   isOpen,
   onClose,
   selectedLeague,
@@ -27,6 +126,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
   leagues: providedLeagues,
 }) => {
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [activeFilterTab, setActiveFilterTab] = useState<LeagueModalTab>('ALL');
   const [loadedLeagues, setLoadedLeagues] = useState<LeagueOptionDTO[]>([]);
   const favorites = useFavoriteLeagues();
@@ -51,6 +151,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
   const effectiveLeagues = providedLeagues && providedLeagues.length > 0 ? providedLeagues : loadedLeagues;
 
   const mergedLeagues = useMemo(() => {
+    if (!isOpen) return [];
     const list = [...effectiveLeagues];
     for (const fav of favorites) {
       const exists = list.some((l) =>
@@ -65,16 +166,18 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
       }
     }
     return list;
-  }, [effectiveLeagues, favorites]);
+  }, [isOpen, effectiveLeagues, favorites]);
 
   const topWinningLeagues = useMemo(() => {
+    if (!isOpen) return [];
     return mergedLeagues
       .filter((l) => l.isTopWinning)
       .slice()
       .sort((a, b) => (a.topWinningRank ?? 999) - (b.topWinningRank ?? 999));
-  }, [mergedLeagues]);
+  }, [isOpen, mergedLeagues]);
 
   const topWinningAggregate = useMemo(() => {
+    if (!isOpen) return { count: 0, won: 0, settled: 0, winRate: 0 };
     let won = 0;
     let settled = 0;
     for (const l of topWinningLeagues) {
@@ -83,16 +186,18 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
     }
     const winRate = settled > 0 ? Number(((won / settled) * 100).toFixed(1)) : 0;
     return { count: topWinningLeagues.length, won, settled, winRate };
-  }, [topWinningLeagues]);
+  }, [isOpen, topWinningLeagues]);
 
   const mostLosingLeagues = useMemo(() => {
+    if (!isOpen) return [];
     return mergedLeagues
       .filter((l) => l.isMostLosing)
       .slice()
       .sort((a, b) => (a.mostLosingRank ?? 999) - (b.mostLosingRank ?? 999));
-  }, [mergedLeagues]);
+  }, [isOpen, mergedLeagues]);
 
   const mostLosingAggregate = useMemo(() => {
+    if (!isOpen) return { count: 0, lost: 0, settled: 0, lossRate: 0 };
     let lost = 0;
     let settled = 0;
     for (const l of mostLosingLeagues) {
@@ -101,43 +206,62 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
     }
     const lossRate = settled > 0 ? Number(((lost / settled) * 100).toFixed(1)) : 0;
     return { count: mostLosingLeagues.length, lost, settled, lossRate };
-  }, [mostLosingLeagues]);
+  }, [isOpen, mostLosingLeagues]);
 
-  const filteredLeagues = useMemo(() => {
-    const q = search.toLowerCase().trim();
+  const { rows: filteredRows } = useMemo(() => {
+    if (!isOpen) return { rows: [] as { league: LeagueOptionDTO; isFav: boolean }[] };
+    const q = deferredSearch.toLowerCase().trim();
     const sourceList =
       activeFilterTab === 'TOP_WINNING'
         ? topWinningLeagues
         : activeFilterTab === 'MOST_LOSING'
         ? mostLosingLeagues
         : mergedLeagues;
-    const matched = sourceList.filter((l) => {
+
+    const favItems: { league: LeagueOptionDTO; isFav: boolean }[] = [];
+    const otherItems: { league: LeagueOptionDTO; isFav: boolean }[] = [];
+
+    for (const l of sourceList) {
       const isFav = isLeagueFavorited(l.code, l.name, favorites, l.country);
-      if (activeFilterTab === 'FAVORITES' && !isFav) return false;
-      if (!q) return true;
-      return (
-        l.name.toLowerCase().includes(q) ||
-        (l.country && l.country.toLowerCase().includes(q)) ||
-        l.code.toLowerCase().includes(q)
-      );
-    });
+      if (activeFilterTab === 'FAVORITES' && !isFav) continue;
+      if (
+        q &&
+        !l.name.toLowerCase().includes(q) &&
+        !(l.country && l.country.toLowerCase().includes(q)) &&
+        !l.code.toLowerCase().includes(q)
+      ) {
+        continue;
+      }
 
-    if (activeFilterTab === 'TOP_WINNING' || activeFilterTab === 'MOST_LOSING') {
-      return matched;
-    }
-
-    // Pin favorites to top while preserving order within each group
-    const favItems: LeagueOptionDTO[] = [];
-    const otherItems: LeagueOptionDTO[] = [];
-    for (const l of matched) {
-      if (isLeagueFavorited(l.code, l.name, favorites, l.country)) {
-        favItems.push(l);
+      if (activeFilterTab === 'TOP_WINNING' || activeFilterTab === 'MOST_LOSING') {
+        otherItems.push({ league: l, isFav });
+      } else if (isFav) {
+        favItems.push({ league: l, isFav: true });
       } else {
-        otherItems.push(l);
+        otherItems.push({ league: l, isFav: false });
       }
     }
-    return [...favItems, ...otherItems];
-  }, [search, mergedLeagues, topWinningLeagues, mostLosingLeagues, favorites, activeFilterTab]);
+
+    return {
+      rows:
+        activeFilterTab === 'TOP_WINNING' || activeFilterTab === 'MOST_LOSING'
+          ? otherItems
+          : [...favItems, ...otherItems],
+    };
+  }, [isOpen, deferredSearch, mergedLeagues, topWinningLeagues, mostLosingLeagues, favorites, activeFilterTab]);
+
+  const handleSelectAndClose = useCallback(
+    (code: string) => {
+      onSelectLeague(code);
+      onClose();
+    },
+    [onSelectLeague, onClose]
+  );
+
+  if (!isOpen) return null;
+
+  const selectedUpper = selectedLeague.toUpperCase();
+  const selectedLower = selectedLeague.toLowerCase();
 
   return (
     <Modal
@@ -159,7 +283,6 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
           placeholder="Search by league name or country..."
           leftIcon={<Search className="w-3.5 h-3.5" />}
           inputSize="md"
-          autoFocus
         />
 
         <SegmentedTabs<LeagueModalTab>
@@ -184,11 +307,8 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
           {activeFilterTab === 'ALL' && (
             <button
               type="button"
-              onClick={() => {
-                onSelectLeague('ALL');
-                onClose();
-              }}
-              className={`w-full min-h-[2.125rem] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-theme-subtle ${
+              onClick={() => handleSelectAndClose('ALL')}
+              className={`w-full min-h-[2.125rem] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:bg-theme-subtle ${
                 selectedLeague === 'ALL'
                   ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
                   : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
@@ -205,11 +325,8 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
             topWinningAggregate.count > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  onSelectLeague('TOP_WINNING');
-                  onClose();
-                }}
-                className={`w-full min-h-[2.125rem] text-left flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-theme-subtle ${
+                onClick={() => handleSelectAndClose('TOP_WINNING')}
+                className={`w-full min-h-[2.125rem] text-left flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:bg-theme-subtle ${
                   selectedLeague === 'TOP_WINNING'
                     ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
                     : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
@@ -236,11 +353,8 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
             mostLosingAggregate.count > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  onSelectLeague('EXCLUDE_LOSING');
-                  onClose();
-                }}
-                className={`w-full min-h-[2.125rem] text-left flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-theme-subtle ${
+                onClick={() => handleSelectAndClose('EXCLUDE_LOSING')}
+                className={`w-full min-h-[2.125rem] text-left flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:bg-theme-subtle ${
                   selectedLeague === 'EXCLUDE_LOSING'
                     ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
                     : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
@@ -265,11 +379,8 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
             favorites.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  onSelectLeague('FAVORITES');
-                  onClose();
-                }}
-                className={`w-full min-h-[2.125rem] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-theme-subtle ${
+                onClick={() => handleSelectAndClose('FAVORITES')}
+                className={`w-full min-h-[2.125rem] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:bg-theme-subtle ${
                   selectedLeague === 'FAVORITES'
                     ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
                     : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
@@ -285,7 +396,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
               </button>
             )}
 
-          {filteredLeagues.length === 0 ? (
+          {filteredRows.length === 0 ? (
             <div className="px-3 py-6 text-center text-xs text-theme-sub">
               {activeFilterTab === 'TOP_WINNING'
                 ? 'No settled prediction history wins yet. Evaluate completed matches to rank top winning leagues.'
@@ -296,93 +407,22 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
                 : 'No leagues found'}
             </div>
           ) : (
-            filteredLeagues.map((league, idx) => {
+            filteredRows.map(({ league, isFav }, idx) => {
               const isSelected =
-                selectedLeague.toUpperCase() === league.code.toUpperCase() ||
-                selectedLeague.toLowerCase() === league.name.toLowerCase();
-              const isFav = isLeagueFavorited(league.code, league.name, favorites, league.country);
-              const hasHistoryStats =
-                typeof league.historySettled === 'number' && league.historySettled > 0;
-              const showLosingView = activeFilterTab === 'MOST_LOSING' || league.isMostLosing;
+                selectedUpper === league.code.toUpperCase() ||
+                selectedLower === league.name.toLowerCase();
+              const showLosingView = activeFilterTab === 'MOST_LOSING' || Boolean(league.isMostLosing);
 
               return (
-                <div
+                <LeagueModalRow
                   key={`${league.code}-${idx}`}
-                  className={`w-full min-h-[2.25rem] flex items-center justify-between gap-2 pr-2 transition-colors ${
-                    isSelected
-                      ? 'bg-theme-primary-subtle'
-                      : 'hover:bg-theme-subtle/70'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectLeague(league.code);
-                      onClose();
-                    }}
-                    className={`flex-1 min-w-0 text-left flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer focus-visible:outline-none focus-visible:bg-theme-subtle ${
-                      isSelected
-                        ? 'font-semibold text-theme-primary'
-                        : 'font-medium text-theme-main'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      {league.isTopWinning && league.topWinningRank !== undefined ? (
-                        <span className="text-2xs font-bold tabular-nums text-theme-success shrink-0 min-w-[1.25rem]">
-                          #{league.topWinningRank}
-                        </span>
-                      ) : league.isMostLosing && league.mostLosingRank !== undefined ? (
-                        <span className="text-2xs font-bold tabular-nums text-theme-danger shrink-0 min-w-[1.25rem]">
-                          #{league.mostLosingRank}
-                        </span>
-                      ) : (
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            isSelected ? 'bg-theme-primary' : 'bg-theme-sub/60'
-                          }`}
-                        />
-                      )}
-                      <div className="min-w-0 flex items-baseline gap-1.5 truncate">
-                        <span className="text-base truncate">{league.name}</span>
-                        <span className="text-xs font-normal text-theme-sub truncate shrink-0">
-                          {league.country || 'International'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {hasHistoryStats && (
-                      <Badge
-                        variant={
-                          league.isTopWinning
-                            ? 'success'
-                            : showLosingView
-                            ? 'danger'
-                            : 'default'
-                        }
-                        size="xs"
-                        title={`Prediction History: ${league.historyWon ?? 0} Won, ${league.historyLost ?? 0} Lost (${league.historySettled} settled)`}
-                      >
-                        {activeFilterTab === 'MOST_LOSING'
-                          ? `${league.historyLossRate ?? 0}% loss`
-                          : `${league.historyWinRate ?? 0}%`}{' '}
-                        · {league.historyWon ?? 0}W-{league.historyLost ?? 0}L
-                      </Badge>
-                    )}
-                  </button>
-
-                  <FavoriteStarButton
-                    isFavorite={isFav}
-                    size="sm"
-                    label={league.name}
-                    onToggle={() =>
-                      toggleFavoriteLeague({
-                        code: league.code,
-                        name: league.name,
-                        country: league.country,
-                      })
-                    }
-                  />
-                </div>
+                  league={league}
+                  isSelected={isSelected}
+                  isFav={isFav}
+                  showLosingView={showLosingView}
+                  isMostLosingTab={activeFilterTab === 'MOST_LOSING'}
+                  onSelect={handleSelectAndClose}
+                />
               );
             })
           )}
@@ -390,4 +430,6 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = ({
       </div>
     </Modal>
   );
-};
+});
+
+LeagueSelectorModal.displayName = 'LeagueSelectorModal';

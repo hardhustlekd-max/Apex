@@ -1,5 +1,5 @@
 import { HistoricalMatch, Fixture, EngineSettings, HeadToHeadMeasurement, ScrapedMarketOdds, LeagueStandingTable, LeagueVolatilityRecord, LeagueRuleProfile, LeagueRuleTier, DEFAULT_ENGINE_SETTINGS, cleanFixtureId, SlipBet, BetSelection } from './types.js';
-import { normalizeDateStr, resolveDateFilter } from './dateUtils.js';
+import { getFixtureKickoffMs, normalizeDateStr, resolveDateFilter } from './dateUtils.js';
 import { loggerService } from '../services/loggerService.js';
 import { sortFixturesByPopularityInPlace } from './leaguePriority.js';
 import { extractTournamentMetadataFromFeed, FlashscoreTournamentMeta, resolveFixtureAlignment, teamMatchScore } from './feedParser.js';
@@ -931,7 +931,7 @@ export class FootballDB {
            h2h_matches_json, information_json, statistics_json, market_odds_json`
         : '*';
 
-      let query = `SELECT ${selectCols} FROM upcoming_fixtures WHERE status != 'FINISHED'`;
+      let query = `SELECT ${selectCols} FROM upcoming_fixtures WHERE UPPER(COALESCE(status, 'SCHEDULED')) NOT IN ('FINISHED', 'FT', 'AET', 'AP', 'CANCELLED', 'CANCELED', 'POSTPONED', 'ABANDONED', 'SUSPENDED')`;
       const params: any[] = [];
 
       if (leagueFilter && leagueFilter !== 'ALL') {
@@ -989,11 +989,14 @@ export class FootballDB {
           leagueUrl: rowLeagueUrl,
           matchDate: String(row.match_date || ''),
           kickOffTime: String(row.kick_off_time || ''),
-          timestamp: row.timestamp
-            ? Number(row.timestamp)
-            : (row.match_date && row.kick_off_time && String(row.kick_off_time).includes(':')
-                ? Math.floor(new Date(`${row.match_date}T${row.kick_off_time}:00.000Z`).getTime() / 1000)
-                : undefined),
+          timestamp: (() => {
+            if (row.timestamp && Number(row.timestamp) > 0) return Number(row.timestamp);
+            const ms = getFixtureKickoffMs({
+              matchDate: String(row.match_date || ''),
+              kickOffTime: String(row.kick_off_time || ''),
+            });
+            return ms ? Math.floor(ms / 1000) : undefined;
+          })(),
           homeTeam: rowHome,
           awayTeam: rowAway,
           homeBadge: row.home_badge ? String(row.home_badge) : undefined,

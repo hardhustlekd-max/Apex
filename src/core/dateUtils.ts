@@ -155,47 +155,81 @@ export function normalizeTimeStr(timeStr: string): string {
 }
 
 /**
+ * Resolves the exact kickoff epoch timestamp in milliseconds from a fixture's
+ * epoch timestamp or canonical UTC matchDate + kickOffTime.
+ */
+export function getFixtureKickoffMs(fixture?: {
+  matchDate?: string;
+  kickOffTime?: string;
+  timestamp?: number | string;
+}): number | null {
+  if (!fixture) return null;
+
+  if (fixture.timestamp !== undefined && fixture.timestamp !== null && fixture.timestamp !== '') {
+    const num = Number(fixture.timestamp);
+    if (Number.isFinite(num) && num > 0) {
+      return num > 1e11 ? num : num * 1000;
+    }
+  }
+
+  if (!fixture.matchDate) return null;
+  const normTime = normalizeTimeStr(fixture.kickOffTime || '');
+  const timeMatch = normTime.match(/^(\d{1,2}):(\d{2})$/);
+  if (!timeMatch) return null;
+
+  const normDate = normalizeDateStr(fixture.matchDate);
+  const dateParts = normDate.split('-').map((p) => parseInt(p, 10));
+  if (dateParts.length !== 3 || dateParts.some(isNaN)) return null;
+
+  const hours = parseInt(timeMatch[1], 10);
+  const minutes = parseInt(timeMatch[2], 10);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+
+  return Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], hours, minutes);
+}
+
+/**
  * Checks if a match at a given date/time or epoch timestamp has officially kicked off.
  * Strictly uses Flashscore UTC standard time.
  */
-export function hasMatchStarted(matchDate: string, kickOffTime: string, epochTimestamp?: number): boolean {
-  if (epochTimestamp && epochTimestamp > 0) {
-    const matchMs = epochTimestamp > 1e11 ? epochTimestamp : epochTimestamp * 1000;
-    return matchMs <= Date.now();
-  }
-
-  if (!matchDate) return false;
+export function hasMatchStarted(
+  matchDate: string,
+  kickOffTime: string,
+  epochTimestamp?: number | string
+): boolean {
   const normTime = normalizeTimeStr(kickOffTime);
   const upperTime = normTime.toUpperCase();
 
-  if (['FT', 'HT', 'AET', 'AP', 'LIVE', 'FINISHED', 'IN_PLAY', '1H', '2H', 'EXTRA_TIME'].includes(upperTime)) {
+  if (
+    ['FT', 'HT', 'AET', 'AP', 'PEN', 'LIVE', 'FINISHED', 'IN_PLAY', '1H', '2H', 'EXTRA_TIME', 'HALF TIME', 'BREAK', 'INT'].includes(upperTime) ||
+    /^\d+(?:\+\d+)?'$/.test(upperTime)
+  ) {
     return true;
   }
-  if (['TBD', 'POSTPONED', 'PST', 'CANCELLED', 'CAN'].includes(upperTime)) {
-    return false;
+
+  if (epochTimestamp !== undefined && epochTimestamp !== null && epochTimestamp !== '') {
+    const numTs = Number(epochTimestamp);
+    if (Number.isFinite(numTs) && numTs > 0) {
+      const matchMs = numTs > 1e11 ? numTs : numTs * 1000;
+      return matchMs <= Date.now();
+    }
+  }
+
+  if (!matchDate) return false;
+  if (['TBD', 'POSTPONED', 'PST', 'CANCELLED', 'CANCELED', 'CAN'].includes(upperTime)) {
+    const normDate = normalizeDateStr(matchDate);
+    return normDate < getStandardDateStr();
+  }
+
+  const kickoffMs = getFixtureKickoffMs({ matchDate, kickOffTime: normTime });
+  if (kickoffMs !== null) {
+    return kickoffMs <= Date.now();
   }
 
   const normDate = normalizeDateStr(matchDate);
   const utcToday = getStandardDateStr();
-
   if (normDate < utcToday) return true;
-  if (normDate > utcToday) return false;
-
-  const dateParts = normDate.split('-').map((p) => parseInt(p, 10));
-  if (dateParts.length !== 3 || dateParts.some(isNaN)) return false;
-
-  let hours = 12;
-  let minutes = 0;
-  if (normTime && normTime.includes(':')) {
-    const timeParts = normTime.split(':').map((p) => parseInt(p, 10));
-    if (timeParts.length >= 2 && !isNaN(timeParts[0]) && !isNaN(timeParts[1])) {
-      hours = timeParts[0];
-      minutes = timeParts[1];
-    }
-  }
-
-  const matchUtcMs = Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], hours, minutes);
-  return matchUtcMs <= Date.now();
+  return false;
 }
 
 /**
@@ -602,11 +636,17 @@ export function getDateFilterDisplayLabel(
  */
 export function isMatchStarted(f?: {
   status?: string;
+  match_state?: string;
   score?: { home?: number; away?: number };
   matchDate?: string;
   kickOffTime?: string;
+  timestamp?: number | string;
 }): boolean {
   if (!f) return true;
+
+  if (f.match_state && String(f.match_state).toLowerCase().trim() === 'completed') {
+    return true;
+  }
 
   if (f.status) {
     const s = String(f.status).toUpperCase().trim();
@@ -619,10 +659,17 @@ export function isMatchStarted(f?: {
       s === 'FT' ||
       s === 'HT' ||
       s === 'POSTPONED' ||
+      s === 'PST' ||
       s === 'CANCELLED' ||
+      s === 'CANCELED' ||
+      s === 'CAN' ||
       s === 'SUSPENDED' ||
       s === 'ABANDONED' ||
+      s === 'AWARDED' ||
+      s === 'WO' ||
+      s === 'WALKOVER' ||
       s === 'AET' ||
+      s === 'AP' ||
       s === 'PEN' ||
       s === '1H' ||
       s === '2H' ||
@@ -636,12 +683,12 @@ export function isMatchStarted(f?: {
   }
 
   if (f.score && (f.score.home !== undefined || f.score.away !== undefined)) {
-    if ((f.score.home || 0) > 0 || (f.score.away || 0) > 0) {
-      if (f.status !== 'SCHEDULED' && f.status !== 'TIMED') return true;
-    }
+    const upperStatus = String(f.status || '').toUpperCase().trim();
+    if (upperStatus !== 'SCHEDULED' && upperStatus !== 'TIMED') return true;
+    if ((f.score.home || 0) > 0 || (f.score.away || 0) > 0) return true;
   }
 
-  return hasMatchStarted(f.matchDate || '', f.kickOffTime || '');
+  return hasMatchStarted(f.matchDate || '', f.kickOffTime || '', f.timestamp);
 }
 
 

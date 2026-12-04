@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { AlertCircle, Copy, Check, RefreshCw, Database } from 'lucide-react';
 import { TerminalLogEntry } from '../services/loggerService.js';
 import { Badge, Button, Card, Modal } from './ui/index.js';
@@ -13,7 +13,48 @@ interface ErrorLogModalProps {
   onOpenTerminal?: () => void;
 }
 
-export const ErrorLogModal: React.FC<ErrorLogModalProps> = ({
+const ErrorLogRow = React.memo<{ err: TerminalLogEntry }>(({ err }) => {
+  const time = err.timestamp ? err.timestamp.slice(11, 19) : '';
+  const detailsText = err.details
+    ? typeof err.details === 'string'
+      ? err.details
+      : err.details?.stack || JSON.stringify(err.details, null, 2)
+    : null;
+
+  return (
+    <div className="list-item-contain p-3.5 space-y-1.5">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap text-xs tabular-nums">
+          <Badge variant="danger" size="xs">
+            ERROR
+          </Badge>
+          <span className="font-medium text-theme-sub">{err.category}</span>
+          <span aria-hidden="true" className="text-theme-dim">·</span>
+          <span className="font-semibold text-theme-main">{err.source}</span>
+        </div>
+        {time && (
+          <span className="text-xs font-normal tabular-nums text-theme-dim">
+            {time}
+          </span>
+        )}
+      </div>
+
+      <p className="text-sm font-medium text-theme-danger break-words leading-relaxed">
+        {err.message}
+      </p>
+
+      {detailsText && (
+        <pre className="p-2.5 rounded-lg bg-theme-card text-xs font-normal text-theme-sub overflow-x-auto max-h-32 whitespace-pre-wrap break-words tabular-nums">
+          {detailsText}
+        </pre>
+      )}
+    </div>
+  );
+});
+
+ErrorLogRow.displayName = 'ErrorLogRow';
+
+export const ErrorLogModal: React.FC<ErrorLogModalProps> = React.memo(({
   isOpen,
   onClose,
   errors,
@@ -24,14 +65,19 @@ export const ErrorLogModal: React.FC<ErrorLogModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
 
-  if (!isOpen) return null;
-
-  const hasDatabaseError = errors.some(
-    (e) =>
-      e.category === 'DATABASE' ||
-      e.message.toLowerCase().includes('malformed') ||
-      e.message.toLowerCase().includes('sqlite')
+  const hasDatabaseError = useMemo(
+    () =>
+      isOpen &&
+      errors.some(
+        (e) =>
+          e.category === 'DATABASE' ||
+          e.message.toLowerCase().includes('malformed') ||
+          e.message.toLowerCase().includes('sqlite')
+      ),
+    [isOpen, errors]
   );
+
+  if (!isOpen) return null;
 
   const handleCopyLogs = async () => {
     try {
@@ -60,7 +106,7 @@ export const ErrorLogModal: React.FC<ErrorLogModalProps> = ({
       icon={<AlertCircle className="w-4 h-4 text-theme-danger stroke-[2.25]" />}
       maxWidth="max-w-2xl"
       closeLabel="Close error log"
-      bodyClassName="p-3 sm:p-3.5 space-y-2.5 overflow-y-auto flex-1 min-h-0"
+      bodyClassName="p-3 sm:p-3.5 space-y-2.5 overflow-y-auto overscroll-contain flex-1 min-h-0"
       headerActions={
         <>
           <Badge variant="danger" size="xs">
@@ -71,7 +117,7 @@ export const ErrorLogModal: React.FC<ErrorLogModalProps> = ({
               type="button"
               onClick={onRefresh}
               disabled={isLoading}
-              className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               title="Refresh error logs"
               aria-label="Refresh error logs"
             >
@@ -81,7 +127,7 @@ export const ErrorLogModal: React.FC<ErrorLogModalProps> = ({
           <button
             type="button"
             onClick={handleCopyLogs}
-            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             title="Copy error log"
             aria-label="Copy error log"
           >
@@ -123,47 +169,14 @@ export const ErrorLogModal: React.FC<ErrorLogModalProps> = ({
           No errors
         </div>
       ) : (
-        <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden divide-y divide-[var(--border-subdued)] max-h-[52vh] overflow-y-auto select-text">
-          {errors.map((err, idx) => {
-            const time = err.timestamp ? err.timestamp.slice(11, 19) : '';
-            const detailsText = err.details
-              ? typeof err.details === 'string'
-                ? err.details
-                : err.details?.stack || JSON.stringify(err.details, null, 2)
-              : null;
-
-            return (
-              <div key={err.id || idx} className="p-3.5 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5 flex-wrap text-xs tabular-nums">
-                    <Badge variant="danger" size="xs">
-                      ERROR
-                    </Badge>
-                    <span className="font-medium text-theme-sub">{err.category}</span>
-                    <span aria-hidden="true" className="text-theme-dim">·</span>
-                    <span className="font-semibold text-theme-main">{err.source}</span>
-                  </div>
-                  {time && (
-                    <span className="text-xs font-normal tabular-nums text-theme-dim">
-                      {time}
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-sm font-medium text-theme-danger break-words leading-relaxed">
-                  {err.message}
-                </p>
-
-                {detailsText && (
-                  <pre className="p-2.5 rounded-lg bg-theme-card text-xs font-normal text-theme-sub overflow-x-auto max-h-32 whitespace-pre-wrap break-words tabular-nums">
-                    {detailsText}
-                  </pre>
-                )}
-              </div>
-            );
-          })}
+        <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden divide-y divide-[var(--border-subdued)] max-h-[52vh] overflow-y-auto overscroll-contain select-text">
+          {errors.map((err, idx) => (
+            <ErrorLogRow key={err.id || idx} err={err} />
+          ))}
         </Card>
       )}
     </Modal>
   );
-};
+});
+
+ErrorLogModal.displayName = 'ErrorLogModal';

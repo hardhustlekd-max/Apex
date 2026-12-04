@@ -1,5 +1,4 @@
 import React, { useMemo } from 'react';
-import { motion } from 'motion/react';
 import {
   Fixture,
   LeagueStandingEntry,
@@ -256,7 +255,7 @@ function deriveTeamTacticalProfile(params: {
   };
 }
 
-export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
+export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = React.memo(({
   fixture,
   standingsTable,
   homeStanding,
@@ -831,4 +830,6 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = ({
       </Card>
     </div>
   );
-};
+});
+
+TacticalAnalysis.displayName = 'TacticalAnalysis';

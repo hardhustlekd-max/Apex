@@ -221,7 +221,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
     <>
       <aside
         aria-label="Bet slip builder tray"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:bottom-4 right-3 lg:right-4 z-50 w-[calc(100vw-1.5rem)] max-w-sm bg-theme-glass border border-theme-subdued rounded-3xl shadow-theme-md overflow-hidden font-sans animate-in slide-in-from-bottom-4 duration-200"
+        className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:bottom-4 right-3 lg:right-4 z-50 w-[calc(100vw-1.5rem)] max-w-sm bg-theme-glass border border-theme-subdued rounded-3xl shadow-theme-md overflow-hidden font-sans sheet-slide-enter"
       >
         {/* Header Bar */}
         <div

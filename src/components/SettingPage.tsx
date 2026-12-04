@@ -341,7 +341,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
     <div
       role="region"
       aria-label="Settings Page"
-      className="fixed inset-0 z-50 bg-theme-bg text-theme-main flex flex-col overflow-hidden font-sans animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 bg-theme-bg text-theme-main flex flex-col overflow-hidden font-sans panel-fade-enter"
     >
       <div aria-hidden="true" className="ambient-backdrop" />
       {/* Full-Page Top Bar */}

@@ -6,6 +6,7 @@ import {
   getUtcDateStr,
   getCalendarStripDays,
   getDateFilterOptions,
+  isMatchStarted,
   resolveDateFilter,
 } from '../core/dateUtils.js';
 import { FixtureCard } from './FixtureCard.js';
@@ -311,8 +312,24 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
     };
   }, [activeScope, selectedLeague, debouncedHistorySearch, sortBy, marketChoiceFilter, popularMarketsKey, refreshKey]);
 
-  const liveScoresMap = useMemo(() => {
+  const [upcomingTimeBucket, setUpcomingTimeBucket] = useState<number>(() => Math.floor(Date.now() / 30_000));
+
+  useEffect(() => {
+    if (activeScope !== 'UPCOMING') return;
+    setUpcomingTimeBucket(Math.floor(Date.now() / 30_000));
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setUpcomingTimeBucket(Math.floor(Date.now() / 30_000));
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [activeScope]);
+
+  const { liveScoresMap, liveTeamPairSet } = useMemo(() => {
     const map = new Map<string, LiveScore>();
+    const pairs = new Set<string>();
+    const normTeam = (name?: string) =>
+      String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
     if (liveScores && liveScores.length > 0) {
       for (const s of liveScores) {
         if (s.fixtureId) {
@@ -321,31 +338,54 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
           map.set(clean, s);
           map.set(`fs_${clean}`, s);
         }
+        const h = normTeam(s.homeTeam);
+        const a = normTeam(s.awayTeam);
+        if (h && a) {
+          pairs.add(`${h}__${a}`);
+        }
       }
     }
-    return map;
+    return { liveScoresMap: map, liveTeamPairSet: pairs };
   }, [liveScores]);
 
   const displayedFixtures = useMemo(() => {
-    let baseList = fixtures;
-    if (activeScope === 'LIVE') baseList = propLiveFixtures;
-    else if (activeScope === 'HISTORY') return historyFixtures;
+    if (activeScope === 'HISTORY') return historyFixtures;
 
-    if (liveScoresMap.size === 0) return baseList;
+    const normTeam = (name?: string) =>
+      String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-    return baseList.map((f) => {
+    if (activeScope === 'LIVE') {
+      if (liveScoresMap.size === 0) return propLiveFixtures;
+      return propLiveFixtures.map((f) => {
+        const cleanId = (f.id || '').replace(/^fs_/, '');
+        const ls = liveScoresMap.get(f.id) || liveScoresMap.get(cleanId);
+        if (!ls) return f;
+        return {
+          ...f,
+          status: (ls.status === 'FINISHED' ? 'FINISHED' : 'LIVE') as any,
+          minute: ls.minute ?? f.minute,
+          score: { home: ls.homeScore, away: ls.awayScore },
+          kickOffTime: ls.status === 'FINISHED' ? 'FT' : ls.minute ? `${ls.minute}'` : 'Live',
+        };
+      });
+    }
+
+    void upcomingTimeBucket;
+    return fixtures.filter((f) => {
       const cleanId = (f.id || '').replace(/^fs_/, '');
-      const ls = liveScoresMap.get(f.id) || liveScoresMap.get(cleanId);
-      if (!ls) return f;
-      return {
-        ...f,
-        status: (ls.status === 'FINISHED' ? 'FINISHED' : 'LIVE') as any,
-        minute: ls.minute ?? f.minute,
-        score: { home: ls.homeScore, away: ls.awayScore },
-        kickOffTime: ls.status === 'FINISHED' ? 'FT' : ls.minute ? `${ls.minute}'` : 'Live',
-      };
+      if (liveScoresMap.has(f.id) || liveScoresMap.has(cleanId)) {
+        return false;
+      }
+      if (liveTeamPairSet.size > 0) {
+        const pairKey = `${normTeam(f.homeTeam)}__${normTeam(f.awayTeam)}`;
+        if (liveTeamPairSet.has(pairKey)) return false;
+      }
+      if (isMatchStarted(f)) {
+        return false;
+      }
+      return true;
     });
-  }, [activeScope, fixtures, propLiveFixtures, historyFixtures, liveScoresMap]);
+  }, [activeScope, fixtures, propLiveFixtures, historyFixtures, liveScoresMap, liveTeamPairSet, upcomingTimeBucket]);
 
   const activeGroups = useMemo(() => {
     if (activeScope === 'LIVE') return liveGroups;

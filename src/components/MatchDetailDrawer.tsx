@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, History, Target, Trophy, Copy, Check, ShieldCheck, TrendingUp } from 'lucide-react';
+import { ArrowLeft, Clock, History, Target, Trophy, Copy, Check, ShieldCheck, TrendingUp } from 'lucide-react';
 import { Fixture, HeadToHeadMeasurement, LeagueStandingEntry, LeagueStandingTable, MarketOption, BetSelection } from '../core/types.js';
 import { TacticalAnalysis } from './TacticalAnalysis.js';
 import { parseDynamicStatistics, StatCategoryGroup } from '../core/statisticsParser.js';
@@ -8,7 +8,7 @@ import { EngineService } from '../services/engineService.js';
 import { LeagueStandings } from './LeagueStandings.js';
 import { getProbValue } from '../core/formatters.js';
 import { teamMatchScore, resolveFixtureAlignment, resolveTeamSide } from '../core/feedParser.js';
-import { formatMatchDateTime } from '../core/dateUtils.js';
+import { formatMatchDateTime, getFixtureKickoffMs, getUtcDateStr, normalizeDateStr } from '../core/dateUtils.js';
 import {
   isLeagueFavorited,
   toggleFavoriteLeague,
@@ -170,6 +170,107 @@ function formatSportsbookMarketLabel(key: string, fullName: string): string {
   }
 }
 
+const MatchStartCountdown: React.FC<{
+  matchDate: string;
+  kickOffTime: string;
+  timestamp?: number | string;
+  status?: Fixture['status'];
+}> = React.memo(({ matchDate, kickOffTime, timestamp, status }) => {
+  const formatted = useMemo(
+    () => formatMatchDateTime(matchDate, kickOffTime, timestamp),
+    [matchDate, kickOffTime, timestamp]
+  );
+
+  const kickoffMs = useMemo(
+    () => getFixtureKickoffMs({ matchDate, kickOffTime, timestamp }),
+    [matchDate, kickOffTime, timestamp]
+  );
+
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  const { isTodayMatch, remainingMs, shouldTick } = useMemo(() => {
+    const nowDate = new Date(nowMs);
+    const localTodayStr = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+    const utcTodayStr = getUtcDateStr(0, nowDate);
+    const todayMatch =
+      formatted.dateStr === localTodayStr ||
+      (Boolean(matchDate) && normalizeDateStr(matchDate) === utcTodayStr);
+
+    const diffMs = kickoffMs !== null ? kickoffMs - nowMs : -1;
+    const isTerminal =
+      status === 'LIVE' ||
+      status === 'FINISHED' ||
+      status === 'POSTPONED' ||
+      status === 'CANCELLED';
+
+    return {
+      isTodayMatch: todayMatch,
+      remainingMs: diffMs,
+      shouldTick: todayMatch && !isTerminal && kickoffMs !== null && diffMs > 0 && diffMs < 86_400_000,
+    };
+  }, [formatted.dateStr, kickoffMs, matchDate, nowMs, status]);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [matchDate, kickOffTime, timestamp]);
+
+  useEffect(() => {
+    if (!shouldTick) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        setNowMs(Date.now());
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [shouldTick]);
+
+  const countdownLabel = useMemo(() => {
+    if (!isTodayMatch || kickoffMs === null) return null;
+    if (remainingMs > 0 && remainingMs < 86_400_000) {
+      const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
+      const hours = Math.floor(totalSec / 3600);
+      const mins = Math.floor((totalSec % 3600) / 60);
+      const secs = totalSec % 60;
+      return hours > 0
+        ? `${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`
+        : `${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+    }
+    return null;
+  }, [isTodayMatch, kickoffMs, remainingMs]);
+
+  const isScheduledAtKickoff =
+    isTodayMatch &&
+    kickoffMs !== null &&
+    remainingMs <= 0 &&
+    remainingMs > -10_800_000 &&
+    status !== 'LIVE' &&
+    status !== 'FINISHED' &&
+    status !== 'POSTPONED' &&
+    status !== 'CANCELLED';
+
+  return (
+    <div className="flex flex-col items-center mt-1 gap-1">
+      <span className="text-2xs font-medium text-theme-sub uppercase tracking-[0.06em] tabular-nums">
+        {formatted.timeStr}
+      </span>
+      {countdownLabel ? (
+        <span
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold bg-theme-primary-subtle text-theme-primary border border-theme-accent tabular-nums whitespace-nowrap"
+          title="Time until kickoff"
+        >
+          <Clock className="w-3 h-3 shrink-0" />
+          <span>Starts in {countdownLabel}</span>
+        </span>
+      ) : isScheduledAtKickoff ? (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold bg-amber-500/12 text-theme-warning border border-amber-500/30 tabular-nums whitespace-nowrap">
+          <Clock className="w-3 h-3 shrink-0" />
+          <span>Kickoff</span>
+        </span>
+      ) : null}
+    </div>
+  );
+});
+
 export const MatchDetailView: React.FC<MatchDetailViewProps> = React.memo(({
   fixture,
   onClose,
@@ -241,7 +342,7 @@ export const MatchDetailDrawer: React.FC<{
   const drawerNode = (
     <div className="fixed inset-0 z-[100] lg:hidden flex items-center justify-center sm:p-4 pointer-events-auto">
       <div
-        className="absolute inset-0 bg-theme-overlay cursor-pointer"
+        className="absolute inset-0 bg-theme-overlay cursor-pointer popup-backdrop-enter"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -249,7 +350,7 @@ export const MatchDetailDrawer: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-label={`${displayFixture.homeTeam} vs ${displayFixture.awayTeam} details`}
-        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-3xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-glass flex flex-col overflow-hidden pointer-events-auto animate-in fade-in slide-in-from-bottom-4 duration-200"
+        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-3xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-glass flex flex-col overflow-hidden pointer-events-auto sheet-slide-enter"
       >
         <MatchDetailView
           fixture={displayFixture}
@@ -1040,10 +1141,21 @@ const MatchDetailDrawerContent: React.FC<{
               <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-500/12 text-theme-success mt-1 tabular-nums whitespace-nowrap">
                 FT
               </span>
-            ) : (
-              <span className="text-2xs font-medium text-theme-sub uppercase tracking-[0.06em] mt-1 tabular-nums">
-                {formatMatchDateTime(fixture.matchDate, fixture.kickOffTime, fixture.timestamp).timeStr}
+            ) : (currentFixture.status || fixture.status) === 'POSTPONED' ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-2xs font-semibold bg-amber-500/12 text-theme-warning mt-1 uppercase tracking-[0.04em] whitespace-nowrap">
+                Postponed
               </span>
+            ) : (currentFixture.status || fixture.status) === 'CANCELLED' ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-2xs font-semibold bg-rose-500/12 text-theme-danger mt-1 uppercase tracking-[0.04em] whitespace-nowrap">
+                Cancelled
+              </span>
+            ) : (
+              <MatchStartCountdown
+                matchDate={currentFixture.matchDate || fixture.matchDate}
+                kickOffTime={currentFixture.kickOffTime || fixture.kickOffTime}
+                timestamp={currentFixture.timestamp ?? fixture.timestamp}
+                status={currentFixture.status || fixture.status}
+              />
             )}
           </div>
 

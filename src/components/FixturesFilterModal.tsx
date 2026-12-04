@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Ban, Filter, Layers, RotateCcw, Star, Trophy } from 'lucide-react';
 import { getDateFilterDisplayLabel, resolveDateFilter } from '../core/dateUtils.js';
 import {
@@ -36,7 +36,7 @@ interface FixturesFilterModalProps {
   mostLosingCount?: number;
 }
 
-export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
+export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = React.memo(({
   isOpen,
   onClose,
   selectedLeague,
@@ -59,6 +59,29 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
   mostLosingCount = 0,
 }) => {
   const favorites = useFavoriteLeagues();
+
+  const allCategoryOptgroups = useMemo(
+    () =>
+      HISTORY_MARKET_CATEGORIES.filter((c) => c.id !== 'ALL').map((cat) => (
+        <optgroup key={cat.id} label={cat.label}>
+          {SPECIFIC_MARKET_OPTIONS_BY_CATEGORY[
+            cat.id as Exclude<HistoryMarketCategory, 'ALL'>
+          ].map((opt) => (
+            <option
+              key={opt.key}
+              value={opt.key}
+              className="bg-theme-card text-theme-main"
+            >
+              {opt.label}
+            </option>
+          ))}
+        </optgroup>
+      )),
+    []
+  );
+
+  if (!isOpen) return null;
+
   const canonicalDateFilter = resolveDateFilter(dateFilter).canonicalKey;
   const hasMatchingDateOption = dateOptions.some((opt) => opt.key === canonicalDateFilter);
 
@@ -133,7 +156,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectLeague(selectedLeague === 'TOP_WINNING' ? 'ALL' : 'TOP_WINNING')}
-                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   selectedLeague === 'TOP_WINNING'
                     ? 'bg-theme-primary text-theme-primary-text font-semibold'
                     : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
@@ -147,7 +170,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectLeague(selectedLeague === 'EXCLUDE_LOSING' ? 'ALL' : 'EXCLUDE_LOSING')}
-                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   selectedLeague === 'EXCLUDE_LOSING'
                     ? 'bg-theme-primary text-theme-primary-text font-semibold'
                     : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
@@ -161,7 +184,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectLeague(selectedLeague === 'FAVORITES' ? 'ALL' : 'FAVORITES')}
-                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.5rem] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   selectedLeague === 'FAVORITES'
                     ? 'bg-theme-primary text-theme-primary-text font-semibold'
                     : 'bg-theme-subtle text-theme-main hover:bg-theme-card-elevated'
@@ -176,10 +199,10 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
         <button
           type="button"
           onClick={() => {
-            setIsLeagueModalOpen(true);
             onClose();
+            setIsLeagueModalOpen(true);
           }}
-          className="w-full min-h-[2.5rem] px-3.5 py-2 rounded-xl bg-theme-subtle hover:bg-theme-card-elevated text-theme-main text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+          className="w-full min-h-[2.5rem] px-3.5 py-2 rounded-xl bg-theme-subtle hover:bg-theme-card-elevated text-theme-main text-sm font-medium flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
         >
           <span className="truncate">
             {selectedLeague === 'ALL'
@@ -293,21 +316,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
                   </option>
                 ))}
               </optgroup>
-              {HISTORY_MARKET_CATEGORIES.filter((c) => c.id !== 'ALL').map((cat) => (
-                <optgroup key={cat.id} label={cat.label}>
-                  {SPECIFIC_MARKET_OPTIONS_BY_CATEGORY[
-                    cat.id as Exclude<HistoryMarketCategory, 'ALL'>
-                  ].map((opt) => (
-                    <option
-                      key={opt.key}
-                      value={opt.key}
-                      className="bg-theme-card text-theme-main"
-                    >
-                      {opt.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
+              {allCategoryOptgroups}
             </>
           ) : parsedCategory === 'ALL' ? (
             <>
@@ -322,21 +331,7 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
                   </option>
                 ))}
               </optgroup>
-              {HISTORY_MARKET_CATEGORIES.filter((c) => c.id !== 'ALL').map((cat) => (
-                <optgroup key={cat.id} label={cat.label}>
-                  {SPECIFIC_MARKET_OPTIONS_BY_CATEGORY[
-                    cat.id as Exclude<HistoryMarketCategory, 'ALL'>
-                  ].map((opt) => (
-                    <option
-                      key={opt.key}
-                      value={opt.key}
-                      className="bg-theme-card text-theme-main"
-                    >
-                      {opt.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
+              {allCategoryOptgroups}
             </>
           ) : (
             SPECIFIC_MARKET_OPTIONS_BY_CATEGORY[parsedCategory].map((opt) => (
@@ -386,4 +381,6 @@ export const FixturesFilterModal: React.FC<FixturesFilterModalProps> = ({
       </div>
     </Modal>
   );
-};
+});
+
+FixturesFilterModal.displayName = 'FixturesFilterModal';

@@ -18,7 +18,7 @@ import {
 } from '../core/types.js';
 import { ApexEngine } from '../core/poisson.js';
 import { computeTeamFormTrend } from '../core/formTrend.js';
-import { matchesResolvedDateFilter, resolveDateFilter } from '../core/dateUtils.js';
+import { getFixtureKickoffMs, isMatchStarted, matchesResolvedDateFilter, resolveDateFilter } from '../core/dateUtils.js';
 import { cleanStr, getLeagueAliases, isSimulationLeague, matchesLeague } from '../core/leagueMapper.js';
 import { isFavoriteLeagueMatch, matchesAnyFavoriteLeague } from '../core/favoriteLeagues.js';
 import {
@@ -882,12 +882,14 @@ class FixturesWorkerService {
                 ? p.prediction.marketOdds
                 : undefined;
             const resolvedOdds = cachedMapOdds?.provider === 'MELBET' ? cachedMapOdds : fallbackOdds;
+            const fallbackMs = getFixtureKickoffMs({
+              matchDate: f.matchDate,
+              kickOffTime: f.kickOffTime,
+            });
             const resolvedTimestamp =
               f.timestamp ||
               p?.timestamp ||
-              (f.matchDate && f.kickOffTime && f.kickOffTime.includes(':')
-                ? Math.floor(new Date(`${f.matchDate}T${f.kickOffTime}:00.000Z`).getTime() / 1000)
-                : undefined);
+              (fallbackMs ? Math.floor(fallbackMs / 1000) : undefined);
 
             const mergedSource: Fixture =
               p && p.prediction
@@ -923,17 +925,19 @@ class FixturesWorkerService {
           }
 
           for (const p of predictionsList) {
-            if ((p as any).match_state === 'completed' || p.status === 'FINISHED') continue;
+            if ((p as any).match_state === 'completed' || p.status === 'FINISHED' || p.status === 'CANCELLED' || p.status === 'POSTPONED') continue;
             if (isSimulationLeague(p.league, p.leagueName, undefined, p.leagueUrl, p.stage, p.homeTeam, p.awayTeam)) {
               continue;
             }
             const cleanId = cleanFixtureId(p.id);
             if (!mergedMap.has(cleanId)) {
+              const fallbackMs = getFixtureKickoffMs({
+                matchDate: p.matchDate,
+                kickOffTime: p.kickOffTime,
+              });
               const pTimestamp =
                 p.timestamp ||
-                (p.matchDate && p.kickOffTime && p.kickOffTime.includes(':')
-                  ? Math.floor(new Date(`${p.matchDate}T${p.kickOffTime}:00.000Z`).getTime() / 1000)
-                  : undefined);
+                (fallbackMs ? Math.floor(fallbackMs / 1000) : undefined);
               const cachedMapOdds = oddsMap.get(cleanId) || oddsMap.get(p.id);
               const fallbackOdds =
                 p.marketOdds?.provider === 'MELBET'
@@ -957,6 +961,7 @@ class FixturesWorkerService {
           }
         } else {
           for (const p of predictionsList) {
+            if ((p as any).match_state === 'completed' || p.status === 'FINISHED' || p.status === 'CANCELLED' || p.status === 'POSTPONED') continue;
             if (isSimulationLeague(p.league, p.leagueName, undefined, p.leagueUrl, p.stage, p.homeTeam, p.awayTeam)) {
               continue;
             }
@@ -1159,8 +1164,10 @@ class FixturesWorkerService {
         : undefined;
 
     const excludeVolatile = db.getSettings()?.excludeVolatileLeagues !== false;
+    const timeBucket = Math.floor(Date.now() / 30_000);
     const cacheKey = JSON.stringify({
       v: this.indexVersion,
+      tb: timeBucket,
       liveSig: liveData.signature,
       league,
       favs: isFavoritesFilter ? resolvedFavoriteLeagues : undefined,
@@ -1188,10 +1195,28 @@ class FixturesWorkerService {
       };
     }
 
-    // Filter out live matches
+    const normTeamKey = (name?: string) =>
+      String(name || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+
+    const livePairSet = new Set<string>();
+    for (const ls of liveData.scores) {
+      const h = normTeamKey(ls.homeTeam);
+      const a = normTeamKey(ls.awayTeam);
+      if (h && a) {
+        livePairSet.add(`${h}__${a}`);
+      }
+    }
+
+    // Filter out already started, live, postponed, cancelled, and finished matches
     const nonLiveRecords = this.records.filter((r) => {
+      const f = r.slimFixture;
       if (r.isLiveInDb) return false;
-      if (liveData.liveIdSet.has(r.cleanId) || liveData.liveIdSet.has(r.slimFixture.id)) return false;
+      if (liveData.liveIdSet.has(r.cleanId) || liveData.liveIdSet.has(f.id)) return false;
+      const pairKey = `${normTeamKey(f.homeTeam)}__${normTeamKey(f.awayTeam)}`;
+      if (livePairSet.has(pairKey)) return false;
+      if (isMatchStarted(f)) return false;
       return true;
     });
 
@@ -1498,7 +1523,7 @@ class FixturesWorkerService {
 
     await this.ensureIndexReady(forceRefresh);
 
-    if (this.featuredTipsCache && !forceRefresh) {
+    if (this.featuredTipsCache && !forceRefresh && Date.now() - this.featuredTipsCache.timestamp < 30_000) {
       return {
         jsonPayload: this.featuredTipsCache.jsonPayload,
         etag: this.featuredTipsCache.etag,
@@ -1550,7 +1575,7 @@ class FixturesWorkerService {
         if (!rec.marketOdds || rec.marketOdds.provider !== 'MELBET') continue;
         if (isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)) continue;
         if (excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) continue;
-        if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') continue;
+        if (rec.isLiveInDb || isMatchStarted(f)) continue;
         if (!matchesResolvedDateFilter(f, dateFilter)) continue;
         const mlTier = f.mostLikelyOutcome?.convictionTier || f.prediction?.mostLikelyOutcome?.convictionTier;
         if (mlTier === 'SKIP') continue;
@@ -2410,6 +2435,15 @@ class FixturesWorkerService {
           ? 'FINISHED'
           : 'LIVE'
         : f.status;
+      const isFinishedOrStarted =
+        !isLive &&
+        (effectiveStatus === 'FINISHED' ||
+          effectiveStatus === 'CANCELLED' ||
+          effectiveStatus === 'POSTPONED' ||
+          isMatchStarted(f));
+      if (isFinishedOrStarted) {
+        continue;
+      }
 
       const pop = f.popularityScore || 0;
       const sides: Array<{
