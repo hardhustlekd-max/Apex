@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Fixture, LeagueRuleProfile, LeagueRuleTier, MarketOption } from '../core/types.js';
+import { Fixture, LeagueRuleProfile, LeagueRuleTier, MarketOption, ScrapedMarketOdds } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
 import {
   CheckCircle2,
@@ -44,6 +44,7 @@ import {
   getHistoryMarketCategory,
   isDisallowedMarketKey,
   normalizeMarketKey,
+  resolveMelbetMarketOdds,
 } from '../core/marketEvaluator.js';
 import {
   isLeagueFavorited,
@@ -102,6 +103,7 @@ interface EvaluatedImportItem {
   tipKey: string;
   tipName: string;
   tipProb: number;
+  marketOdds?: ScrapedMarketOdds;
   markets?: MarketOption[];
   actualOutcome: 'HOME_WIN' | 'DRAW' | 'AWAY_WIN' | null;
   isCorrect: boolean | null;
@@ -148,6 +150,7 @@ interface EvaluatedRowModel {
   predictedLabel: string;
   pickCategory: Exclude<HistoryMarketCategory, 'ALL'>;
   topProb: number;
+  melbetOdds?: number;
   outcomeState: 'WON' | 'LOST' | 'VOID' | 'PENDING';
   allEvaluatedMarkets: EvaluatedMarketDetail[];
   hasPendingScore: boolean;
@@ -221,6 +224,7 @@ function buildSyntheticFixtureFromImport(item: EvaluatedImportItem): Fixture {
     score: hasScore
       ? { home: Number(item.homeScore), away: Number(item.awayScore) }
       : undefined,
+    marketOdds: item.marketOdds?.provider === 'MELBET' ? item.marketOdds : undefined,
     markets: cleanImportedMarkets,
     prediction: hasAnyPredictionProb
       ? {
@@ -275,6 +279,7 @@ function evaluateImportItemForFilter(
   let predictedLabel = marketEval.predictedLabel;
   let pickCategory = marketEval.pickCategory;
   let topProb = marketEval.topProb;
+  let melbetOdds = marketEval.melbetOdds;
   let outcomeState: 'WON' | 'LOST' | 'VOID' | 'PENDING' = 'PENDING';
   let allEvaluatedMarkets = marketEval.allEvaluatedMarkets;
 
@@ -282,6 +287,7 @@ function evaluateImportItemForFilter(
     const importedOutcome: MarketOutcomeState | 'PENDING' = hasScore
       ? evaluateMarketOutcome(normalizedImportedTip, hG, aG)
       : 'PENDING';
+    const importedOdd = resolveMelbetMarketOdds(syntheticFixture, normalizedImportedTip);
     const fallbackMarket: EvaluatedMarketDetail = {
       key: normalizedImportedTip,
       name:
@@ -289,6 +295,7 @@ function evaluateImportItemForFilter(
         getGenericMarketLabel(normalizedImportedTip, item.homeTeam, item.awayTeam),
       category: importedTipCategory,
       probability: Number(item.tipProb ?? 0),
+      ...(importedOdd !== undefined ? { marketOdds: importedOdd } : {}),
       outcome: importedOutcome,
       isCorrect: importedOutcome === 'WON',
     };
@@ -306,6 +313,7 @@ function evaluateImportItemForFilter(
     predictedLabel = fallbackMarket.name;
     pickCategory = importedTipCategory;
     topProb = fallbackMarket.probability;
+    melbetOdds = importedOdd;
     outcomeState = importedOutcome;
   } else if (category === 'ALL' && specificMarketKey === 'AUTO' && normalizedImportedTip) {
     // Respect explicit imported pick when viewing All Markets / Best Pick, while keeping allEvaluatedMarkets populated
@@ -320,6 +328,7 @@ function evaluateImportItemForFilter(
       getGenericMarketLabel(normalizedImportedTip, item.homeTeam, item.awayTeam);
     pickCategory = importedTipCategory;
     topProb = Number(item.tipProb || matchedInMarkets?.probability || marketEval.topProb || 0);
+    melbetOdds = matchedInMarkets?.marketOdds ?? resolveMelbetMarketOdds(syntheticFixture, normalizedImportedTip);
     outcomeState = importedOutcome;
   } else {
     if (!marketEval.hasMatch) {
@@ -350,6 +359,7 @@ function evaluateImportItemForFilter(
     predictedLabel,
     pickCategory,
     topProb,
+    ...(melbetOdds !== undefined ? { melbetOdds } : {}),
     outcomeState,
     allEvaluatedMarkets,
     hasPendingScore: !hasScore,
@@ -501,6 +511,14 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = React.memo(({
               <span className="text-theme-primary font-semibold">
                 ({(row.topProb * 100).toFixed(0)}%)
               </span>
+              {row.melbetOdds !== undefined && (
+                <span
+                  className="text-theme-sub font-semibold ml-1"
+                  title={`Melbet odd for ${row.predictedLabel}: ${row.melbetOdds.toFixed(2)}`}
+                >
+                  (Melbet @{row.melbetOdds.toFixed(2)})
+                </span>
+              )}
             </span>
             {row.homeXG !== null &&
               row.homeXG !== undefined &&
@@ -614,6 +632,14 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = React.memo(({
                     <span className="font-semibold text-theme-main">
                       {(m.probability * 100).toFixed(0)}%
                     </span>
+                    {m.marketOdds !== undefined && (
+                      <span
+                        className="text-2xs font-medium text-theme-sub"
+                        title={`Melbet odd: ${m.marketOdds.toFixed(2)}`}
+                      >
+                        (@{m.marketOdds.toFixed(2)})
+                      </span>
+                    )}
                     <span
                       className={`text-2xs font-semibold ${
                         marketOutcome === 'WON'
@@ -1327,6 +1353,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
           predictedLabel: res.predictedLabel,
           pickCategory: res.pickCategory,
           topProb: res.topProb,
+          ...(res.melbetOdds !== undefined ? { melbetOdds: res.melbetOdds } : {}),
           outcomeState: res.outcome,
           allEvaluatedMarkets: res.allEvaluatedMarkets,
           hasPendingScore: false,

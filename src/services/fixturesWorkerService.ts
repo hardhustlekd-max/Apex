@@ -1903,6 +1903,7 @@ class FixturesWorkerService {
       league: fetchAllForFilter ? undefined : params?.league,
       limit: fetchAllForFilter ? 0 : effectiveLimit,
     });
+    const cachedOddsMap = db.getAllMatchOddsCache();
     const summary = predictionsDb.getEvaluationSummary();
 
     const search = (params?.search || '').trim().toLowerCase();
@@ -1926,7 +1927,17 @@ class FixturesWorkerService {
         const blob = `${m.homeTeam || ''} ${m.awayTeam || ''} ${m.leagueName || ''}`.toLowerCase();
         if (!blob.includes(search)) continue;
       }
+      const cleanId = cleanFixtureId(m.id);
+      const resolvedMelbetOdds =
+        (m.marketOdds?.provider === 'MELBET' ? m.marketOdds : undefined) ||
+        (m.prediction?.marketOdds?.provider === 'MELBET' ? m.prediction.marketOdds : undefined) ||
+        cachedOddsMap.get(cleanId) ||
+        cachedOddsMap.get(m.id);
+
       const { slimFixture } = buildSlimFixture(m, m.timestamp);
+      if (resolvedMelbetOdds?.provider === 'MELBET') {
+        slimFixture.marketOdds = resolvedMelbetOdds;
+      }
       const hasStoredOverUnder = Array.isArray(m.markets) && m.markets.some((mk) => mk.key === 'OVER_25');
       const hasStoredCombos = Array.isArray(m.markets) && m.markets.some((mk) => String(mk.key || '').startsWith('COMBO_'));
       const activeSettings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
@@ -1938,18 +1949,25 @@ class FixturesWorkerService {
               activeSettings,
               m.homeTeam,
               m.awayTeam,
-              m.marketOdds || m.prediction.marketOdds
+              resolvedMelbetOdds
             ).markets;
       const rawMarkets = (rawMarketsSource || []).filter((mk) => !isDisallowedMarketKey(mk.key) && mk.key !== 'DOUBLE_CHANCE_12');
       if (rawMarkets.length > 0) {
-        slimFixture.markets = rawMarkets.map((mk) => ({
-          key: mk.key,
-          name: mk.name,
-          probability: Number(Number(mk.probability ?? 0).toFixed(3)),
-          isBanker: Boolean(mk.isBanker),
-        }));
+        slimFixture.markets = rawMarkets.map((mk) => {
+          const marketOdd =
+            (typeof mk.marketOdds === 'number' && Number.isFinite(mk.marketOdds) && mk.marketOdds > 1.01
+              ? Number(mk.marketOdds.toFixed(2))
+              : undefined) ?? extractMelbetOddsServer(mk.key, resolvedMelbetOdds) ?? undefined;
+          return {
+            key: mk.key,
+            name: mk.name,
+            probability: Number(Number(mk.probability ?? 0).toFixed(3)),
+            isBanker: Boolean(mk.isBanker),
+            ...(marketOdd !== undefined ? { marketOdds: marketOdd } : {}),
+          };
+        });
       }
-      const activeMarketPick = resolveMarketPickForMarkets(rawMarkets, marketFilter, popularMarkets);
+      const activeMarketPick = resolveMarketPickForMarkets(slimFixture.markets || rawMarkets, marketFilter, popularMarkets);
       if (activeMarketPick === null) continue;
       if (activeMarketPick) {
         slimFixture.activeMarketPick = activeMarketPick;

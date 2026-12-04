@@ -1,11 +1,11 @@
-import { cleanFixtureId, DEFAULT_ENGINE_SETTINGS, EngineSettings, Fixture, MarketOption } from './types.js';
+import { cleanFixtureId, DEFAULT_ENGINE_SETTINGS, EngineSettings, Fixture, MarketOption, ScrapedMarketOdds } from './types.js';
 import { sortFixturesByPopularityInPlace } from './leaguePriority.js';
 import { cleanStr, isSimulationLeague } from './leagueMapper.js';
 import { getRelativeDateStr, getUtcDateStr, isMatchStarted, normalizeDateStr, normalizeTimeStr, resolveDateFilter } from './dateUtils.js';
 import { sqliteDb, notifyDbMutation, isSqliteEnabled, registerSqliteCloseHook } from './sqliteClient.js';
 import { isScrapingEnabled } from './scrapingGate.js';
 import { loggerService } from '../services/loggerService.js';
-import { evaluateFixtureForMarketFilter, evaluateMarketOutcome, normalizeMarketKey } from './marketEvaluator.js';
+import { evaluateFixtureForMarketFilter, evaluateMarketOutcome, extractMelbetOddFromScraped, normalizeMarketKey } from './marketEvaluator.js';
 import { teamMatchScore } from './feedParser.js';
 import { ApexEngine } from './poisson.js';
 
@@ -1666,7 +1666,8 @@ export class PredictionsDB {
       tipKey: string;
       tipName: string;
       tipProb: number;
-      markets?: Array<{ key: string; name: string; probability: number; isBanker?: boolean }>;
+      marketOdds?: ScrapedMarketOdds;
+      markets?: Array<{ key: string; name: string; probability: number; isBanker?: boolean; marketOdds?: number }>;
       actualOutcome: 'HOME_WIN' | 'DRAW' | 'AWAY_WIN' | null;
       isCorrect: boolean | null;
       evaluationState: 'WON' | 'LOST' | 'VOID' | 'PENDING';
@@ -1758,6 +1759,15 @@ export class PredictionsDB {
           FROM upcoming_fixtures
           WHERE (id = ? OR id = ?)
             OR (LOWER(home_team) = LOWER(?) AND LOWER(away_team) = LOWER(?) AND match_date = ?)
+          LIMIT 1
+        `)
+      : null;
+
+    const oddsCacheStmt = sqliteActive
+      ? sqliteDb.prepare(`
+          SELECT odds_json
+          FROM match_odds_cache
+          WHERE fixture_id = ? OR fixture_id = ?
           LIMIT 1
         `)
       : null;
@@ -1921,36 +1931,71 @@ export class PredictionsDB {
       else if (tipKey === 'DRAW') drawPicksCount++;
       else if (tipKey === 'AWAY_WIN') awayPicksCount++;
 
-      // Resolve optional full markets array from item or predictions table
+      // Resolve optional full markets array & Melbet marketOdds from item, predictions table, or match_odds_cache
       let resolvedMarkets: MarketOption[] | undefined = Array.isArray(item.markets) && item.markets.length > 0 ? item.markets : undefined;
+      let resolvedMarketOdds: ScrapedMarketOdds | undefined =
+        item.marketOdds?.provider === 'MELBET'
+          ? item.marketOdds
+          : item.prediction?.marketOdds?.provider === 'MELBET'
+          ? item.prediction.marketOdds
+          : undefined;
       let resolvedPredRow: any = null;
       if (predStmt) {
         resolvedPredRow = predStmt.get(fixtureId, cleanId, homeTeam, awayTeam, matchDate) as any;
-        if (!resolvedMarkets && resolvedPredRow?.full_fixture_json) {
+        if (resolvedPredRow?.full_fixture_json) {
           try {
             const parsedDbFix = JSON.parse(resolvedPredRow.full_fixture_json) as Fixture;
-            if (parsedDbFix.markets && parsedDbFix.markets.length > 0) {
-              resolvedMarkets = parsedDbFix.markets.map((m) => ({
-                key: m.key,
-                name: m.name,
-                probability: m.probability,
-                isBanker: m.isBanker,
-              }));
-            } else if (parsedDbFix.prediction) {
-              resolvedMarkets = ApexEngine.calculateMarkets(
-                parsedDbFix.prediction,
-                getPersistedEngineSettings(),
-                homeTeam || parsedDbFix.homeTeam,
-                awayTeam || parsedDbFix.awayTeam
-              ).markets.map((m) => ({
-                key: m.key,
-                name: m.name,
-                probability: m.probability,
-                isBanker: m.isBanker,
-              }));
+            if (!resolvedMarketOdds) {
+              if (parsedDbFix.marketOdds?.provider === 'MELBET') {
+                resolvedMarketOdds = parsedDbFix.marketOdds;
+              } else if (parsedDbFix.prediction?.marketOdds?.provider === 'MELBET') {
+                resolvedMarketOdds = parsedDbFix.prediction.marketOdds;
+              }
+            }
+            if (!resolvedMarkets) {
+              if (parsedDbFix.markets && parsedDbFix.markets.length > 0) {
+                resolvedMarkets = parsedDbFix.markets.map((m) => ({
+                  key: m.key,
+                  name: m.name,
+                  probability: m.probability,
+                  isBanker: m.isBanker,
+                  ...(m.marketOdds ? { marketOdds: m.marketOdds } : {}),
+                }));
+              } else if (parsedDbFix.prediction) {
+                resolvedMarkets = ApexEngine.calculateMarkets(
+                  parsedDbFix.prediction,
+                  getPersistedEngineSettings(),
+                  homeTeam || parsedDbFix.homeTeam,
+                  awayTeam || parsedDbFix.awayTeam,
+                  resolvedMarketOdds
+                ).markets.map((m) => ({
+                  key: m.key,
+                  name: m.name,
+                  probability: m.probability,
+                  isBanker: m.isBanker,
+                  ...(m.marketOdds ? { marketOdds: m.marketOdds } : {}),
+                }));
+              }
             }
           } catch {}
         }
+      }
+      if (!resolvedMarketOdds && oddsCacheStmt) {
+        try {
+          const cachedRow = oddsCacheStmt.get(cleanId, fixtureId) as { odds_json?: string } | undefined;
+          if (cachedRow?.odds_json) {
+            const parsedOdds = JSON.parse(cachedRow.odds_json) as ScrapedMarketOdds;
+            if (parsedOdds?.provider === 'MELBET') {
+              resolvedMarketOdds = parsedOdds;
+            }
+          }
+        } catch {}
+      }
+      if (resolvedMarkets && resolvedMarketOdds) {
+        resolvedMarkets = resolvedMarkets.map((m) => {
+          const odd = m.marketOdds ?? extractMelbetOddFromScraped(m.key, resolvedMarketOdds);
+          return odd !== undefined ? { ...m, marketOdds: odd } : m;
+        });
       }
 
       // Reconcile actual scores
@@ -2080,6 +2125,7 @@ export class PredictionsDB {
         tipKey,
         tipName,
         tipProb: Number(tipProb.toFixed(3)),
+        ...(resolvedMarketOdds ? { marketOdds: resolvedMarketOdds } : {}),
         markets: resolvedMarkets,
         actualOutcome,
         isCorrect,

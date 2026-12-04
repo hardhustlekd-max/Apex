@@ -3,6 +3,7 @@ import {
   Fixture,
   MarketKey,
   MarketOption,
+  ScrapedMarketOdds,
 } from './types.js';
 import { ApexEngine } from './poisson.js';
 
@@ -179,6 +180,125 @@ export function normalizeMarketKey(rawKey?: string | null): string {
   if (k === '12') return 'DOUBLE_CHANCE_12';
   if (k === 'BTTS') return 'BTTS_YES';
   return k;
+}
+
+export function extractMelbetOddFromScraped(
+  marketKey: string,
+  odds?: ScrapedMarketOdds | null
+): number | undefined {
+  if (!odds || odds.provider !== 'MELBET') return undefined;
+
+  const rawKey = String(marketKey || '').trim().toUpperCase();
+  const normKey = normalizeMarketKey(rawKey);
+  const byKey = odds.marketOddsByKey as Record<string, number | undefined> | undefined;
+  const mapped = byKey?.[normKey] ?? byKey?.[rawKey];
+  if (typeof mapped === 'number' && Number.isFinite(mapped) && mapped > 1.01 && mapped <= 100) {
+    return Number(mapped.toFixed(2));
+  }
+
+  let val: number | undefined;
+  switch (normKey) {
+    case 'HOME_WIN':
+      val = odds.homeOdds;
+      break;
+    case 'DRAW':
+      val = odds.drawOdds;
+      break;
+    case 'AWAY_WIN':
+      val = odds.awayOdds;
+      break;
+    case 'DOUBLE_CHANCE_1X':
+      val = odds.dc1XOdds;
+      break;
+    case 'DOUBLE_CHANCE_12':
+      val = odds.dc12Odds;
+      break;
+    case 'DOUBLE_CHANCE_X2':
+      val = odds.dcX2Odds;
+      break;
+    case 'DNB_HOME':
+      val = odds.dnbHomeOdds;
+      break;
+    case 'DNB_AWAY':
+      val = odds.dnbAwayOdds;
+      break;
+    case 'OVER_15':
+      val = odds.over15Odds;
+      break;
+    case 'UNDER_15':
+      val = odds.under15Odds;
+      break;
+    case 'OVER_25':
+      val = odds.over25Odds;
+      break;
+    case 'UNDER_25':
+      val = odds.under25Odds;
+      break;
+    case 'OVER_35':
+      val = odds.over35Odds;
+      break;
+    case 'UNDER_35':
+      val = odds.under35Odds;
+      break;
+    case 'OVER_45':
+      val = odds.over45Odds;
+      break;
+    case 'UNDER_45':
+      val = odds.under45Odds;
+      break;
+    case 'BTTS_YES':
+      val = odds.bttsYesOdds;
+      break;
+    case 'BTTS_NO':
+      val = odds.bttsNoOdds;
+      break;
+    default: {
+      const csMatch = /^CORRECT_SCORE_(\d+)_(\d+)$/.exec(normKey);
+      if (csMatch) {
+        const dash = `${csMatch[1]}-${csMatch[2]}`;
+        const colon = `${csMatch[1]}:${csMatch[2]}`;
+        val =
+          odds.correctScores?.[dash] ??
+          odds.correctScores?.[colon] ??
+          odds.topCorrectScores?.find((c) => c.score === colon || c.score === dash)?.odds;
+      }
+      break;
+    }
+  }
+
+  if (typeof val === 'number' && Number.isFinite(val) && val > 1.01 && val <= 100) {
+    return Number(val.toFixed(2));
+  }
+  return undefined;
+}
+
+export function resolveMelbetMarketOdds(
+  fixture: Pick<Fixture, 'marketOdds' | 'prediction' | 'markets'> | undefined | null,
+  marketKey: string
+): number | undefined {
+  if (!fixture || !marketKey) return undefined;
+  const normKey = normalizeMarketKey(marketKey);
+
+  const oddsSources = [fixture.marketOdds, fixture.prediction?.marketOdds];
+  for (const src of oddsSources) {
+    const found = extractMelbetOddFromScraped(normKey, src);
+    if (found !== undefined) return found;
+  }
+
+  if (Array.isArray(fixture.markets)) {
+    const matched = fixture.markets.find((m) => normalizeMarketKey(m.key) === normKey);
+    if (
+      matched &&
+      typeof matched.marketOdds === 'number' &&
+      Number.isFinite(matched.marketOdds) &&
+      matched.marketOdds > 1.01 &&
+      matched.marketOdds <= 100
+    ) {
+      return Number(matched.marketOdds.toFixed(2));
+    }
+  }
+
+  return undefined;
 }
 
 export function getHistoryMarketCategory(key: string): Exclude<HistoryMarketCategory, 'ALL'> {
@@ -506,6 +626,7 @@ export interface EvaluatedMarketDetail {
   name: string;
   category: Exclude<HistoryMarketCategory, 'ALL'>;
   probability: number;
+  marketOdds?: number;
   outcome: MarketOutcomeState | 'PENDING';
   isCorrect: boolean;
 }
@@ -519,6 +640,7 @@ export interface FixtureEvaluationResult {
   predictedLabel: string;
   pickCategory: Exclude<HistoryMarketCategory, 'ALL'>;
   topProb: number;
+  melbetOdds?: number;
   outcome: MarketOutcomeState | 'PENDING';
   isCorrect: boolean;
   allEvaluatedMarkets: EvaluatedMarketDetail[];
@@ -545,11 +667,16 @@ export function evaluateFixtureForMarketFilter(
     const outcome: MarketOutcomeState | 'PENDING' = hasScore
       ? evaluateMarketOutcome(normKey, hG, aG)
       : 'PENDING';
+    const marketOdds =
+      (typeof m.marketOdds === 'number' && Number.isFinite(m.marketOdds) && m.marketOdds > 1.01
+        ? Number(m.marketOdds.toFixed(2))
+        : undefined) ?? resolveMelbetMarketOdds(f, normKey);
     return {
       key: normKey,
       name: m.name,
       category: getHistoryMarketCategory(normKey),
       probability: Number(m.probability ?? 0),
+      ...(marketOdds !== undefined ? { marketOdds } : {}),
       outcome,
       isCorrect: outcome === 'WON',
     };
@@ -568,11 +695,13 @@ export function evaluateFixtureForMarketFilter(
       const outcome: MarketOutcomeState | 'PENDING' = hasScore
         ? evaluateMarketOutcome(authKey, hG, aG)
         : 'PENDING';
+      const tipOdd = resolveMelbetMarketOdds(f, authKey);
       const detail: EvaluatedMarketDetail = {
         key: authKey,
         name: authoritativeTip.selection || getGenericMarketLabel(authKey, f.homeTeam, f.awayTeam),
         category: getHistoryMarketCategory(authKey),
         probability: Number(authoritativeTip.probability ?? 0),
+        ...(tipOdd !== undefined ? { marketOdds: tipOdd } : {}),
         outcome,
         isCorrect: outcome === 'WON',
       };
@@ -585,6 +714,7 @@ export function evaluateFixtureForMarketFilter(
         predictedLabel: detail.name,
         pickCategory: detail.category,
         topProb: detail.probability,
+        ...(tipOdd !== undefined ? { melbetOdds: tipOdd } : {}),
         outcome,
         isCorrect: outcome === 'WON',
         allEvaluatedMarkets: [detail],
@@ -618,11 +748,13 @@ export function evaluateFixtureForMarketFilter(
         const outcome: MarketOutcomeState | 'PENDING' = hasScore
           ? evaluateMarketOutcome(authKey, hG, aG)
           : 'PENDING';
+        const authOdd = resolveMelbetMarketOdds(f, authKey);
         selected = {
           key: authKey,
           name: authoritativeTip.selection || getGenericMarketLabel(authKey, f.homeTeam, f.awayTeam),
           category: getHistoryMarketCategory(authKey),
           probability: Number(authoritativeTip.probability ?? 0),
+          ...(authOdd !== undefined ? { marketOdds: authOdd } : {}),
           outcome,
           isCorrect: outcome === 'WON',
         };
@@ -695,6 +827,8 @@ export function evaluateFixtureForMarketFilter(
     };
   }
 
+  const resolvedSelectedOdd = selected.marketOdds ?? resolveMelbetMarketOdds(f, String(selected.key));
+
   return {
     hasMatch: true,
     hasScore,
@@ -704,6 +838,7 @@ export function evaluateFixtureForMarketFilter(
     predictedLabel: selected.name,
     pickCategory: selected.category,
     topProb: selected.probability,
+    ...(resolvedSelectedOdd !== undefined ? { melbetOdds: resolvedSelectedOdd } : {}),
     outcome: selected.outcome,
     isCorrect: selected.isCorrect,
     allEvaluatedMarkets,
