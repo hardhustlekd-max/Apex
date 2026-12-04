@@ -13,7 +13,7 @@ interface BetSlipDrawerProps {
   showToast: (msg: string, type?: 'success' | 'info') => void;
 }
 
-export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
+export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
   selections,
   onRemoveSelection,
   onClearSelections,
@@ -1064,4 +1064,4 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = ({
       </div>
     </>
   );
-};
+});

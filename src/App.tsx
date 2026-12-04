@@ -54,8 +54,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'FIXTURES' | 'ACCAS' | 'STANDINGS' | 'HISTORY' | 'BETS'>('FIXTURES');
   const [betSelections, setBetSelections] = useState<BetSelection[]>([]);
 
-  const handleToggleSelection = (selection: BetSelection) => {
-    const alreadyExists = betSelections.some(
+  const betSelectionsRef = useRef<BetSelection[]>(betSelections);
+  betSelectionsRef.current = betSelections;
+
+  const handleToggleSelection = useCallback((selection: BetSelection) => {
+    const alreadyExists = betSelectionsRef.current.some(
       (s) => s.fixtureId === selection.fixtureId && s.marketKey === selection.marketKey
     );
     if (!alreadyExists && selection.marketKey) {
@@ -70,29 +73,16 @@ export default function App() {
         return [...filtered, selection];
       }
     });
-  };
+  }, []);
 
-  const handleRemoveSelection = (fixtureId: string) => {
+  const handleRemoveSelection = useCallback((fixtureId: string) => {
     setBetSelections((prev) => prev.filter((s) => s.fixtureId !== fixtureId));
-  };
+  }, []);
 
-  const handleClearSelections = () => {
+  const handleClearSelections = useCallback(() => {
     setBetSelections([]);
-  };
+  }, []);
 
-  const handleAddComboSelections = (items: BetSelection[]) => {
-    for (const item of items) {
-      if (item.marketKey) {
-        recordMarketActivity(item.marketKey, 'BET_SLIP');
-      }
-    }
-    setBetSelections((prev) => {
-      const incomingMap = new Map(items.map((item) => [item.fixtureId, item]));
-      const merged = prev.filter((s) => !incomingMap.has(s.fixtureId));
-      return [...merged, ...items];
-    });
-    showNotification(`Added ${items.length}-Fold Combo to Bet Slip`, 'success');
-  };
   const [activeScope, setActiveScope] = useState<'UPCOMING' | 'LIVE' | 'HISTORY'>('UPCOMING');
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [fixtureGroups, setFixtureGroups] = useState<LeagueGroupDTO[]>([]);
@@ -133,6 +123,8 @@ export default function App() {
   const [isErrorLogModalOpen, setIsErrorLogModalOpen] = useState<boolean>(false);
   const [isLoadingErrorLogs, setIsLoadingErrorLogs] = useState<boolean>(false);
   const acknowledgedErrorIdsRef = useRef<Set<string>>(new Set());
+  const lastErrorIdsSigRef = useRef<string>('');
+  const lastLiveScoresSigRef = useRef<string>('');
   const [isSeeding] = useState<boolean>(false);
   const [isSyncingData, setIsSyncingData] = useState<boolean>(false);
   const [isCalculatingPredictions, setIsCalculatingPredictions] = useState<boolean>(false);
@@ -237,13 +229,19 @@ export default function App() {
     );
   }, []);
 
-  const checkForNewErrorLogs = useCallback(async () => {
+  const checkForNewErrorLogs = useCallback(async (silent = false) => {
     try {
-      setIsLoadingErrorLogs(true);
+      if (!silent) {
+        setIsLoadingErrorLogs(true);
+      }
       const rawErrs = await EngineService.getTerminalLogs({ level: 'ERROR', limit: 50 });
       if (!Array.isArray(rawErrs)) return;
       const errs = rawErrs.filter((e) => !isIgnoredHmrWebSocketError(e.message, e.details));
-      setErrorLogs(errs);
+      const nextSig = errs.map((e) => e.id || `${e.timestamp}:${e.message}`).join('|');
+      if (nextSig !== lastErrorIdsSigRef.current) {
+        lastErrorIdsSigRef.current = nextSig;
+        setErrorLogs(errs);
+      }
       const hasUnacknowledged = errs.some((e) => e.id && !acknowledgedErrorIdsRef.current.has(e.id));
       if (hasUnacknowledged) {
         setIsErrorLogModalOpen(true);
@@ -251,7 +249,9 @@ export default function App() {
     } catch {
       // Ignore background log polling network hiccups
     } finally {
-      setIsLoadingErrorLogs(false);
+      if (!silent) {
+        setIsLoadingErrorLogs(false);
+      }
     }
   }, [isIgnoredHmrWebSocketError]);
 
@@ -278,12 +278,26 @@ export default function App() {
     }, 2600);
   }, []);
 
-  const handleSelectFixture = (f: Fixture) => {
+  const handleAddComboSelections = useCallback((items: BetSelection[]) => {
+    for (const item of items) {
+      if (item.marketKey) {
+        recordMarketActivity(item.marketKey, 'BET_SLIP');
+      }
+    }
+    setBetSelections((prev) => {
+      const incomingMap = new Map(items.map((item) => [item.fixtureId, item]));
+      const merged = prev.filter((s) => !incomingMap.has(s.fixtureId));
+      return [...merged, ...items];
+    });
+    showNotification(`Added ${items.length}-Fold Combo to Bet Slip`, 'success');
+  }, [showNotification]);
+
+  const handleSelectFixture = useCallback((f: Fixture) => {
     setSelectedDetailFixture(f);
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setIsMobileDetailOpen(true);
     }
-  };
+  }, []);
 
   // Pre-select first/best fixture and keep selectedDetailFixture in sync when SQLite predictions reload
   useEffect(() => {
@@ -521,12 +535,14 @@ export default function App() {
     }
   };
 
-  const toggleTheme = () => {
-    const nextTheme = theme === 'light' ? 'dark' : 'light';
-    setTheme(nextTheme);
-    setThemeMode(nextTheme);
+  const toggleTheme = useCallback(() => {
+    setTheme((prevTheme) => {
+      const nextTheme = prevTheme === 'light' ? 'dark' : 'light';
+      setThemeMode(nextTheme);
+      return nextTheme;
+    });
     triggerSavedOverlay('Settings Saved');
-  };
+  }, [triggerSavedOverlay]);
 
   useEffect(() => {
     setThemeMode(theme);
@@ -674,7 +690,13 @@ export default function App() {
     try {
       const scores = await EngineService.getLiveScores();
       if (!scores || !Array.isArray(scores)) return;
-      setLiveScores(scores);
+      const nextSig = scores
+        .map((s) => `${s.fixtureId}:${s.status}:${s.minute ?? ''}:${s.homeScore}-${s.awayScore}`)
+        .join('|');
+      if (nextSig !== lastLiveScoresSigRef.current) {
+        lastLiveScoresSigRef.current = nextSig;
+        setLiveScores(scores);
+      }
     } catch (e) {
       console.error('Failed to fetch live scores:', e);
     }
@@ -756,11 +778,12 @@ export default function App() {
     fetchFixtures,
   ]);
 
-  // Query live matches only when LIVE scope is active (and refresh every 15s with ETag 304 while active)
+  // Query live matches only when LIVE scope is active (and refresh every 15s with ETag 304 while visible)
   useEffect(() => {
     if (activeScope !== 'LIVE') return;
     void fetchLivePredictions();
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void fetchLivePredictions();
     }, 15000);
     return () => clearInterval(interval);
@@ -776,14 +799,16 @@ export default function App() {
     fetchLivePredictions,
   ]);
 
-  // Poll live scores only after Data Scraping is manually switched ON
+  // Poll live scores only after Data Scraping is manually switched ON and tab is visible
   useEffect(() => {
     if (!scrapingGate?.enabled) {
-      setLiveScores([]);
+      lastLiveScoresSigRef.current = '';
+      setLiveScores((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     void fetchLiveScores();
     const liveInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void fetchLiveScores();
     }, 15000);
     return () => clearInterval(liveInterval);
@@ -800,10 +825,11 @@ export default function App() {
   useEffect(() => {
     applyColorTheme(getActiveColorThemeId());
     void fetchSettingsAndProviders();
-    void checkForNewErrorLogs();
+    void checkForNewErrorLogs(true);
 
     const errInterval = setInterval(() => {
-      void checkForNewErrorLogs();
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void checkForNewErrorLogs(true);
     }, 10000);
 
     const handleWindowError = (event: ErrorEvent) => {
@@ -1065,6 +1091,14 @@ export default function App() {
     [selectedLeague, dateFilter, favorites, topWinningLeagues, mostLosingLeagues]
   );
 
+  const handleOpenSettings = useCallback(() => setIsSettingsOpen(true), []);
+  const handleCloseSettings = useCallback(() => setIsSettingsOpen(false), []);
+  const handleOpenTerminal = useCallback(() => setIsTerminalOpen(true), []);
+  const handleCloseTerminal = useCallback(() => setIsTerminalOpen(false), []);
+  const handleOpenLeagueModal = useCallback(() => setIsLeagueModalOpen(true), []);
+  const handleRefreshErrorLogs = useCallback(() => void checkForNewErrorLogs(false), [checkForNewErrorLogs]);
+  const handleCloseMobileDetail = useCallback(() => setIsMobileDetailOpen(false), []);
+
   return (
     <div className="min-h-screen bg-transparent text-theme-main flex flex-col font-sans transition-colors">
       {/* Toast Notification */}
@@ -1088,7 +1122,7 @@ export default function App() {
       {/* Top Application Header */}
       <Header
         activeTab={activeTab}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={handleOpenSettings}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         fixtures={fixtures}
@@ -1106,8 +1140,8 @@ export default function App() {
           onSelectTab={setActiveTab}
           selectedLeague={selectedLeague}
           onSelectLeague={setSelectedLeague}
-          onOpenTerminal={() => setIsTerminalOpen(true)}
-          onOpenLeagueModal={() => setIsLeagueModalOpen(true)}
+          onOpenTerminal={handleOpenTerminal}
+          onOpenLeagueModal={handleOpenLeagueModal}
           theme={theme}
           onToggleTheme={toggleTheme}
           totalMatchesCount={totalDatabaseCount || stats?.upcomingCount || fixtures.length}
@@ -1285,7 +1319,7 @@ export default function App() {
         <div className="lg:hidden">
           <MatchDetailDrawer
             fixture={selectedDetailFixture}
-            onClose={() => setIsMobileDetailOpen(false)}
+            onClose={handleCloseMobileDetail}
             onAddSelection={handleToggleSelection}
             selectedSelections={betSelections}
           />
@@ -1310,7 +1344,7 @@ export default function App() {
       {/* Terminal Logs Modal */}
       <TerminalModal
         isOpen={isTerminalOpen}
-        onClose={() => setIsTerminalOpen(false)}
+        onClose={handleCloseTerminal}
       />
 
       {/* Auto-Bound Error Log Modal (surfaces SQLite/database/runtime errors immediately) */}
@@ -1319,10 +1353,11 @@ export default function App() {
         onClose={handleDismissErrorLogModal}
         errors={errorLogs}
         isLoading={isLoadingErrorLogs}
-        onRefresh={checkForNewErrorLogs}
+        onRefresh={handleRefreshErrorLogs}
         onClearErrors={async () => {
           await EngineService.clearTerminalLogs();
           acknowledgedErrorIdsRef.current.clear();
+          lastErrorIdsSigRef.current = '';
           setErrorLogs([]);
           setIsErrorLogModalOpen(false);
         }}
@@ -1335,7 +1370,7 @@ export default function App() {
       {/* Settings Full Page */}
       <SettingPage
         isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
+        onClose={handleCloseSettings}
         settings={settings}
         providers={providers}
         stats={stats}

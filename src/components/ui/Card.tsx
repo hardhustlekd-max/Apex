@@ -50,7 +50,7 @@ export const Card: React.FC<CardProps> = ({
 
   return (
     <div
-      className={`text-theme-main transition-all duration-150 font-sans ${SURFACE_CLASSES[resolvedSurface]} ${PADDING_CLASSES[padding]} ${RADIUS_CLASSES[radius]} ${className}`}
+      className={`text-theme-main transition-colors duration-150 font-sans ${SURFACE_CLASSES[resolvedSurface]} ${PADDING_CLASSES[padding]} ${RADIUS_CLASSES[radius]} ${className}`}
       {...props}
     >
       {children}

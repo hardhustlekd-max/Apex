@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Fixture, LeagueRuleProfile, LeagueRuleTier, MarketOption } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
 import {
@@ -25,7 +25,6 @@ import {
   Database,
   Ban,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   normalizeDateStr,
   normalizeTimeStr,
@@ -361,18 +360,18 @@ interface HistoryMatchRowProps {
   row: EvaluatedRowModel;
   activeMarketCategory: HistoryMarketCategory;
   isExpanded: boolean;
-  onToggleExpand: () => void;
-  onSelectDetail?: () => void;
+  onToggleExpand: (rowKey: string) => void;
+  onSelectFixtureDetail?: (fixture: Fixture) => void;
   isFavoriteLeague: boolean;
-  onToggleFavoriteLeague: () => void;
+  onToggleFavoriteLeague: (leagueCode: string, leagueLabel: string) => void;
 }
 
-const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
+const HistoryMatchRow: React.FC<HistoryMatchRowProps> = React.memo(({
   row,
   activeMarketCategory,
   isExpanded,
   onToggleExpand,
-  onSelectDetail,
+  onSelectFixtureDetail,
   isFavoriteLeague,
   onToggleFavoriteLeague,
 }) => {
@@ -432,25 +431,30 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
       </Badge>
     );
 
+  const handleSelectRowDetail =
+    row.fixture && onSelectFixtureDetail
+      ? () => onSelectFixtureDetail(row.fixture!)
+      : undefined;
+
   return (
-    <div className="transition-colors duration-150">
+    <div className="list-item-contain transition-colors duration-150">
       <div className="min-h-[2.75rem] px-3 py-2 hover:bg-theme-card-elevated transition-colors duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
         <div
-          onClick={onSelectDetail}
+          onClick={handleSelectRowDetail}
           onKeyDown={
-            onSelectDetail
+            handleSelectRowDetail
               ? (e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    onSelectDetail();
+                    handleSelectRowDetail();
                   }
                 }
               : undefined
           }
-          role={onSelectDetail ? 'button' : undefined}
-          tabIndex={onSelectDetail ? 0 : undefined}
+          role={handleSelectRowDetail ? 'button' : undefined}
+          tabIndex={handleSelectRowDetail ? 0 : undefined}
           className={`flex-1 min-w-0 space-y-0.5 rounded-lg ${
-            onSelectDetail
+            handleSelectRowDetail
               ? 'cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent'
               : ''
           }`}
@@ -519,14 +523,14 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
             size="xs"
             isFavorite={isFavoriteLeague}
             label={row.leagueLabel}
-            onToggle={onToggleFavoriteLeague}
+            onToggle={() => onToggleFavoriteLeague(row.leagueCode || row.leagueLabel, row.leagueLabel)}
           />
           {totalMarketsCount > 0 && (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onToggleExpand();
+                onToggleExpand(row.rowKey);
               }}
               aria-expanded={isExpanded}
               className="h-[1.75rem] min-h-[1.75rem] px-2.5 rounded-lg bg-theme-subtle hover:bg-theme-card-elevated text-xs font-medium text-theme-main inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
@@ -636,9 +640,9 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = ({
       )}
     </div>
   );
-};
+});
 
-export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
+export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React.memo(({
   isProcessingActive = false,
   onTriggerFullSync,
   onSelectDetail,
@@ -722,6 +726,8 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     'SAMPLES_DESC' | 'HIT_DESC' | 'PENALTY_DESC' | 'GOAL_SCALE_ASC' | 'LEAGUE_ASC'
   >('SAMPLES_DESC');
   const [isRecomputingRules, setIsRecomputingRules] = useState<boolean>(false);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const deferredLeagueRuleSearch = useDeferredValue(leagueRuleSearch);
 
   const fetchHistory = async (showRefreshing = false) => {
     if (showRefreshing) {
@@ -803,7 +809,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
   }, [refreshKey, importedEvaluation]);
 
   const filteredLeagueRules = useMemo(() => {
-    const q = leagueRuleSearch.trim().toLowerCase();
+    const q = deferredLeagueRuleSearch.trim().toLowerCase();
     const list = leagueRules.filter((r) => {
       if (leagueRuleTierFilter !== 'ALL' && r.tier !== leagueRuleTierFilter) return false;
       if (q) {
@@ -830,7 +836,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
           return b.sample_size - a.sample_size || b.settled_predictions_count - a.settled_predictions_count || a.league_name.localeCompare(b.league_name);
       }
     });
-  }, [leagueRules, leagueRuleSearch, leagueRuleTierFilter, leagueRuleSortBy]);
+  }, [leagueRules, deferredLeagueRuleSearch, leagueRuleTierFilter, leagueRuleSortBy]);
 
   const handleRecomputeLeagueRules = async () => {
     if (isRecomputingRules) return;
@@ -1342,7 +1348,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
 
   // Apply Search, Date, Probability, Outcome filters + Sorting
   const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
 
     const matched = allEvaluatedRows.filter((row) => {
       if (selectedLeague === 'FAVORITES') {
@@ -1412,7 +1418,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     favorites,
     topWinningLeagueKeys,
     mostLosingLeagueKeys,
-    searchQuery,
+    deferredSearchQuery,
     dateFilter,
     probFilter,
     outcomeFilter,
@@ -1486,12 +1492,19 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
     [categoryCounts]
   );
 
-  const toggleRowExpanded = (rowKey: string) => {
+  const toggleRowExpanded = useCallback((rowKey: string) => {
     setExpandedRowKeys((prev) => ({
       ...prev,
       [rowKey]: !prev[rowKey],
     }));
-  };
+  }, []);
+
+  const handleToggleRowFavoriteLeague = useCallback((leagueCode: string, leagueLabel: string) => {
+    toggleFavoriteLeague({
+      code: leagueCode || leagueLabel,
+      name: leagueLabel,
+    });
+  }, []);
 
   if (isLoading && !importedEvaluation) {
     return <LoadingState label="Loading historical predictions..." minHeight="min-h-[11.25rem]" />;
@@ -1617,17 +1630,12 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                 />
               </Button>
 
-              <AnimatePresence>
-                {isExportMenuOpen && (
-                  <motion.div
-                    role="menu"
-                    aria-label="Export full evaluation history"
-                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                    transition={{ duration: 0.14 }}
-                    className="absolute right-0 mt-1.5 w-[calc(100vw-2rem)] sm:w-[20.5rem] max-w-[20.5rem] z-50 rounded-2xl bg-theme-card-elevated border border-theme-subdued shadow-theme-md p-2 space-y-1.5"
-                  >
+              {isExportMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Export full evaluation history"
+                  className="absolute right-0 mt-1.5 w-[calc(100vw-2rem)] sm:w-[20.5rem] max-w-[20.5rem] z-50 rounded-2xl bg-theme-card-elevated border border-theme-subdued shadow-theme-md p-2 space-y-1.5 animate-in fade-in duration-150"
+                >
                     <div className="px-2 pt-1 pb-1.5 border-b border-theme-subdued flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-theme-main">
@@ -1723,9 +1731,8 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                         </div>
                       </div>
                     </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1850,18 +1857,15 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
           </div>
         </div>
 
-        <AnimatePresence initial={false}>
-          {isFiltersExpanded && (
-            <motion.div
-              id="history-filters-accordion-panel"
-              aria-labelledby="history-filters-accordion-toggle"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="overflow-hidden"
-            >
-              <div className="p-3 sm:p-3.5 space-y-2.5">
+        <div
+          id="history-filters-accordion-panel"
+          aria-labelledby="history-filters-accordion-toggle"
+          data-open={isFiltersExpanded ? 'true' : 'false'}
+          aria-hidden={!isFiltersExpanded}
+          className="accordion-grid"
+        >
+          <div className="accordion-inner">
+            <div className="p-3 sm:p-3.5 space-y-2.5">
                 {/* Market Scope Tabs covering All Markets, Combos, 1X2, Over/Under, Double Chance, BTTS, Team Goals, Specials */}
                 <SegmentedTabs
                   items={marketTabItems}
@@ -2175,9 +2179,8 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
           </div>
                 </div>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
+          </div>
       </Card>
 
       {/* Imported File Info Strip (when evaluating uploaded JSON) */}
@@ -2404,16 +2407,13 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
             </div>
           </div>
 
-          <AnimatePresence initial={false}>
-            {showLeagueRulesPanel && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="overflow-hidden"
-              >
-                <Card radius="2xl" className="overflow-hidden">
+          <div
+            data-open={showLeagueRulesPanel ? 'true' : 'false'}
+            aria-hidden={!showLeagueRulesPanel}
+            className="accordion-grid"
+          >
+            <div className="accordion-inner">
+              <Card radius="2xl" className="overflow-hidden">
                   <div className="px-3 py-2.5 bg-theme-card-elevated border-b border-theme-subdued flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2 min-w-0 flex-wrap">
@@ -2595,9 +2595,8 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                     </div>
                   )}
                 </Card>
-              </motion.div>
-            )}
-          </AnimatePresence>
+            </div>
+          </div>
         </div>
       )}
 
@@ -2623,17 +2622,10 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
                 row={row}
                 activeMarketCategory={marketCategory}
                 isExpanded={Boolean(expandedRowKeys[row.rowKey])}
-                onToggleExpand={() => toggleRowExpanded(row.rowKey)}
+                onToggleExpand={toggleRowExpanded}
                 isFavoriteLeague={isLeagueFavorited(row.leagueCode, row.leagueLabel, favorites)}
-                onToggleFavoriteLeague={() =>
-                  toggleFavoriteLeague({
-                    code: row.leagueCode || row.leagueLabel,
-                    name: row.leagueLabel,
-                  })
-                }
-                onSelectDetail={
-                  row.fixture && onSelectDetail ? () => onSelectDetail(row.fixture!) : undefined
-                }
+                onToggleFavoriteLeague={handleToggleRowFavoriteLeague}
+                onSelectFixtureDetail={onSelectDetail}
               />
             ))}
           </div>
@@ -2657,4 +2649,4 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = ({
       )}
     </div>
   );
-};
+});

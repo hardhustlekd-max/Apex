@@ -14,7 +14,7 @@ const NAV_ITEMS = [
   { id: 'BETS' as const, label: 'Bets', icon: Ticket, ariaLabel: 'My Bets & Slips' },
 ];
 
-export const BottomNavDock: React.FC<BottomNavDockProps> = ({
+export const BottomNavDock: React.FC<BottomNavDockProps> = React.memo(({
   activeTab,
   onSelectTab,
 }) => {
@@ -33,7 +33,7 @@ export const BottomNavDock: React.FC<BottomNavDockProps> = ({
               onClick={() => onSelectTab(id)}
               aria-current={isActive ? 'page' : undefined}
               aria-label={ariaLabel}
-              className={`h-[2.875rem] rounded-xl flex flex-col items-center justify-center gap-0.5 px-1 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent active:scale-95 ${
+              className={`h-[2.875rem] rounded-xl flex flex-col items-center justify-center gap-0.5 px-1 transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent active:scale-95 ${
                 isActive
                   ? 'bg-theme-primary text-theme-primary-text font-semibold'
                   : 'text-theme-sub hover:text-theme-main hover:bg-theme-subtle/70 font-medium'
@@ -49,4 +49,4 @@ export const BottomNavDock: React.FC<BottomNavDockProps> = ({
       </div>
     </nav>
   );
-};
+});

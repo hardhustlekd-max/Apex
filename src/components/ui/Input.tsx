@@ -37,7 +37,7 @@ export const Input: React.FC<InputProps> = ({
       )}
       <input
         value={value}
-        className={`w-full ${heightCls} ${bgCls} rounded-xl ${padLeft} ${padRight} text-theme-main placeholder:text-theme-dim font-normal focus:outline-none focus:ring-2 focus:ring-theme-accent focus:border-theme-accent focus:bg-theme-card-elevated transition-all ${className}`}
+        className={`w-full ${heightCls} ${bgCls} rounded-xl ${padLeft} ${padRight} text-theme-main placeholder:text-theme-dim font-normal focus:outline-none focus:ring-2 focus:ring-theme-accent focus:border-theme-accent focus:bg-theme-card-elevated transition-[background-color,border-color,box-shadow] duration-150 ${className}`}
         {...props}
       />
       {onClear && value && (

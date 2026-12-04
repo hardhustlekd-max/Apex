@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, History, Target, Trophy, Copy, Check, ShieldCheck, TrendingUp } from 'lucide-react';
 import { Fixture, HeadToHeadMeasurement, LeagueStandingEntry, LeagueStandingTable, MarketOption, BetSelection } from '../core/types.js';
 import { TacticalAnalysis } from './TacticalAnalysis.js';
@@ -171,7 +170,7 @@ function formatSportsbookMarketLabel(key: string, fullName: string): string {
   }
 }
 
-export const MatchDetailView: React.FC<MatchDetailViewProps> = ({
+export const MatchDetailView: React.FC<MatchDetailViewProps> = React.memo(({
   fixture,
   onClose,
   isPanel = false,
@@ -204,14 +203,14 @@ export const MatchDetailView: React.FC<MatchDetailViewProps> = ({
       selectedSelections={selectedSelections}
     />
   );
-};
+});
 
 export const MatchDetailDrawer: React.FC<{
   fixture: Fixture | null;
   onClose: () => void;
   onAddSelection?: (selection: BetSelection) => void;
   selectedSelections?: BetSelection[];
-}> = ({
+}> = React.memo(({
   fixture,
   onClose,
   onAddSelection,
@@ -246,14 +245,11 @@ export const MatchDetailDrawer: React.FC<{
         onClick={onClose}
         aria-hidden="true"
       />
-      <motion.div
+      <div
         role="dialog"
         aria-modal="true"
         aria-label={`${displayFixture.homeTeam} vs ${displayFixture.awayTeam} details`}
-        initial={{ y: 24, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-3xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-glass flex flex-col overflow-hidden pointer-events-auto"
+        className="relative z-10 w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-2xl rounded-none sm:rounded-3xl sm:border sm:border-theme-subdued sm:shadow-theme-md bg-theme-glass flex flex-col overflow-hidden pointer-events-auto animate-in fade-in slide-in-from-bottom-4 duration-200"
       >
         <MatchDetailView
           fixture={displayFixture}
@@ -262,7 +258,7 @@ export const MatchDetailDrawer: React.FC<{
           onAddSelection={onAddSelection}
           selectedSelections={selectedSelections}
         />
-      </motion.div>
+      </div>
     </div>
   );
 
@@ -270,7 +266,7 @@ export const MatchDetailDrawer: React.FC<{
     return createPortal(drawerNode, document.body);
   }
   return drawerNode;
-};
+});
 
 const MatchDetailDrawerContent: React.FC<{
   fixture: Fixture;
@@ -1180,11 +1176,11 @@ const MatchDetailDrawerContent: React.FC<{
                           </div>
                           <div className="h-1.5 w-full rounded-full bg-theme-subtle overflow-hidden flex gap-px">
                             <div
-                              className="h-full bg-theme-primary transition-all duration-300"
+                              className="h-full bg-theme-primary transition-[width] duration-200"
                               style={{ width: `${homeXgShare}%` }}
                             />
                             <div
-                              className="h-full bg-[var(--status-info)] transition-all duration-300"
+                              className="h-full bg-[var(--status-info)] transition-[width] duration-200"
                               style={{ width: `${100 - homeXgShare}%` }}
                             />
                           </div>
@@ -1204,15 +1200,15 @@ const MatchDetailDrawerContent: React.FC<{
                           </div>
                           <div className="h-2 w-full rounded-full bg-theme-subtle overflow-hidden flex gap-0.5">
                             <div
-                              className="h-full bg-theme-primary transition-all duration-300"
+                              className="h-full bg-theme-primary transition-[width] duration-200"
                               style={{ width: `${homeBarPct}%` }}
                             />
                             <div
-                              className="h-full bg-theme-warning transition-all duration-300"
+                              className="h-full bg-theme-warning transition-[width] duration-200"
                               style={{ width: `${drawBarPct}%` }}
                             />
                             <div
-                              className="h-full bg-[var(--status-info)] transition-all duration-300"
+                              className="h-full bg-[var(--status-info)] transition-[width] duration-200"
                               style={{ width: `${awayBarPct}%` }}
                             />
                           </div>
@@ -2172,7 +2168,7 @@ const MatchDetailDrawerContent: React.FC<{
                     onClick={() => handleAddBet(authKey, recommendedPick.label, authOdds)}
                     aria-pressed={isAuthSelected}
                     aria-label={`${recommendedPick.label} — ${recommendedPick.probabilityFormatted}, odds ${authOdds.toFixed(2)}${isAuthSelected ? ' (Selected in Bet Slip)' : ''}`}
-                    className={`w-full rounded-2xl px-3.5 py-2.5 text-left transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    className={`w-full rounded-2xl px-3.5 py-2.5 text-left transition-[background-color,border-color,color,transform] duration-150 cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                       isAuthSelected
                         ? 'bg-theme-primary text-theme-primary-text'
                         : 'bg-theme-card-elevated hover:bg-theme-subtle text-theme-main border border-theme-subdued'
@@ -2256,7 +2252,7 @@ const MatchDetailDrawerContent: React.FC<{
                     type="button"
                     onClick={() => handleAddBet(vb.key, vb.name, vb.marketOdds)}
                     aria-pressed={isVbSelected}
-                    className={`w-full rounded-2xl px-3.5 py-2 text-left transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    className={`w-full rounded-2xl px-3.5 py-2 text-left transition-[background-color,border-color,color,transform] duration-150 cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                       isVbSelected
                         ? 'bg-theme-primary text-theme-primary-text'
                         : 'bg-theme-card hover:bg-theme-subtle text-theme-main border border-theme-subdued'
@@ -2377,89 +2373,85 @@ const MatchDetailDrawerContent: React.FC<{
                             </div>
                           </button>
 
-                          <AnimatePresence initial={false}>
-                            {!isCollapsed && (
-                              <motion.div
-                                id={`section-body-${section.sectionId}`}
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: 'auto', opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                                className="overflow-hidden"
-                              >
-                                {isCombosSection && section.items.length > 0 && (
-                                  <div className="px-3 pb-2 flex items-center gap-1 overflow-x-auto no-scrollbar">
-                                    <div className="flex items-center gap-1 p-0.5 bg-theme-subtle/70 border border-theme-subdued rounded-lg">
-                                      {COMBO_SUBFILTER_META.map((sub) => {
-                                        const subCount =
-                                          sub.id === 'ALL'
-                                            ? section.items.length
-                                            : section.items.filter((c) => getComboSubGroup(c.key) === sub.id).length;
-                                        if (sub.id !== 'ALL' && subCount === 0) return null;
-                                        const isSubActive = comboSubFilter === sub.id;
-                                        return (
-                                          <button
-                                            key={sub.id}
-                                            type="button"
-                                            onClick={() => setComboSubFilter(sub.id)}
-                                            className={`h-[1.5rem] px-2.5 rounded-md text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                                              isSubActive
-                                                ? 'bg-theme-primary text-theme-primary-text'
-                                                : 'text-theme-sub hover:text-theme-main'
-                                            }`}
-                                          >
-                                            {sub.label} ({subCount})
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
+                          <div
+                            id={`section-body-${section.sectionId}`}
+                            data-open={!isCollapsed ? 'true' : 'false'}
+                            aria-hidden={isCollapsed}
+                            className="accordion-grid"
+                          >
+                            <div className="accordion-inner">
+                              {isCombosSection && section.items.length > 0 && (
+                                <div className="px-3 pb-2 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                                  <div className="flex items-center gap-1 p-0.5 bg-theme-subtle/70 border border-theme-subdued rounded-lg">
+                                    {COMBO_SUBFILTER_META.map((sub) => {
+                                      const subCount =
+                                        sub.id === 'ALL'
+                                          ? section.items.length
+                                          : section.items.filter((c) => getComboSubGroup(c.key) === sub.id).length;
+                                      if (sub.id !== 'ALL' && subCount === 0) return null;
+                                      const isSubActive = comboSubFilter === sub.id;
+                                      return (
+                                        <button
+                                          key={sub.id}
+                                          type="button"
+                                          onClick={() => setComboSubFilter(sub.id)}
+                                          className={`h-[1.5rem] px-2.5 rounded-md text-2xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                                            isSubActive
+                                              ? 'bg-theme-primary text-theme-primary-text'
+                                              : 'text-theme-sub hover:text-theme-main'
+                                          }`}
+                                        >
+                                          {sub.label} ({subCount})
+                                        </button>
+                                      );
+                                    })}
                                   </div>
-                                )}
-
-                                <div className={`px-3 pb-3 pt-0.5 grid gap-1.5 ${isPanel && isCombosSection ? 'grid-cols-1' : section.columnsClass}`}>
-                                  {visibleItems.map((item) => {
-                                    const probPct = (item.probability * 100).toFixed(1);
-                                    return (
-                                      <button
-                                        key={item.key}
-                                        type="button"
-                                        onClick={() => handleAddBet(item.key, item.fullName, item.odds)}
-                                        aria-pressed={item.isSelected}
-                                        title={item.fullName}
-                                        aria-label={`${item.fullName} — ${probPct}% probability, odds ${item.odds.toFixed(2)}${item.isSelected ? ' (Selected)' : ''}`}
-                                        className={`min-h-[2.375rem] px-2.5 py-1.5 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 text-left active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
-                                          item.isSelected
-                                            ? 'bg-theme-primary text-theme-primary-text'
-                                            : 'bg-theme-subtle/55 hover:bg-theme-subtle border border-theme-subdued text-theme-main'
-                                        }`}
-                                      >
-                                        <div className="min-w-0 flex items-center">
-                                          <span className="text-sm font-semibold truncate">
-                                            {item.shortLabel}
-                                          </span>
-                                        </div>
-
-                                        <div className="text-right tabular-nums shrink-0 leading-tight">
-                                          <span
-                                            className={`block text-sm font-bold ${
-                                              item.isSelected ? 'text-theme-primary-text' : 'text-theme-primary'
-                                            }`}
-                                          >
-                                            {item.odds.toFixed(2)}
-                                          </span>
-                                          <span
-                                            className={`block text-2xs font-semibold mt-0.5 ${getProbTextClass(item.probability, item.isSelected)}`}
-                                          >
-                                            {probPct}%
-                                          </span>
-                                        </div>
-                                      </button>
-                                    );
-                                  })}
                                 </div>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
+                              )}
+
+                              <div className={`px-3 pb-3 pt-0.5 grid gap-1.5 ${isPanel && isCombosSection ? 'grid-cols-1' : section.columnsClass}`}>
+                                {visibleItems.map((item) => {
+                                  const probPct = (item.probability * 100).toFixed(1);
+                                  return (
+                                    <button
+                                      key={item.key}
+                                      type="button"
+                                      onClick={() => handleAddBet(item.key, item.fullName, item.odds)}
+                                      aria-pressed={item.isSelected}
+                                      title={item.fullName}
+                                      aria-label={`${item.fullName} — ${probPct}% probability, odds ${item.odds.toFixed(2)}${item.isSelected ? ' (Selected)' : ''}`}
+                                      className={`min-h-[2.375rem] px-2.5 py-1.5 rounded-xl transition-[background-color,border-color,color,transform] duration-150 cursor-pointer flex items-center justify-between gap-2 text-left active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                                        item.isSelected
+                                          ? 'bg-theme-primary text-theme-primary-text'
+                                          : 'bg-theme-subtle/55 hover:bg-theme-subtle border border-theme-subdued text-theme-main'
+                                      }`}
+                                    >
+                                      <div className="min-w-0 flex items-center">
+                                        <span className="text-sm font-semibold truncate">
+                                          {item.shortLabel}
+                                        </span>
+                                      </div>
+
+                                      <div className="text-right tabular-nums shrink-0 leading-tight">
+                                        <span
+                                          className={`block text-sm font-bold ${
+                                            item.isSelected ? 'text-theme-primary-text' : 'text-theme-primary'
+                                          }`}
+                                        >
+                                          {item.odds.toFixed(2)}
+                                        </span>
+                                        <span
+                                          className={`block text-2xs font-semibold mt-0.5 ${getProbTextClass(item.probability, item.isSelected)}`}
+                                        >
+                                          {probPct}%
+                                        </span>
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
                         </section>
                       );
                     })}

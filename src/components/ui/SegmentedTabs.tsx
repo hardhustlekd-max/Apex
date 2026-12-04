@@ -74,7 +74,7 @@ export function SegmentedTabs<T extends string = string>({
             onClick={() => onChange(item.id)}
             className={`${
               fullWidth ? 'flex-1 min-w-0' : 'shrink-0'
-            } ${btnHeight} ${tabRadiusCls} transition-all duration-150 whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+            } ${btnHeight} ${tabRadiusCls} transition-[background-color,color,transform] duration-150 whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               isActive
                 ? 'bg-theme-primary text-theme-primary-text font-semibold'
                 : 'text-theme-sub hover:text-theme-main font-medium'

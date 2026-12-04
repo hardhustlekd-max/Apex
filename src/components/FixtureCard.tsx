@@ -10,7 +10,7 @@ interface FixtureCardProps {
   marketFilter?: string;
 }
 
-export const FixtureCard: React.FC<FixtureCardProps> = ({
+export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
   fixture,
   onSelectDetail,
   isSelected = false,
@@ -191,12 +191,12 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
                     style={{ width: `${(dc1XPct / Math.max(1, dc1XPct + dcX2Pct)) * 100}%` }}
-                    className="bg-theme-primary rounded-full transition-all duration-300"
+                    className="bg-theme-primary rounded-full transition-[width] duration-200"
                     title={`1X: ${dc1XPct.toFixed(1)}%`}
                   />
                   <div
                     style={{ width: `${(dcX2Pct / Math.max(1, dc1XPct + dcX2Pct)) * 100}%` }}
-                    className="bg-theme-main/70 rounded-full transition-all duration-300"
+                    className="bg-theme-main/70 rounded-full transition-[width] duration-200"
                     title={`X2: ${dcX2Pct.toFixed(1)}%`}
                   />
                 </div>
@@ -210,12 +210,12 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
                     style={{ width: `${over25Pct}%` }}
-                    className="bg-theme-primary rounded-full transition-all duration-300"
+                    className="bg-theme-primary rounded-full transition-[width] duration-200"
                     title={`Over 2.5 Goals: ${over25Pct.toFixed(1)}%`}
                   />
                   <div
                     style={{ width: `${under25Pct}%` }}
-                    className="bg-theme-main/70 rounded-full transition-all duration-300"
+                    className="bg-theme-main/70 rounded-full transition-[width] duration-200"
                     title={`Under 2.5 Goals: ${under25Pct.toFixed(1)}%`}
                   />
                 </div>
@@ -229,12 +229,12 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
                     style={{ width: `${bttsYesPct}%` }}
-                    className="bg-theme-primary rounded-full transition-all duration-300"
+                    className="bg-theme-primary rounded-full transition-[width] duration-200"
                     title={`BTTS Yes: ${bttsYesPct.toFixed(1)}%`}
                   />
                   <div
                     style={{ width: `${bttsNoPct}%` }}
-                    className="bg-theme-main/70 rounded-full transition-all duration-300"
+                    className="bg-theme-main/70 rounded-full transition-[width] duration-200"
                     title={`BTTS No: ${bttsNoPct.toFixed(1)}%`}
                   />
                 </div>
@@ -248,7 +248,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full overflow-hidden">
                   <div
                     style={{ width: `${Math.min(100, pick.probabilityPercent)}%` }}
-                    className="h-full bg-theme-primary rounded-full transition-all duration-300"
+                    className="h-full bg-theme-primary rounded-full transition-[width] duration-200"
                     title={`${pick.label}: ${pick.probabilityFormatted}`}
                   />
                 </div>
@@ -263,17 +263,17 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
                     style={{ width: `${homePct}%` }}
-                    className="bg-theme-primary rounded-full transition-all duration-300"
+                    className="bg-theme-primary rounded-full transition-[width] duration-200"
                     title={`Home Win: ${homePct.toFixed(1)}%`}
                   />
                   <div
                     style={{ width: `${drawPct}%` }}
-                    className="bg-theme-dim/40 rounded-full transition-all duration-300"
+                    className="bg-theme-dim/40 rounded-full transition-[width] duration-200"
                     title={`Draw: ${drawPct.toFixed(1)}%`}
                   />
                   <div
                     style={{ width: `${awayPct}%` }}
-                    className="bg-theme-main/70 rounded-full transition-all duration-300"
+                    className="bg-theme-main/70 rounded-full transition-[width] duration-200"
                     title={`Away Win: ${awayPct.toFixed(1)}%`}
                   />
                 </div>
@@ -308,4 +308,4 @@ export const FixtureCard: React.FC<FixtureCardProps> = ({
       </div>
     </Card>
   );
-};
+});

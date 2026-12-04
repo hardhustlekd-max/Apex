@@ -1,6 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { Ban, Calendar, ChevronDown, Flame, Star, Trophy } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { Fixture, LeagueGroupDTO, LeagueOptionDTO } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import {
@@ -74,7 +73,7 @@ interface FixturesListProps {
   refreshKey?: number;
 }
 
-export const FixturesList: React.FC<FixturesListProps> = ({
+export const FixturesList: React.FC<FixturesListProps> = React.memo(({
   fixtures,
   fixtureGroups,
   totalDatabaseCount,
@@ -547,7 +546,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
               onClick={() => handleSelectDateFilter(cd.filterKey)}
               aria-pressed={isSelected || isInRange}
               title={cd.fullLabel}
-              className={`w-full max-w-[2.5rem] h-[2.375rem] flex flex-col items-center justify-center transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-xl bg-transparent hover:bg-theme-card/50`}
+              className={`w-full max-w-[2.5rem] h-[2.375rem] flex flex-col items-center justify-center transition-[background-color,color,transform] duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-xl bg-transparent hover:bg-theme-card/50`}
             >
               <span
                 className={`text-base font-semibold tabular-nums leading-none tracking-[-0.01em] ${
@@ -631,7 +630,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                     ? 'Show all leagues'
                     : 'Filter by Top Winning Leagues from Prediction History'
                 }
-                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   selectedLeague === 'TOP_WINNING'
                     ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
                     : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
@@ -659,7 +658,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                     ? 'Show all leagues'
                     : 'Exclude Most Losing Leagues from Prediction History'
                 }
-                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   selectedLeague === 'EXCLUDE_LOSING'
                     ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
                     : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
@@ -687,7 +686,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                     ? 'Show all leagues'
                     : 'Filter by favorite leagues'
                 }
-                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`h-[1.875rem] px-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   selectedLeague === 'FAVORITES'
                     ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
                     : 'bg-theme-glass border-theme-subdued text-theme-main hover:bg-theme-card font-medium'
@@ -727,7 +726,7 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                       ? `Prioritize top 3 markets: ${popularMarkets.map((p) => p.shortLabel).join(', ')}`
                       : undefined
                   }
-                  className={`h-[1.625rem] px-2.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[1.625rem] px-2.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     isTabActive
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
                       : 'text-theme-sub hover:text-theme-main font-medium'
@@ -889,59 +888,47 @@ export const FixturesList: React.FC<FixturesListProps> = ({
                   </button>
                 </div>
 
-                <AnimatePresence initial={false}>
-                  {!isCollapsed && (
-                    <motion.div
-                      key="cards-league-matches"
-                      id={panelId}
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                      className="overflow-hidden bg-transparent"
-                    >
-                      <motion.div
-                        initial={{ y: -6 }}
-                        animate={{ y: 0 }}
-                        exit={{ y: -6 }}
-                        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                      >
-                        <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                          {visibleGroupFixtures.map((fixture, idx) => (
-                            <FixtureCard
-                              key={`${fixture.id}_${idx}`}
-                              fixture={fixture}
-                              onSelectDetail={onSelectDetail}
-                              isSelected={selectedFixtureId !== undefined && String(selectedFixtureId) === String(fixture.id)}
-                              marketFilter={marketChoiceFilter as any}
-                            />
-                          ))}
-                        </div>
-                        {showLeaguePagination && (
-                          <PaginationBar
-                            embedded
-                            currentPage={safeGroupPage}
-                            totalPages={totalGroupPages}
-                            totalItems={totalGroupMatches}
-                            startIndex={groupStartIdx + 1}
-                            endIndex={Math.min(safeGroupPage * cardsPageSize, totalGroupMatches)}
-                            pageSize={cardsPageSize}
-                            onPageChange={(nextPage) =>
-                              setCardsLeaguePages((prev) => ({
-                                ...prev,
-                                [group.headerKey]: nextPage,
-                              }))
-                            }
-                            onPageSizeChange={(size) => {
-                              setCardsPageSize(size);
-                              setCardsLeaguePages({});
-                            }}
-                          />
-                        )}
-                      </motion.div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <div
+                  id={panelId}
+                  data-open={isExpanded ? 'true' : 'false'}
+                  aria-hidden={isCollapsed}
+                  className="accordion-grid bg-transparent"
+                >
+                  <div className="accordion-inner">
+                    <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {visibleGroupFixtures.map((fixture, idx) => (
+                        <FixtureCard
+                          key={`${fixture.id}_${idx}`}
+                          fixture={fixture}
+                          onSelectDetail={onSelectDetail}
+                          isSelected={selectedFixtureId !== undefined && String(selectedFixtureId) === String(fixture.id)}
+                          marketFilter={marketChoiceFilter as any}
+                        />
+                      ))}
+                    </div>
+                    {showLeaguePagination && (
+                      <PaginationBar
+                        embedded
+                        currentPage={safeGroupPage}
+                        totalPages={totalGroupPages}
+                        totalItems={totalGroupMatches}
+                        startIndex={groupStartIdx + 1}
+                        endIndex={Math.min(safeGroupPage * cardsPageSize, totalGroupMatches)}
+                        pageSize={cardsPageSize}
+                        onPageChange={(nextPage) =>
+                          setCardsLeaguePages((prev) => ({
+                            ...prev,
+                            [group.headerKey]: nextPage,
+                          }))
+                        }
+                        onPageSizeChange={(size) => {
+                          setCardsPageSize(size);
+                          setCardsLeaguePages({});
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
               </div>
             );
           })}
@@ -989,4 +976,4 @@ export const FixturesList: React.FC<FixturesListProps> = ({
       />
     </div>
   );
-};
+});

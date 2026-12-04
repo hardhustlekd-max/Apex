@@ -1063,7 +1063,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => theme !== 'light' && onToggleTheme()}
-                  className={`h-[2.125rem] px-3.5 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[2.125rem] px-3.5 rounded-xl flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'light'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
                       : 'bg-theme-subtle/60 border border-theme-subdued text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
@@ -1075,7 +1075,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => theme !== 'dark' && onToggleTheme()}
-                  className={`h-[2.125rem] px-3.5 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                  className={`h-[2.125rem] px-3.5 rounded-xl flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'dark'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
                       : 'bg-theme-subtle/60 border border-theme-subdued text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
@@ -1109,7 +1109,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                           handleSelectColorTheme(t.id);
                         }
                       }}
-                      className={`group relative rounded-xl overflow-hidden transition-all duration-150 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      className={`group relative rounded-xl overflow-hidden transition-colors duration-150 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         isSelected
                           ? 'bg-theme-card glass-surface ring-2 ring-theme-accent'
                           : 'bg-theme-card glass-surface border border-theme-subdued hover:bg-theme-subtle/50'
@@ -1204,7 +1204,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   return (
                     <div
                       key={t.id}
-                      className={`rounded-xl p-2 space-y-1.5 transition-all ${
+                      className={`rounded-xl p-2 space-y-1.5 transition-[background-color,box-shadow] duration-150 ${
                         isCurrentPalette
                           ? 'bg-theme-primary-subtle ring-2 ring-theme-accent'
                           : 'bg-theme-subtle/60 border border-theme-subdued'
@@ -1220,7 +1220,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                             if (theme !== 'light') onToggleTheme();
                             handleSelectColorTheme(t.id);
                           }}
-                          className={`p-1.5 rounded-lg flex flex-col items-center gap-1 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          className={`p-1.5 rounded-lg flex flex-col items-center gap-1 cursor-pointer transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                             isCurrentPalette && theme === 'light'
                               ? 'ring-2 ring-theme-accent'
                               : 'hover:ring-1 hover:ring-theme-accent'
@@ -1237,7 +1237,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                             if (theme !== 'dark') onToggleTheme();
                             handleSelectColorTheme(t.id);
                           }}
-                          className={`p-1.5 rounded-lg flex flex-col items-center gap-1 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          className={`p-1.5 rounded-lg flex flex-col items-center gap-1 cursor-pointer transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                             isCurrentPalette && theme === 'dark'
                               ? 'ring-2 ring-theme-accent'
                               : 'hover:ring-1 hover:ring-theme-accent'

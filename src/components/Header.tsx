@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { Settings, Search, X, CornerDownLeft, Loader2 } from 'lucide-react';
 import { AppLogo, TeamAvatar } from './ui/index.js';
 import { Fixture, TeamSuggestionDTO, cleanFixtureId } from '../core/types.js';
@@ -56,7 +56,7 @@ function computeLocalTeamRank(teamNameLower: string, queryLower: string): number
   return 0;
 }
 
-export const Header: React.FC<HeaderProps> = ({
+export const Header: React.FC<HeaderProps> = React.memo(({
   activeTab,
   onOpenSettings,
   searchQuery = '',
@@ -81,10 +81,11 @@ export const Header: React.FC<HeaderProps> = ({
 
   const trimmedQuery = searchQuery.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
+  const deferredNormalizedQuery = useDeferredValue(normalizedQuery);
 
   // Instant 0ms local team suggestions computed from already-loaded fixtures & live scores
   const localSuggestions = useMemo<TeamSuggestionDTO[]>(() => {
-    if (normalizedQuery.length < 1) return [];
+    if (deferredNormalizedQuery.length < 1) return [];
 
     const liveMap = new Map<string, LiveScore>();
     for (const ls of liveScores) {
@@ -129,7 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
         const cleanName = (side.name || '').trim();
         if (!cleanName) continue;
         const lower = cleanName.toLowerCase();
-        const textRank = computeLocalTeamRank(lower, normalizedQuery);
+        const textRank = computeLocalTeamRank(lower, deferredNormalizedQuery);
         if (textRank === 0) continue;
 
         const matchScore = textRank + (isLive ? 140 : 0) + Math.min(90, Math.round(pop / 10));
@@ -195,7 +196,7 @@ export const Header: React.FC<HeaderProps> = ({
       })
       .slice(0, 8)
       .map(({ _score, _pop, ...rest }) => rest);
-  }, [normalizedQuery, fixtures, liveFixtures, liveScores]);
+  }, [deferredNormalizedQuery, fixtures, liveFixtures, liveScores]);
 
   // Debounced server-wide auto-suggest across ALL dates, leagues, and historical teams
   useEffect(() => {
@@ -571,4 +572,4 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
     </header>
   );
-};
+});

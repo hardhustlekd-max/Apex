@@ -174,7 +174,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = ({ isOpen, onClose })
               role="tab"
               aria-selected={selectedCategory === cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`h-full px-3 rounded-lg text-sm transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+              className={`h-full px-3 rounded-lg text-sm transition-[background-color,color,transform] duration-150 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                 selectedCategory === cat
                   ? 'bg-theme-primary text-theme-primary-text font-semibold'
                   : 'text-theme-sub font-medium hover:text-theme-main hover:bg-theme-subtle'

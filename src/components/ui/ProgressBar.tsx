@@ -28,7 +28,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
       className={`w-full ${trackBg} rounded-full ${trackHeight} overflow-hidden ${className}`}
     >
       <div
-        className="bg-theme-primary h-full rounded-full transition-all duration-300"
+        className="bg-theme-primary h-full rounded-full transition-[width] duration-200"
         style={{ width: `${pct}%` }}
       />
     </div>

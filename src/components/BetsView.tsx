@@ -18,7 +18,7 @@ interface BetsViewProps {
   refreshKey?: number;
 }
 
-export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
+export const BetsView: React.FC<BetsViewProps> = React.memo(({ refreshKey = 0 }) => {
   const [bets, setBets] = useState<SlipBet[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLiveSyncing, setIsLiveSyncing] = useState<boolean>(false);
@@ -101,6 +101,7 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
     void loadBets(hasLoadedOnceRef.current);
 
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void loadBets(true);
     }, 10000);
 
@@ -221,7 +222,7 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                 surface="elevated"
                 padding="none"
                 radius="2xl"
-                className="overflow-hidden transition-all duration-200"
+                className="overflow-hidden transition-colors duration-150"
               >
                 {/* Accordion Header */}
                 <div
@@ -330,8 +331,12 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                 </div>
 
                 {/* Accordion Expandable Content Body */}
-                {isExpanded && (
-                  <div className="animate-in fade-in duration-200">
+                <div
+                  data-open={isExpanded ? 'true' : 'false'}
+                  aria-hidden={!isExpanded}
+                  className="accordion-grid"
+                >
+                  <div className="accordion-inner">
                     <div className="divide-y divide-[var(--border-subdued)]">
                       {bet.selections.map((sel, sIdx) => {
                         const legStatus = sel.status || 'PENDING';
@@ -485,7 +490,7 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
                       </div>
                     </div>
                   </div>
-                )}
+                </div>
               </Card>
             );
           })}
@@ -493,4 +498,4 @@ export const BetsView: React.FC<BetsViewProps> = ({ refreshKey = 0 }) => {
       )}
     </div>
   );
-};
+});

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
 import { Trophy, Search } from 'lucide-react';
 import { LeagueStandingGroup, LeagueStandingTable, StandingsCatalogItem } from '../core/types.js';
 import { teamMatchScore } from '../core/feedParser.js';
@@ -38,7 +38,7 @@ type AvailabilityFilter = 'SYNCED' | 'FAVORITES' | 'ALL';
 
 const EMPTY_GROUPS: LeagueStandingGroup[] = [];
 
-export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
+export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
   initialLeague = 'england_premier_league',
   selectedLeague: externalSelectedLeague,
   onSelectLeague: externalOnSelectLeague,
@@ -94,6 +94,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
   const [syncedCount, setSyncedCount] = useState<number>(0);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(!compact);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
   const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilter>('SYNCED');
 
@@ -206,7 +207,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
   );
 
   const filteredCatalog = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const matched = catalog.filter((item) => {
       if (availabilityFilter === 'SYNCED' && !item.hasStandings) return false;
       if (
@@ -234,7 +235,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
       }
     }
     return [...favItems, ...otherItems];
-  }, [catalog, availabilityFilter, selectedCountry, searchQuery, favorites]);
+  }, [catalog, availabilityFilter, selectedCountry, deferredSearchQuery, favorites]);
 
   const homeTarget = highlightTeams?.homeTeam?.trim() || '';
   const awayTarget = highlightTeams?.awayTeam?.trim() || '';
@@ -666,4 +667,4 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = ({
       </div>
     </div>
   );
-};
+});
