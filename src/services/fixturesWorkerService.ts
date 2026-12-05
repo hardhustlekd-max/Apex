@@ -1451,7 +1451,7 @@ class FixturesWorkerService {
   public async getFeaturedHighConfidenceTips(forceRefresh = false): Promise<{ jsonPayload: string; etag: string }> {
     const MIN_FEATURED_PROB = 0.80;
     const MAX_FEATURED_PROB = 0.995;
-    const MIN_MELBET_ODD = 1.05;
+    const MIN_MELBET_ODD = 1.30;
     const MAX_MELBET_ODD = 10.0;
     const todayStr = getUtcDateStr(0);
 

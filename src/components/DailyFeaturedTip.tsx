@@ -155,7 +155,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
             }
             const prob = Number(tip.market?.probability ?? 0);
             if (!Number.isFinite(prob) || prob < STRICT_MIN_PROBABILITY) return false;
-            return Boolean(tip.hasScrapedOdds && tip.odds >= 1.05);
+            return Boolean(tip.hasScrapedOdds && tip.odds >= 1.30);
           });
           setTips(sanitizedTips);
           setAccumulators(Array.isArray(res.accumulators) ? res.accumulators : []);
@@ -194,7 +194,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                 !isDisallowedMarketKey(m.key) &&
                 m.probability >= STRICT_MIN_PROBABILITY &&
                 typeof m.marketOdds === 'number' &&
-                m.marketOdds >= 1.05
+                m.marketOdds >= 1.30
             )
             .map((m) => ({
               market: m,

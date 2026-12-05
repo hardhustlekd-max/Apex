@@ -396,8 +396,6 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
                                 ? 'bg-emerald-500/[0.05] hover:bg-emerald-500/[0.08]'
                                 : legStatus === 'LOST'
                                 ? 'bg-rose-500/[0.05] hover:bg-rose-500/[0.08]'
-                                : isMatchLive
-                                ? 'bg-rose-500/[0.04] hover:bg-rose-500/[0.07]'
                                 : 'bg-theme-subtle/50 hover:bg-theme-subtle'
                             }`}
                           >
