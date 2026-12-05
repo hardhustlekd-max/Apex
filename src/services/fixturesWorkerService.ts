@@ -1443,7 +1443,8 @@ class FixturesWorkerService {
   }
 
   /**
-   * Computes high-confidence (>= 80.0% calibrated model probability) EV+ featured tips backed by real Melbet odds,
+   * Computes high-confidence (>= 80.0% calibrated model probability) featured tips backed by real Melbet odds
+   * across all competitions except simulation and well-known volatile leagues (no EV+ gate),
    * selects 1 uncorrelated best leg per fixture, builds 3 tiered accumulators (Low 1.8-3.5x, Medium 3.5-8.0x, Mega 8.0x+),
    * persists a pre-kickoff snapshot to SQLite, and provides thin-slate diagnostics without lowering quality thresholds.
    */
@@ -1452,7 +1453,6 @@ class FixturesWorkerService {
     const MAX_FEATURED_PROB = 0.995;
     const MIN_MELBET_ODD = 1.05;
     const MAX_MELBET_ODD = 10.0;
-    const MAX_FEATURED_EV = 0.45;
     const todayStr = getUtcDateStr(0);
 
     if (!isSqliteEnabled()) {
@@ -1460,7 +1460,7 @@ class FixturesWorkerService {
         success: true,
         sqliteBlocked: true,
         sqliteGate: getSqliteGateState(),
-        evOnly: true,
+        evOnly: false,
         batchDate: todayStr,
         count: 0,
         totalOdds: 1.0,
@@ -1474,7 +1474,7 @@ class FixturesWorkerService {
           qualifiedFixtureCount: 0,
           maxAchievableCombinedOdds: 1.0,
           isThinSlate: true,
-          thinSlateMessage: 'Database is paused. Resume SQLite to evaluate 80%+ EV+ featured accumulators.',
+          thinSlateMessage: 'Database is paused. Resume SQLite to evaluate 80%+ featured accumulators.',
         } satisfies FeaturedSlateDiagnostics,
       } satisfies FeaturedTipsResponse);
       return { jsonPayload, etag: makeEtag(jsonPayload) };
@@ -1496,7 +1496,6 @@ class FixturesWorkerService {
     const settings = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
     const minEvBase = settings.minEvBase ?? 0.03;
     const kellyBase = settings.kellyBaseFraction ?? 0.25;
-    const excludeVolatile = settings.excludeVolatileLeagues !== false;
 
     const leagueAccMap = predictionsDb.getLeagueModelAccuracies();
     const lookupLeagueAccuracy = (league?: string, leagueName?: string): LeagueModelAccuracyRecord | null => {
@@ -1556,7 +1555,7 @@ class FixturesWorkerService {
       return undefined;
     };
 
-    interface CandidateEvEntry {
+    interface CandidateTipEntry {
       record: WorkerIndexedRecord;
       market: MarketOption;
       odds: number;
@@ -1573,13 +1572,13 @@ class FixturesWorkerService {
       leagueWonMatches?: number;
     }
 
-    const collectStrictEvCandidates = (
+    const collectStrictCandidates = (
       dateFilter: ReturnType<typeof resolveDateFilter>
     ): {
-      entries: CandidateEvEntry[];
+      entries: CandidateTipEntry[];
       totalUpcomingWithMelbetOdds: number;
     } => {
-      const entries: CandidateEvEntry[] = [];
+      const entries: CandidateTipEntry[] = [];
       let totalUpcomingWithMelbetOdds = 0;
 
       for (const rec of this.records) {
@@ -1587,6 +1586,8 @@ class FixturesWorkerService {
         if (isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam)) {
           continue;
         }
+        // Cover all leagues except well-known volatile leagues
+        if (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName)) continue;
         if (rec.isLiveInDb || isMatchStarted(f)) continue;
         if (!matchesResolvedDateFilter(f, dateFilter)) continue;
         if (!rec.marketOdds || rec.marketOdds.provider !== 'MELBET') continue;
@@ -1594,8 +1595,6 @@ class FixturesWorkerService {
         totalUpcomingWithMelbetOdds++;
 
         if (!f.hasPrediction || !rec.fullMarkets || rec.fullMarkets.length === 0) continue;
-        if (f.prediction?.volatilityContext?.isFallback) continue;
-        if (excludeVolatile && (isKnownVolatileLeague(f.league) || isKnownVolatileLeague(f.leagueName))) continue;
 
         const mlTier = f.mostLikelyOutcome?.convictionTier || f.prediction?.mostLikelyOutcome?.convictionTier;
         if (mlTier === 'SKIP') continue;
@@ -1611,7 +1610,7 @@ class FixturesWorkerService {
         const leagueSettledMatches = accStat && accStat.settled > 0 ? accStat.settled : undefined;
         const leagueWonMatches = accStat && accStat.settled > 0 ? accStat.won : undefined;
 
-        let bestForFixture: CandidateEvEntry | null = null;
+        let bestForFixture: CandidateTipEntry | null = null;
 
         for (const market of rec.fullMarkets) {
           if (isDisallowedMarketKey(market.key) || WORKER_TRIVIAL_EXTREME_KEYS.has(market.key)) continue;
@@ -1622,10 +1621,9 @@ class FixturesWorkerService {
           const melbetOdd = extractMelbetOddsServer(market.key, rec.marketOdds);
           if (melbetOdd === null || melbetOdd < MIN_MELBET_ODD || melbetOdd > MAX_MELBET_ODD) continue;
 
+          // EV+ gate removed: compute EV edge for transparency only, never reject picks on EV
           const evEdge = Number((prob * melbetOdd - 1).toFixed(4));
-          if (!Number.isFinite(evEdge) || evEdge <= 0 || evEdge < minEvRequired || evEdge > MAX_FEATURED_EV) {
-            continue;
-          }
+          const isPositiveEV = Number.isFinite(evEdge) && evEdge >= minEvRequired;
 
           const b = melbetOdd - 1;
           const fullKelly = b > 0 ? Math.max(0, (prob * b - (1 - prob)) / b) : 0;
@@ -1634,8 +1632,8 @@ class FixturesWorkerService {
           const impliedProb = Number((1 / melbetOdd).toFixed(4));
           const steamDelta = resolvePickSteamDelta(market.key, rec.marketOdds);
 
-          const probScore = Math.max(0, prob - MIN_FEATURED_PROB) * 180;
-          const evScore = Math.min(evEdge, 0.25) * 140;
+          const probScore = Math.max(0, prob - MIN_FEATURED_PROB) * 240;
+          const pricingEfficiencyScore = Math.max(-0.08, Math.min(evEdge, 0.25)) * 40;
           const leagueAccBonus =
             leagueAccuracy !== undefined && (leagueSettledMatches ?? 0) >= 5
               ? (leagueAccuracy - 65) * 0.35
@@ -1644,7 +1642,7 @@ class FixturesWorkerService {
             mlTier === 'ELITE' ? 12 : mlTier === 'HIGH' ? 7 : mlTier === 'MEDIUM' ? 2 : 0;
           const steamBonus = steamDelta !== undefined && steamDelta > 0.01 ? 5 : 0;
           const compositeScore = Number(
-            (50 + probScore + evScore + leagueAccBonus + convictionBonus + steamBonus).toFixed(2)
+            (50 + probScore + pricingEfficiencyScore + leagueAccBonus + convictionBonus + steamBonus).toFixed(2)
           );
 
           const enrichedMarket: MarketOption = {
@@ -1652,11 +1650,11 @@ class FixturesWorkerService {
             marketOdds: melbetOdd,
             evEdge,
             minEvThreshold: minEvRequired,
-            isPositiveEV: true,
+            isPositiveEV,
             kellyStakeFraction,
           };
 
-          const candidate: CandidateEvEntry = {
+          const candidate: CandidateTipEntry = {
             record: rec,
             market: enrichedMarket,
             odds: melbetOdd,
@@ -1679,7 +1677,7 @@ class FixturesWorkerService {
             (Math.abs(candidate.compositeScore - bestForFixture.compositeScore) <= 0.01 &&
               (candidate.market.probability > bestForFixture.market.probability ||
                 (Math.abs(candidate.market.probability - bestForFixture.market.probability) <= 0.001 &&
-                  candidate.evEdge > bestForFixture.evEdge)))
+                  candidate.odds > bestForFixture.odds)))
           ) {
             bestForFixture = candidate;
           }
@@ -1693,10 +1691,10 @@ class FixturesWorkerService {
       return { entries, totalUpcomingWithMelbetOdds };
     };
 
-    // Prioritize TODAY if it yields strict 80%+ EV+ candidates; otherwise find nearest upcoming matchday
+    // Prioritize TODAY if it yields strict 80%+ candidates; otherwise find nearest upcoming matchday
     const todayResolved = resolveDateFilter('TODAY');
     let batchDate = todayStr;
-    let { entries: qualifyingEntries, totalUpcomingWithMelbetOdds } = collectStrictEvCandidates(todayResolved);
+    let { entries: qualifyingEntries, totalUpcomingWithMelbetOdds } = collectStrictCandidates(todayResolved);
 
     if (qualifyingEntries.length === 0) {
       const availableDates = Array.from(
@@ -1706,6 +1704,8 @@ class FixturesWorkerService {
               (r) =>
                 r.slimFixture.hasPrediction &&
                 r.marketOdds?.provider === 'MELBET' &&
+                !isKnownVolatileLeague(r.slimFixture.league) &&
+                !isKnownVolatileLeague(r.slimFixture.leagueName) &&
                 !r.isLiveInDb &&
                 !isMatchStarted(r.slimFixture) &&
                 r.slimFixture.status !== 'FINISHED' &&
@@ -1718,7 +1718,7 @@ class FixturesWorkerService {
       ).sort();
 
       for (const dateStr of availableDates) {
-        const nextScan = collectStrictEvCandidates(resolveDateFilter(dateStr));
+        const nextScan = collectStrictCandidates(resolveDateFilter(dateStr));
         if (nextScan.entries.length > 0) {
           qualifyingEntries = nextScan.entries;
           totalUpcomingWithMelbetOdds = nextScan.totalUpcomingWithMelbetOdds;
@@ -1770,12 +1770,12 @@ class FixturesWorkerService {
       return b.evEdge - a.evEdge;
     });
 
-    // Populate strict 80%+ EV+ combo options per qualifying fixture
+    // Populate strict 80%+ combo options per qualifying fixture (no EV+ restriction)
     const comboMarketsByFixture: Record<string, FeaturedTipComboOptionDTO[]> = {};
     for (const entry of qualifyingEntries) {
       const f = entry.record.slimFixture;
       if (!comboMarketsByFixture[f.id]) {
-        const evCombos: FeaturedTipComboOptionDTO[] = [];
+        const strictCombos: FeaturedTipComboOptionDTO[] = [];
         for (const m of entry.record.fullMarkets || []) {
           if (!m.key.startsWith('COMBO_') || isDisallowedMarketKey(m.key)) continue;
           const prob = Number(m.probability ?? 0);
@@ -1783,34 +1783,36 @@ class FixturesWorkerService {
           const melbetOdd = extractMelbetOddsServer(m.key, entry.record.marketOdds);
           if (melbetOdd === null || melbetOdd < MIN_MELBET_ODD || melbetOdd > MAX_MELBET_ODD) continue;
           const evEdge = Number((prob * melbetOdd - 1).toFixed(4));
-          if (!Number.isFinite(evEdge) || evEdge <= 0 || evEdge < entry.minEvRequired || evEdge > MAX_FEATURED_EV) {
-            continue;
-          }
+          const isPositiveEV = Number.isFinite(evEdge) && evEdge >= entry.minEvRequired;
 
           const b = melbetOdd - 1;
           const fullKelly = b > 0 ? Math.max(0, (prob * b - (1 - prob)) / b) : 0;
           const kellyStakeFraction = Number(Math.min(0.25, fullKelly * entry.kellyScale).toFixed(4));
           const fairOdds = Number(Math.max(1.01, Math.min(100, 1 / prob)).toFixed(2));
 
-          evCombos.push({
+          strictCombos.push({
             market: {
               ...m,
               marketOdds: melbetOdd,
               evEdge,
               minEvThreshold: entry.minEvRequired,
-              isPositiveEV: true,
+              isPositiveEV,
               kellyStakeFraction,
             },
             odds: melbetOdd,
             hasScrapedOdds: true,
             evEdge,
             fairOdds,
-            isPositiveEV: true,
+            isPositiveEV,
             kellyStakeFraction,
           });
         }
-        evCombos.sort((a, b) => (b.evEdge ?? 0) - (a.evEdge ?? 0) || b.market.probability - a.market.probability);
-        comboMarketsByFixture[f.id] = evCombos;
+        strictCombos.sort(
+          (a, b) =>
+            b.market.probability - a.market.probability ||
+            b.odds - a.odds
+        );
+        comboMarketsByFixture[f.id] = strictCombos;
       }
     }
 
@@ -1939,7 +1941,7 @@ class FixturesWorkerService {
       if (!isMet) {
         const unavailableReason =
           tips.length === 0
-            ? `No upcoming fixtures meet strict >= 80.0% probability + Melbet EV+ criteria.`
+            ? `No upcoming non-volatile fixtures meet strict >= 80.0% model probability with Melbet odds.`
             : maxAchievableCombinedOdds < spec.targetMinOdds
             ? `Max achievable odds across ${tips.length} strict 80%+ fixture${tips.length === 1 ? '' : 's'} is ${maxAchievableCombinedOdds.toFixed(2)}x (below ${spec.targetMinOdds.toFixed(2)}x minimum).`
             : `Available 80%+ leg odds cannot land cleanly inside ${spec.targetMinOdds.toFixed(2)}x–${spec.targetMaxOdds?.toFixed(2)}x without exceeding the tier cap.`;
@@ -2019,16 +2021,16 @@ class FixturesWorkerService {
     if (tips.length === 0) {
       thinSlateMessage =
         totalUpcomingWithMelbetOdds > 0
-          ? `Thin slate: ${totalUpcomingWithMelbetOdds} Melbet-priced upcoming fixtures scanned, 0 met strict 80.0%+ probability & EV+ edge. No tips padded.`
-          : 'No upcoming Melbet-priced fixtures available on this slate meet strict 80.0%+ EV+ rules.';
+          ? `Thin slate: ${totalUpcomingWithMelbetOdds} Melbet-priced fixtures across non-volatile leagues scanned, 0 met strict 80.0%+ model probability. No tips padded.`
+          : 'No upcoming Melbet-priced fixtures in non-volatile leagues currently clear the strict 80.0%+ probability threshold.';
     } else if (availableTiersCount === 0) {
-      thinSlateMessage = `Thin slate: ${tips.length} strict 80%+ EV+ fixture${tips.length === 1 ? '' : 's'} qualified, yielding ${maxAchievableCombinedOdds.toFixed(2)}x max combined odds (below 1.80x minimum).`;
+      thinSlateMessage = `Thin slate: ${tips.length} strict 80%+ fixture${tips.length === 1 ? '' : 's'} qualified, yielding ${maxAchievableCombinedOdds.toFixed(2)}x max combined odds (below 1.80x minimum).`;
     } else if (availableTiersCount < 3) {
       const missingLabels = accumulators
         .filter((a) => !a.available)
         .map((a) => a.tier)
         .join(', ');
-      thinSlateMessage = `Partial slate: ${tips.length} strict 80%+ EV+ fixtures qualified (max ${maxAchievableCombinedOdds.toFixed(2)}x). Unavailable tiers (${missingLabels}) withheld rather than lowering the 80% threshold.`;
+      thinSlateMessage = `Partial slate: ${tips.length} strict 80%+ fixtures qualified (max ${maxAchievableCombinedOdds.toFixed(2)}x). Unavailable tiers (${missingLabels}) withheld rather than lowering the 80% threshold.`;
     }
 
     const slateDiagnostics: FeaturedSlateDiagnostics = {
@@ -2086,7 +2088,7 @@ class FixturesWorkerService {
 
     const payloadObj: FeaturedTipsResponse = {
       success: true,
-      evOnly: true,
+      evOnly: false,
       batchDate,
       count: tips.length,
       totalOdds: maxAchievableCombinedOdds,

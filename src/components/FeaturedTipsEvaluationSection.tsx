@@ -223,7 +223,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <SectionHeader
-            title="Featured 80%+ EV+ Evaluation"
+            title="Featured 80%+ Tips Evaluation"
             icon={<Award className="w-4 h-4" />}
             size="md"
           />
@@ -430,7 +430,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
         <EmptyState
           icon={<Award className="w-5 h-5" />}
           title="No persisted featured tips or accumulators yet"
-          description="Open the Featured EV+ Tips tab when matches are priced by Melbet to snapshot 80%+ legs and Low, Medium, and Mega slips for automatic post-match grading."
+          description="Open the Featured Tips tab when matches are priced by Melbet to snapshot 80%+ legs and Low, Medium, and Mega slips for automatic post-match grading."
           minHeight="min-h-[11rem]"
         />
       ) : activeItemsCount === 0 ? (
@@ -499,10 +499,6 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
                         <span className="text-xs text-theme-sub">
                           {(slip.combinedProb * 100).toFixed(1)}% slip prob
                         </span>
-                        <span aria-hidden="true" className="text-theme-dim">·</span>
-                        <span className="text-xs font-medium text-theme-success">
-                          Avg +{(slip.avgEvEdge * 100).toFixed(1)}% EV
-                        </span>
                       </div>
                     </div>
 
@@ -537,7 +533,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
                           <tr>
                             <th className="py-1.5 pr-3">Match</th>
                             <th className="py-1.5 px-2">Pick & Odds</th>
-                            <th className="py-1.5 px-2">Model / EV+</th>
+                            <th className="py-1.5 px-2">Model Prob</th>
                             <th className="py-1.5 px-2 text-center">Score</th>
                             <th className="py-1.5 pl-2 text-right">Status</th>
                           </tr>
@@ -584,11 +580,8 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
                                     @{leg.melbetOdds.toFixed(2)}
                                   </span>
                                 </td>
-                                <td className="py-2 px-2 whitespace-nowrap text-theme-sub">
-                                  {(leg.modelProb * 100).toFixed(1)}% ·{' '}
-                                  <span className="text-theme-success font-medium">
-                                    +{(leg.evEdge * 100).toFixed(1)}% EV
-                                  </span>
+                                <td className="py-2 px-2 whitespace-nowrap text-theme-main font-medium">
+                                  {(leg.modelProb * 100).toFixed(1)}%
                                 </td>
                                 <td className="py-2 px-2 text-center font-semibold text-theme-main whitespace-nowrap">
                                   {hasScore ? `${leg.homeScore}–${leg.awayScore}` : '—'}
@@ -694,7 +687,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
                       <span className="font-semibold text-theme-model-pick">{leg.marketName}</span>
                       <span className="text-theme-sub">
                         ({(leg.modelProb * 100).toFixed(1)}% · Melbet @{leg.melbetOdds.toFixed(2)} · Fair @
-                        {leg.fairOdds.toFixed(2)} · +{(leg.evEdge * 100).toFixed(1)}% EV)
+                        {leg.fairOdds.toFixed(2)})
                       </span>
                     </div>
                   </div>

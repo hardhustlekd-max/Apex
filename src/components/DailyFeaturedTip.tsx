@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
-  AlertTriangle,
   Award,
   Check,
   ChevronRight,
@@ -12,7 +11,6 @@ import {
   AccumulatorTier,
   BetSelection,
   FeaturedAccumulatorGroupDTO,
-  FeaturedSlateDiagnostics,
   FeaturedTipComboOptionDTO,
   FeaturedTipDTO,
   Fixture,
@@ -26,6 +24,7 @@ import {
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
 import { isDisallowedMarketKey } from '../core/marketEvaluator.js';
+import { isKnownVolatileLeague } from '../core/volatileLeagues.js';
 import {
   Card,
   FavoriteStarButton,
@@ -110,7 +109,6 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
 }) => {
   const [tips, setTips] = useState<FeaturedTipDTO[]>([]);
   const [accumulators, setAccumulators] = useState<FeaturedAccumulatorGroupDTO[]>([]);
-  const [slateDiagnostics, setSlateDiagnostics] = useState<FeaturedSlateDiagnostics | null>(null);
   const [batchDate, setBatchDate] = useState<string>('');
   const [comboMarketsByFixture, setComboMarketsByFixture] = useState<Record<string, FeaturedTipComboOptionDTO[]>>({});
   const [loadingCombosForFixture, setLoadingCombosForFixture] = useState<Record<string, boolean>>({});
@@ -136,14 +134,18 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
             const key = String(tip.market?.key || '').toUpperCase();
             if (isDisallowedMarketKey(key)) return false;
             if (tip.convictionTier === 'SKIP') return false;
+            if (
+              isKnownVolatileLeague(tip.fixture?.league) ||
+              isKnownVolatileLeague(tip.fixture?.leagueName)
+            ) {
+              return false;
+            }
             const prob = Number(tip.market?.probability ?? 0);
             if (!Number.isFinite(prob) || prob < STRICT_MIN_PROBABILITY) return false;
-            const ev = Number(tip.evEdge ?? tip.market?.evEdge ?? 0);
-            return Number.isFinite(ev) && ev > 0 && tip.hasScrapedOdds && tip.odds >= 1.05;
+            return Boolean(tip.hasScrapedOdds && tip.odds >= 1.05);
           });
           setTips(sanitizedTips);
           setAccumulators(Array.isArray(res.accumulators) ? res.accumulators : []);
-          setSlateDiagnostics(res.slateDiagnostics ?? null);
           setBatchDate(res.batchDate || res.slateDiagnostics?.batchDate || '');
           if (res.comboMarketsByFixture) {
             setComboMarketsByFixture(res.comboMarketsByFixture);
@@ -151,7 +153,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
           hasLoadedRef.current = true;
         }
       } catch (err) {
-        console.error('Error loading featured EV+ tips from server:', err);
+        console.error('Error loading featured tips from server:', err);
       } finally {
         if (!isCancelled) {
           setIsLoading(false);
@@ -178,9 +180,6 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                 m.key.startsWith('COMBO_') &&
                 !isDisallowedMarketKey(m.key) &&
                 m.probability >= STRICT_MIN_PROBABILITY &&
-                m.isPositiveEV === true &&
-                typeof m.evEdge === 'number' &&
-                m.evEdge > 0 &&
                 typeof m.marketOdds === 'number' &&
                 m.marketOdds >= 1.05
             )
@@ -190,14 +189,14 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
               hasScrapedOdds: Boolean(mOdds && m.marketOdds),
               evEdge: m.evEdge,
               fairOdds: computeClientFallbackOdds(m.probability),
-              isPositiveEV: true,
+              isPositiveEV: Boolean(m.isPositiveEV),
               kellyStakeFraction: m.kellyStakeFraction,
             }))
-            .sort((a, b) => (b.evEdge ?? 0) - (a.evEdge ?? 0) || b.market.probability - a.market.probability);
+            .sort((a, b) => b.market.probability - a.market.probability || b.odds - a.odds);
           setComboMarketsByFixture((prev) => ({ ...prev, [fixtureId]: combos }));
         }
       } catch (err) {
-        console.warn('Failed to load match EV+ combo options:', err);
+        console.warn('Failed to load match combo options:', err);
       } finally {
         setLoadingCombosForFixture((prev) => ({ ...prev, [fixtureId]: false }));
       }
@@ -245,7 +244,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
     }
 
     const tabs: SegmentedTabItem<FeaturedMarketCategory>[] = [
-      { id: 'ALL', label: 'All 80%+ EV+', count: tips.length },
+      { id: 'ALL', label: 'All 80%+ Tips', count: tips.length },
     ];
 
     for (const meta of MARKET_CATEGORY_META) {
@@ -325,10 +324,10 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
     return Number(uniqueMatchComboTips.reduce((acc, tip) => acc * tip.odds, 1.0).toFixed(2));
   }, [uniqueMatchComboTips]);
 
-  const avgEvPercent = useMemo(() => {
+  const avgModelPercent = useMemo(() => {
     if (filteredTips.length === 0) return 0;
     const avg =
-      filteredTips.reduce((acc, tip) => acc + (tip.evEdge ?? tip.market.evEdge ?? 0), 0) /
+      filteredTips.reduce((acc, tip) => acc + Number(tip.market?.probability ?? 0), 0) /
       filteredTips.length;
     return avg * 100;
   }, [filteredTips]);
@@ -338,72 +337,38 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
       <LoadingState
         variant="spinner"
         minHeight="min-h-[7.75rem]"
-        label="Analyzing 80%+ EV+ legs & accumulators..."
+        label="Analyzing 80%+ legs & accumulators..."
       />
     );
   }
 
-  const renderThinSlateBanner = () => {
-    if (!slateDiagnostics?.isThinSlate) return null;
-    return (
-      <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 flex items-start gap-2.5">
-        <AlertTriangle className="w-4 h-4 text-theme-warning shrink-0 mt-0.5" />
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="text-xs font-semibold text-theme-main flex items-center gap-1.5 flex-wrap">
-            <span>Strict 80%+ Accuracy Guard Active</span>
-            {batchDate && (
-              <>
-                <span aria-hidden="true" className="text-theme-dim">·</span>
-                <span className="text-theme-sub font-normal tabular-nums">Slate {batchDate}</span>
-              </>
-            )}
-            <span aria-hidden="true" className="text-theme-dim">·</span>
-            <span className="text-theme-sub font-normal tabular-nums">
-              {slateDiagnostics.qualifiedFixtureCount}/{slateDiagnostics.totalUpcomingWithMelbetOdds} Melbet matches qualified
-            </span>
-          </div>
-          {slateDiagnostics.thinSlateMessage && (
-            <p className="text-xs text-theme-sub leading-relaxed">
-              {slateDiagnostics.thinSlateMessage}
-            </p>
-          )}
-        </div>
-      </div>
-    );
-  };
-
   if (tips.length === 0) {
     return (
-      <div className="space-y-3">
-        {renderThinSlateBanner()}
-        <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
-          <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
-            <SectionHeader
-              title="Featured 80%+ EV+ Accumulators"
-              icon={<Award className="w-4 h-4" />}
-              size="md"
-            />
-            <span className="text-xs font-medium text-theme-sub">
-              ≥80.0% Model Prob · 1.80x+ Accumulators · Melbet Odds
-            </span>
-          </div>
-          <div className="py-8 px-4 text-center space-y-1.5">
-            <p className="text-sm font-medium text-theme-main">
-              No upcoming fixtures currently clear the strict 80.0%+ model probability and EV+ filter.
-            </p>
-            <p className="text-xs text-theme-sub">
-              Weak or coin-flip edges are never padded into accumulators. Sync upcoming odds or run predictions to scan new fixtures.
-            </p>
-          </div>
-        </Card>
-      </div>
+      <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
+        <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
+          <SectionHeader
+            title="Featured 80%+ Accumulators"
+            icon={<Award className="w-4 h-4" />}
+            size="md"
+          />
+          <span className="text-xs font-medium text-theme-sub">
+            ≥80.0% Model Prob · All Leagues Excl. Volatile · Melbet Odds
+          </span>
+        </div>
+        <div className="py-8 px-4 text-center space-y-1.5">
+          <p className="text-sm font-medium text-theme-main">
+            No upcoming non-volatile fixtures currently clear the strict 80.0%+ model probability filter.
+          </p>
+          <p className="text-xs text-theme-sub">
+            Weak or coin-flip picks are never padded into accumulators. Sync upcoming odds or run predictions to scan new fixtures.
+          </p>
+        </div>
+      </Card>
     );
   }
 
   return (
     <div className="space-y-3">
-      {renderThinSlateBanner()}
-
       {/* 3-Tier Accumulator Builder */}
       {accumulators.length > 0 && (
         <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
@@ -415,7 +380,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                 size="md"
               />
               <span className="text-xs text-theme-sub tabular-nums">
-                ≥80.0% Calibrated Legs · Distinct Fixtures
+                ≥80.0% Model Prob · All Non-Volatile Leagues
                 {batchDate ? ` · ${batchDate}` : ''}
               </span>
             </div>
@@ -442,6 +407,10 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                     (s) => s.fixtureId === leg.fixtureId && s.marketKey === leg.marketKey
                   )
                 );
+              const avgTierProbPct =
+                acc.legs.length > 0
+                  ? (acc.legs.reduce((sum, l) => sum + l.modelProb, 0) / acc.legs.length) * 100
+                  : 0;
 
               return (
                 <div
@@ -485,11 +454,13 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
 
                         <div className="flex items-center gap-1.5 text-2xs text-theme-sub tabular-nums flex-wrap">
                           <span className="font-semibold text-theme-success">
-                            Avg +{(acc.avgEvEdge * 100).toFixed(1)}% EV
+                            Avg {avgTierProbPct.toFixed(1)}% Model
                           </span>
                           <span aria-hidden="true" className="text-theme-dim">·</span>
                           <span>
-                            Stake {(acc.recommendedStakeFraction * 100).toFixed(1)}% Kelly
+                            {acc.recommendedStakeFraction > 0
+                              ? `Stake ${(acc.recommendedStakeFraction * 100).toFixed(1)}% Kelly`
+                              : `Avg @${Math.pow(acc.totalOdds, 1 / Math.max(1, acc.legCount)).toFixed(2)}`}
                           </span>
                         </div>
 
@@ -521,7 +492,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                           Unavailable on this slate
                         </div>
                         <p className="text-2xs text-theme-sub leading-relaxed">
-                          {acc.unavailableReason || 'Insufficient 80%+ EV+ legs to hit target odds.'}
+                          {acc.unavailableReason || 'Insufficient 80%+ legs to hit target odds.'}
                         </p>
                       </div>
                     )}
@@ -589,7 +560,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
           onChange={setMarketFilter}
           variant="card"
           size="md"
-          ariaLabel="Filter featured EV+ tips by market"
+          ariaLabel="Filter featured tips by market"
           className="max-w-full flex-1 min-w-0"
         />
         {favorites.length > 0 && (
@@ -599,8 +570,8 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
             aria-pressed={favoritesOnly}
             title={
               favoritesOnly
-                ? 'Show EV+ tips from all leagues'
-                : 'Show EV+ tips only from favorite leagues'
+                ? 'Show featured tips from all leagues'
+                : 'Show featured tips only from favorite leagues'
             }
             className={`h-[2.125rem] px-3 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               favoritesOnly
@@ -626,14 +597,14 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
             <SectionHeader
               title={
                 activeTierFilter === 'ALL'
-                  ? 'Qualified 80%+ EV+ Legs'
+                  ? 'Qualified 80%+ Featured Legs'
                   : `${TIER_SHORT_LABELS[activeTierFilter].title} Legs (${TIER_SHORT_LABELS[activeTierFilter].band})`
               }
               icon={<Award className="w-4 h-4" />}
               size="md"
             />
             <span className="hidden sm:inline text-xs font-medium text-theme-sub tabular-nums">
-              Melbet Odds · Avg +{avgEvPercent.toFixed(1)}% EV
+              Melbet Odds · Avg {avgModelPercent.toFixed(1)}% Model
             </span>
           </div>
           <div className="flex items-center gap-2.5 text-sm tabular-nums flex-wrap">
@@ -688,7 +659,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
           {filteredTips.length === 0 ? (
             <div className="py-8 px-4 text-center space-y-2">
               <p className="text-sm text-theme-sub">
-                No strict 80%+ EV+ legs match the active filter combination.
+                No strict 80%+ legs match the active filter combination.
               </p>
               {(favoritesOnly || activeTierFilter !== 'ALL' || marketFilter !== 'ALL') && (
                 <button
@@ -715,7 +686,6 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                 fixture.timestamp
               );
               const probPercent = (market.probability * 100).toFixed(1);
-              const evPercent = ((tipItem.evEdge ?? market.evEdge ?? 0) * 100).toFixed(1);
               const fairOdds = tipItem.fairOdds ?? computeClientFallbackOdds(market.probability);
               const kellyPct = (
                 (tipItem.kellyStakeFraction ?? market.kellyStakeFraction ?? 0) * 100
@@ -725,7 +695,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                 tipItem.comboMarkets ??
                 comboMarketsByFixture[fixture.id] ??
                 []
-              ).filter((c) => (c.evEdge ?? c.market.evEdge ?? 0) > 0 && c.market.probability >= STRICT_MIN_PROBABILITY);
+              ).filter((c) => c.market.probability >= STRICT_MIN_PROBABILITY);
               const isLoadingCombos = Boolean(loadingCombosForFixture[fixture.id]);
               const activeComboSubFilter = comboSubFilters[tipKey] ?? 'ALL';
               const filteredComboOptions =
@@ -861,9 +831,9 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                               ? 'bg-theme-primary/15 text-theme-primary'
                               : 'bg-theme-subtle text-theme-sub hover:text-theme-main hover:bg-theme-card-elevated'
                           }`}
-                          title="Expand 80%+ EV+ combo bet options"
+                          title="Expand 80%+ combo bet options"
                         >
-                          <span>EV+ Combos{comboOptions.length > 0 ? ` (${comboOptions.length})` : ''}</span>
+                          <span>Combos{comboOptions.length > 0 ? ` (${comboOptions.length})` : ''}</span>
                         </button>
 
                         {onAddSelection && (
@@ -901,10 +871,10 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                       <div className="flex items-center gap-2 shrink-0 tabular-nums">
                         <div className="text-right">
                           <div className="text-lg font-bold text-theme-success leading-none tracking-[-0.015em]">
-                            +{evPercent}% EV
+                            {probPercent}%
                           </div>
-                          <div className="text-2xs font-semibold text-theme-main mt-0.5">
-                            {probPercent}% Model
+                          <div className="text-2xs font-medium text-theme-sub mt-0.5">
+                            @{odds.toFixed(2)} Melbet
                           </div>
                         </div>
                         <ChevronRight className="w-4 h-4 text-theme-sub group-hover:text-theme-primary transition-colors duration-150" />
@@ -912,7 +882,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                     </div>
                   </div>
 
-                  {/* Expandable 80%+ EV+ Combo Bet Options Accordion */}
+                  {/* Expandable 80%+ Combo Bet Options Accordion */}
                   <div
                     id={accordionId}
                     data-open={isExpanded ? 'true' : 'false'}
@@ -923,7 +893,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                       <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2 text-xs">
                           <span className="font-semibold text-theme-main">
-                            80%+ EV+ Combo Options
+                            80%+ Combo Options
                           </span>
                           <span aria-hidden="true" className="text-theme-dim">·</span>
                           <span className="text-theme-sub tabular-nums">
@@ -966,17 +936,16 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
 
                       {isLoadingCombos ? (
                         <div className="py-5 px-4 text-center text-xs text-theme-sub">
-                          Loading 80%+ EV+ combos...
+                          Loading 80%+ combos...
                         </div>
                       ) : filteredComboOptions.length === 0 ? (
                         <div className="py-5 px-4 text-center text-xs text-theme-sub">
-                          No combo markets meet strict ≥80.0% probability + EV+ for this match
+                          No combo markets meet strict ≥80.0% probability for this match
                         </div>
                       ) : (
                         <div className="px-3 pb-3 pt-1 grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-[22.5rem] overflow-y-auto overscroll-contain">
                           {filteredComboOptions.map((combo) => {
                             const comboProbPct = (combo.market.probability * 100).toFixed(1);
-                            const comboEvPct = ((combo.evEdge ?? combo.market.evEdge ?? 0) * 100).toFixed(1);
                             const isComboSelected = selectedSelections.some(
                               (s) => s.fixtureId === fixture.id && s.marketKey === combo.market.key
                             );
@@ -995,15 +964,11 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                                   </div>
                                   <div className="flex items-center gap-1.5 mt-0.5 text-2xs tabular-nums flex-wrap">
                                     <span className="font-bold text-theme-success">
-                                      +{comboEvPct}% EV
+                                      {comboProbPct}% Model
                                     </span>
                                     <span aria-hidden="true" className="text-theme-dim">·</span>
                                     <span className="font-semibold text-theme-primary">
-                                      @{combo.odds.toFixed(2)}
-                                    </span>
-                                    <span aria-hidden="true" className="text-theme-dim">·</span>
-                                    <span className="font-medium text-theme-sub">
-                                      {comboProbPct}% Model
+                                      Melbet @{combo.odds.toFixed(2)}
                                     </span>
                                   </div>
                                 </div>
