@@ -139,11 +139,11 @@ export class ClientCache {
   }
 
   public static async getCachedFeaturedTips(): Promise<CacheEntry<FeaturedTipsResponse> | null> {
-    return this.getEntry<FeaturedTipsResponse>('featured_tips');
+    return this.getEntry<FeaturedTipsResponse>('featured_tips_v2');
   }
 
   public static async setCachedFeaturedTips(data: FeaturedTipsResponse, etag?: string): Promise<void> {
-    await this.setEntry<FeaturedTipsResponse>('featured_tips', data, etag);
+    await this.setEntry<FeaturedTipsResponse>('featured_tips_v2', data, etag);
   }
 
   public static async getCachedLiveFixtures(key: string): Promise<CacheEntry<LiveFixturesResponse> | null> {

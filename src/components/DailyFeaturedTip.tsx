@@ -1,11 +1,22 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Award, ChevronRight, Star } from 'lucide-react';
 import {
-  FeaturedTipDTO,
+  AlertTriangle,
+  Award,
+  Check,
+  ChevronRight,
+  Layers,
+  ShieldCheck,
+  Star,
+} from 'lucide-react';
+import {
+  AccumulatorTier,
+  BetSelection,
+  FeaturedAccumulatorGroupDTO,
+  FeaturedSlateDiagnostics,
   FeaturedTipComboOptionDTO,
+  FeaturedTipDTO,
   Fixture,
   MarketOption,
-  BetSelection,
 } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
 import { EngineService } from '../services/engineService.js';
@@ -44,6 +55,8 @@ type FeaturedMarketCategory =
 
 type ComboSubFilter = 'ALL' | 'WIN_GOALS' | 'DC_GOALS' | 'BTTS_COMBOS';
 
+const STRICT_MIN_PROBABILITY = 0.80;
+
 const MARKET_CATEGORY_META: Array<{ id: Exclude<FeaturedMarketCategory, 'ALL'>; label: string }> = [
   { id: '1X2', label: '1X2' },
   { id: 'DOUBLE_CHANCE', label: 'Double Chance' },
@@ -60,6 +73,12 @@ const COMBO_SUBFILTER_META: Array<{ id: ComboSubFilter; label: string }> = [
   { id: 'DC_GOALS', label: 'DC & Goals' },
   { id: 'BTTS_COMBOS', label: 'BTTS Combos' },
 ];
+
+const TIER_SHORT_LABELS: Record<AccumulatorTier, { title: string; band: string }> = {
+  LOW: { title: 'Low Risk', band: '1.80x – 3.50x' },
+  MEDIUM: { title: 'Medium Target', band: '3.50x – 8.00x' },
+  MEGA: { title: 'Mega Value', band: '8.00x+' },
+};
 
 function getMarketCategory(key: MarketOption['key']): Exclude<FeaturedMarketCategory, 'ALL'> {
   if (key === 'HOME_WIN' || key === 'DRAW' || key === 'AWAY_WIN') return '1X2';
@@ -78,7 +97,7 @@ function getComboSubGroup(key: string): Exclude<ComboSubFilter, 'ALL'> {
 }
 
 function computeClientFallbackOdds(prob: number): number {
-  const raw = prob > 0 ? 1 / prob : 1.5;
+  const raw = prob > 0 ? 1 / prob : 1.25;
   return Number(Math.max(1.02, Math.min(50, raw)).toFixed(2));
 }
 
@@ -90,12 +109,16 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
   refreshKey = 0,
 }) => {
   const [tips, setTips] = useState<FeaturedTipDTO[]>([]);
+  const [accumulators, setAccumulators] = useState<FeaturedAccumulatorGroupDTO[]>([]);
+  const [slateDiagnostics, setSlateDiagnostics] = useState<FeaturedSlateDiagnostics | null>(null);
+  const [batchDate, setBatchDate] = useState<string>('');
   const [comboMarketsByFixture, setComboMarketsByFixture] = useState<Record<string, FeaturedTipComboOptionDTO[]>>({});
   const [loadingCombosForFixture, setLoadingCombosForFixture] = useState<Record<string, boolean>>({});
   const [expandedTipKeys, setExpandedTipKeys] = useState<Record<string, boolean>>({});
   const [comboSubFilters, setComboSubFilters] = useState<Record<string, ComboSubFilter>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [marketFilter, setMarketFilter] = useState<FeaturedMarketCategory>('ALL');
+  const [activeTierFilter, setActiveTierFilter] = useState<'ALL' | AccumulatorTier>('ALL');
   const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
   const favorites = useFavoriteLeagues();
   const hasLoadedRef = useRef<boolean>(false);
@@ -114,19 +137,14 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
             if (isDisallowedMarketKey(key)) return false;
             if (tip.convictionTier === 'SKIP') return false;
             const prob = Number(tip.market?.probability ?? 0);
-            const isTwoWayNonCombo =
-              key.startsWith('OVER_') ||
-              key.startsWith('UNDER_') ||
-              key.startsWith('BTTS_') ||
-              key.startsWith('DOUBLE_CHANCE_') ||
-              key.startsWith('HOME_') ||
-              key.startsWith('AWAY_') ||
-              key.startsWith('MULTIGOALS_');
-            if (prob < (isTwoWayNonCombo ? 0.55 : 0.45)) return false;
+            if (!Number.isFinite(prob) || prob < STRICT_MIN_PROBABILITY) return false;
             const ev = Number(tip.evEdge ?? tip.market?.evEdge ?? 0);
-            return Number.isFinite(ev) && ev > 0 && tip.hasScrapedOdds && tip.odds > 1.01;
+            return Number.isFinite(ev) && ev > 0 && tip.hasScrapedOdds && tip.odds >= 1.05;
           });
           setTips(sanitizedTips);
+          setAccumulators(Array.isArray(res.accumulators) ? res.accumulators : []);
+          setSlateDiagnostics(res.slateDiagnostics ?? null);
+          setBatchDate(res.batchDate || res.slateDiagnostics?.batchDate || '');
           if (res.comboMarketsByFixture) {
             setComboMarketsByFixture(res.comboMarketsByFixture);
           }
@@ -159,12 +177,12 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
               (m) =>
                 m.key.startsWith('COMBO_') &&
                 !isDisallowedMarketKey(m.key) &&
-                m.probability >= 0.45 &&
+                m.probability >= STRICT_MIN_PROBABILITY &&
                 m.isPositiveEV === true &&
                 typeof m.evEdge === 'number' &&
                 m.evEdge > 0 &&
                 typeof m.marketOdds === 'number' &&
-                m.marketOdds > 1.01
+                m.marketOdds >= 1.05
             )
             .map((m) => ({
               market: m,
@@ -195,6 +213,22 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
     }
   };
 
+  const activeTierFixtureIds = useMemo(() => {
+    if (activeTierFilter === 'ALL') return null;
+    const targetAcc = accumulators.find((a) => a.tier === activeTierFilter && a.available);
+    if (!targetAcc) return new Set<string>();
+    return new Set(targetAcc.legs.map((l) => l.fixtureId));
+  }, [activeTierFilter, accumulators]);
+
+  useEffect(() => {
+    if (
+      activeTierFilter !== 'ALL' &&
+      !accumulators.some((a) => a.tier === activeTierFilter && a.available)
+    ) {
+      setActiveTierFilter('ALL');
+    }
+  }, [activeTierFilter, accumulators]);
+
   const availableMarketTabs = useMemo<SegmentedTabItem<FeaturedMarketCategory>[]>(() => {
     const counts: Record<Exclude<FeaturedMarketCategory, 'ALL'>, number> = {
       '1X2': 0,
@@ -211,7 +245,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
     }
 
     const tabs: SegmentedTabItem<FeaturedMarketCategory>[] = [
-      { id: 'ALL', label: 'All EV+', count: tips.length },
+      { id: 'ALL', label: 'All 80%+ EV+', count: tips.length },
     ];
 
     for (const meta of MARKET_CATEGORY_META) {
@@ -252,6 +286,10 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
         ? tips
         : tips.filter((tip) => getMarketCategory(tip.market.key) === marketFilter);
 
+    if (activeTierFixtureIds) {
+      base = base.filter((tip) => activeTierFixtureIds.has(tip.fixture.id));
+    }
+
     if (favoritesOnly && favorites.length > 0) {
       base = base.filter((tip) =>
         isLeagueFavorited(tip.fixture.league, tip.fixture.leagueName, favorites)
@@ -269,7 +307,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
       }
     }
     return [...favList, ...restList];
-  }, [tips, marketFilter, favoritesOnly, favorites]);
+  }, [tips, marketFilter, activeTierFixtureIds, favoritesOnly, favorites]);
 
   const uniqueMatchComboTips = useMemo(() => {
     const seen = new Set<string>();
@@ -289,36 +327,260 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
 
   const avgEvPercent = useMemo(() => {
     if (filteredTips.length === 0) return 0;
-    const avg = filteredTips.reduce((acc, tip) => acc + (tip.evEdge ?? tip.market.evEdge ?? 0), 0) / filteredTips.length;
+    const avg =
+      filteredTips.reduce((acc, tip) => acc + (tip.evEdge ?? tip.market.evEdge ?? 0), 0) /
+      filteredTips.length;
     return avg * 100;
   }, [filteredTips]);
 
   if (isLoading) {
-    return <LoadingState variant="spinner" minHeight="min-h-[7.75rem]" label="Scanning EV+ edges..." />;
+    return (
+      <LoadingState
+        variant="spinner"
+        minHeight="min-h-[7.75rem]"
+        label="Analyzing 80%+ EV+ legs & accumulators..."
+      />
+    );
   }
+
+  const renderThinSlateBanner = () => {
+    if (!slateDiagnostics?.isThinSlate) return null;
+    return (
+      <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 flex items-start gap-2.5">
+        <AlertTriangle className="w-4 h-4 text-theme-warning shrink-0 mt-0.5" />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="text-xs font-semibold text-theme-main flex items-center gap-1.5 flex-wrap">
+            <span>Strict 80%+ Accuracy Guard Active</span>
+            {batchDate && (
+              <>
+                <span aria-hidden="true" className="text-theme-dim">·</span>
+                <span className="text-theme-sub font-normal tabular-nums">Slate {batchDate}</span>
+              </>
+            )}
+            <span aria-hidden="true" className="text-theme-dim">·</span>
+            <span className="text-theme-sub font-normal tabular-nums">
+              {slateDiagnostics.qualifiedFixtureCount}/{slateDiagnostics.totalUpcomingWithMelbetOdds} Melbet matches qualified
+            </span>
+          </div>
+          {slateDiagnostics.thinSlateMessage && (
+            <p className="text-xs text-theme-sub leading-relaxed">
+              {slateDiagnostics.thinSlateMessage}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   if (tips.length === 0) {
     return (
-      <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
-        <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
-          <SectionHeader
-            title="Featured EV+ Tips"
-            icon={<Award className="w-4 h-4" />}
-            size="md"
-          />
-          <span className="text-xs font-medium text-theme-sub">
-            Positive Expected Value · Melbet Odds
-          </span>
-        </div>
-        <div className="py-8 px-4 text-center text-sm text-theme-sub">
-          No EV+ bet predictions currently exceed the value threshold against live Melbet odds.
-        </div>
-      </Card>
+      <div className="space-y-3">
+        {renderThinSlateBanner()}
+        <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
+          <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
+            <SectionHeader
+              title="Featured 80%+ EV+ Accumulators"
+              icon={<Award className="w-4 h-4" />}
+              size="md"
+            />
+            <span className="text-xs font-medium text-theme-sub">
+              ≥80.0% Model Prob · 1.80x+ Accumulators · Melbet Odds
+            </span>
+          </div>
+          <div className="py-8 px-4 text-center space-y-1.5">
+            <p className="text-sm font-medium text-theme-main">
+              No upcoming fixtures currently clear the strict 80.0%+ model probability and EV+ filter.
+            </p>
+            <p className="text-xs text-theme-sub">
+              Weak or coin-flip edges are never padded into accumulators. Sync upcoming odds or run predictions to scan new fixtures.
+            </p>
+          </div>
+        </Card>
+      </div>
     );
   }
 
   return (
     <div className="space-y-3">
+      {renderThinSlateBanner()}
+
+      {/* 3-Tier Accumulator Builder */}
+      {accumulators.length > 0 && (
+        <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
+          <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated border-b border-theme-subdued flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              <SectionHeader
+                title="Accumulator Builder"
+                icon={<Layers className="w-4 h-4" />}
+                size="md"
+              />
+              <span className="text-xs text-theme-sub tabular-nums">
+                ≥80.0% Calibrated Legs · Distinct Fixtures
+                {batchDate ? ` · ${batchDate}` : ''}
+              </span>
+            </div>
+            {activeTierFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setActiveTierFilter('ALL')}
+                className="text-xs font-semibold text-theme-primary hover:underline cursor-pointer"
+              >
+                Show All {tips.length} Qualified Legs
+              </button>
+            )}
+          </div>
+
+          <div className="p-3 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            {accumulators.map((acc) => {
+              const meta = TIER_SHORT_LABELS[acc.tier];
+              const isTierFiltering = activeTierFilter === acc.tier;
+              const allTierLegsInSlip =
+                acc.available &&
+                acc.legs.length > 0 &&
+                acc.legs.every((leg) =>
+                  selectedSelections.some(
+                    (s) => s.fixtureId === leg.fixtureId && s.marketKey === leg.marketKey
+                  )
+                );
+
+              return (
+                <div
+                  key={acc.id}
+                  className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-colors duration-150 ${
+                    !acc.available
+                      ? 'bg-theme-subtle/40 border-theme-subdued opacity-80'
+                      : isTierFiltering
+                      ? 'bg-theme-card-elevated border-theme-primary'
+                      : 'bg-theme-card border-theme-subdued hover:bg-theme-card-elevated'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <ShieldCheck
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            acc.available ? 'text-theme-primary' : 'text-theme-dim'
+                          }`}
+                        />
+                        <span className="text-xs font-semibold text-theme-main truncate">
+                          {meta.title}
+                        </span>
+                      </div>
+                      <span className="text-2xs font-medium text-theme-sub tabular-nums shrink-0">
+                        {meta.band}
+                      </span>
+                    </div>
+
+                    {acc.available ? (
+                      <>
+                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                          <span className="text-xl font-bold text-theme-primary leading-none tracking-[-0.02em]">
+                            {acc.totalOdds.toFixed(2)}x
+                          </span>
+                          <span className="text-2xs font-medium text-theme-sub">
+                            {acc.legCount} {acc.legCount === 1 ? 'leg' : 'legs'} ·{' '}
+                            {(acc.combinedProb * 100).toFixed(1)}% slip prob
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 text-2xs text-theme-sub tabular-nums flex-wrap">
+                          <span className="font-semibold text-theme-success">
+                            Avg +{(acc.avgEvEdge * 100).toFixed(1)}% EV
+                          </span>
+                          <span aria-hidden="true" className="text-theme-dim">·</span>
+                          <span>
+                            Stake {(acc.recommendedStakeFraction * 100).toFixed(1)}% Kelly
+                          </span>
+                        </div>
+
+                        <div className="pt-1 space-y-0.5 text-2xs text-theme-sub">
+                          {acc.legs.slice(0, 3).map((leg) => (
+                            <div
+                              key={leg.legId}
+                              className="flex items-center justify-between gap-2 truncate tabular-nums"
+                            >
+                              <span className="truncate text-theme-main">
+                                {leg.homeTeam} vs {leg.awayTeam}
+                              </span>
+                              <span className="shrink-0 font-semibold text-theme-primary">
+                                @{leg.melbetOdds.toFixed(2)}
+                              </span>
+                            </div>
+                          ))}
+                          {acc.legs.length > 3 && (
+                            <div className="text-2xs text-theme-dim">
+                              +{acc.legs.length - 3} more high-confidence{' '}
+                              {acc.legs.length - 3 === 1 ? 'leg' : 'legs'}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="py-1 space-y-1">
+                        <div className="text-sm font-semibold text-theme-dim">
+                          Unavailable on this slate
+                        </div>
+                        <p className="text-2xs text-theme-sub leading-relaxed">
+                          {acc.unavailableReason || 'Insufficient 80%+ EV+ legs to hit target odds.'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {acc.available && (
+                    <div className="flex items-center gap-1.5 pt-1 border-t border-theme-subdued">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveTierFilter((prev) => (prev === acc.tier ? 'ALL' : acc.tier))
+                        }
+                        className={`h-[1.75rem] px-2.5 rounded-lg text-2xs font-semibold transition-colors duration-150 cursor-pointer flex-1 truncate ${
+                          isTierFiltering
+                            ? 'bg-theme-primary/15 text-theme-primary'
+                            : 'bg-theme-subtle text-theme-sub hover:text-theme-main'
+                        }`}
+                      >
+                        {isTierFiltering ? 'Showing Legs' : `Filter (${acc.legCount})`}
+                      </button>
+
+                      {onAddCombo && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAddCombo(
+                              acc.legs.map((leg) => ({
+                                fixtureId: leg.fixtureId,
+                                homeTeam: leg.homeTeam,
+                                awayTeam: leg.awayTeam,
+                                leagueName: leg.leagueName,
+                                marketKey: String(leg.marketKey),
+                                marketName: leg.marketName,
+                                odds: Number(leg.melbetOdds.toFixed(2)),
+                                matchDate: leg.matchDate,
+                                kickOffTime: leg.kickOffTime,
+                                timestamp: leg.timestamp,
+                              }))
+                            )
+                          }
+                          className={`h-[1.75rem] px-2.5 rounded-lg text-2xs font-semibold inline-flex items-center justify-center gap-1 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap ${
+                            allTierLegsInSlip
+                              ? 'bg-theme-primary text-theme-primary-text'
+                              : 'bg-theme-primary/15 text-theme-primary hover:bg-theme-primary hover:text-theme-primary-text'
+                          }`}
+                        >
+                          {allTierLegsInSlip && <Check className="w-3 h-3" />}
+                          <span>{allTierLegsInSlip ? 'In Slip' : 'Add Slip'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
       {/* Top Market Filter + Favorites Toggle */}
       <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
         <SegmentedTabs<FeaturedMarketCategory>
@@ -335,7 +597,11 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
             type="button"
             onClick={() => setFavoritesOnly((prev) => !prev)}
             aria-pressed={favoritesOnly}
-            title={favoritesOnly ? 'Show EV+ tips from all leagues' : 'Show EV+ tips only from favorite leagues'}
+            title={
+              favoritesOnly
+                ? 'Show EV+ tips from all leagues'
+                : 'Show EV+ tips only from favorite leagues'
+            }
             className={`h-[2.125rem] px-3 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 inline-flex items-center gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
               favoritesOnly
                 ? 'bg-theme-primary text-theme-primary-text border-transparent font-semibold'
@@ -358,24 +624,25 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
         <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             <SectionHeader
-              title="Featured EV+ Tips"
+              title={
+                activeTierFilter === 'ALL'
+                  ? 'Qualified 80%+ EV+ Legs'
+                  : `${TIER_SHORT_LABELS[activeTierFilter].title} Legs (${TIER_SHORT_LABELS[activeTierFilter].band})`
+              }
               icon={<Award className="w-4 h-4" />}
               size="md"
             />
-            <span className="hidden sm:inline text-xs font-medium text-theme-sub">
+            <span className="hidden sm:inline text-xs font-medium text-theme-sub tabular-nums">
               Melbet Odds · Avg +{avgEvPercent.toFixed(1)}% EV
             </span>
           </div>
           <div className="flex items-center gap-2.5 text-sm tabular-nums flex-wrap">
             <div className="flex items-center gap-1.5">
-              <span className="text-theme-sub font-medium">Total Odds:</span>
+              <span className="text-theme-sub font-medium">Combined Odds:</span>
               <span className="font-bold text-theme-primary">{filteredTotalOdds.toFixed(2)}x</span>
               <span aria-hidden="true" className="text-theme-dim">·</span>
               <span className="text-xs text-theme-sub font-medium">
-                {filteredTips.length} {filteredTips.length === 1 ? 'EV+ bet' : 'EV+ bets'}
-                {uniqueMatchComboTips.length !== filteredTips.length
-                  ? ` (${uniqueMatchComboTips.length} matches)`
-                  : ''}
+                {filteredTips.length} {filteredTips.length === 1 ? 'leg' : 'legs'}
               </span>
             </div>
             {onAddCombo && uniqueMatchComboTips.length > 0 && (() => {
@@ -408,7 +675,9 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                       : 'bg-theme-primary/15 text-theme-primary hover:bg-theme-primary hover:text-theme-primary-text'
                   }`}
                 >
-                  <span>{allInSlip ? 'Combo in Slip' : `Add ${uniqueMatchComboTips.length}-Fold Combo`}</span>
+                  <span>
+                    {allInSlip ? 'Combo in Slip' : `Add ${uniqueMatchComboTips.length}-Fold Combo`}
+                  </span>
                 </button>
               );
             })()}
@@ -419,223 +688,246 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
           {filteredTips.length === 0 ? (
             <div className="py-8 px-4 text-center space-y-2">
               <p className="text-sm text-theme-sub">
-                No EV+ predictions currently match your favorite leagues filter.
+                No strict 80%+ EV+ legs match the active filter combination.
               </p>
-              {favoritesOnly && (
+              {(favoritesOnly || activeTierFilter !== 'ALL' || marketFilter !== 'ALL') && (
                 <button
                   type="button"
-                  onClick={() => setFavoritesOnly(false)}
+                  onClick={() => {
+                    setFavoritesOnly(false);
+                    setActiveTierFilter('ALL');
+                    setMarketFilter('ALL');
+                  }}
                   className="text-xs font-semibold text-theme-primary hover:underline cursor-pointer rounded-lg px-2.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 >
-                  Show All EV+ Tips
+                  Reset Filters
                 </button>
               )}
             </div>
           ) : (
-          filteredTips.map((tipItem) => {
-            const { fixture, market, odds } = tipItem;
-            const tipKey = `${fixture.id}_${market.key}`;
-            const accordionId = `tip-combos-${tipKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-            const { timeStr } = formatMatchDateTime(fixture.matchDate, fixture.kickOffTime, fixture.timestamp);
-            const probPercent = (market.probability * 100).toFixed(1);
-            const evPercent = ((tipItem.evEdge ?? market.evEdge ?? 0) * 100).toFixed(1);
-            const fairOdds = tipItem.fairOdds ?? computeClientFallbackOdds(market.probability);
-            const kellyPct = ((tipItem.kellyStakeFraction ?? market.kellyStakeFraction ?? 0) * 100).toFixed(1);
-            const isExpanded = Boolean(expandedTipKeys[tipKey]);
-            const comboOptions = (tipItem.comboMarkets ?? comboMarketsByFixture[fixture.id] ?? []).filter(
-              (c) => (c.evEdge ?? c.market.evEdge ?? 0) > 0
-            );
-            const isLoadingCombos = Boolean(loadingCombosForFixture[fixture.id]);
-            const activeComboSubFilter = comboSubFilters[tipKey] ?? 'ALL';
-            const filteredComboOptions =
-              activeComboSubFilter === 'ALL'
-                ? comboOptions
-                : comboOptions.filter((c) => getComboSubGroup(c.market.key) === activeComboSubFilter);
-            const isTipSelected = selectedSelections.some(
-              (s) => s.fixtureId === fixture.id && s.marketKey === market.key
-            );
-            const isFavLeague = isLeagueFavorited(fixture.league, fixture.leagueName, favorites);
+            filteredTips.map((tipItem) => {
+              const { fixture, market, odds } = tipItem;
+              const tipKey = `${fixture.id}_${market.key}`;
+              const accordionId = `tip-combos-${tipKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+              const { timeStr } = formatMatchDateTime(
+                fixture.matchDate,
+                fixture.kickOffTime,
+                fixture.timestamp
+              );
+              const probPercent = (market.probability * 100).toFixed(1);
+              const evPercent = ((tipItem.evEdge ?? market.evEdge ?? 0) * 100).toFixed(1);
+              const fairOdds = tipItem.fairOdds ?? computeClientFallbackOdds(market.probability);
+              const kellyPct = (
+                (tipItem.kellyStakeFraction ?? market.kellyStakeFraction ?? 0) * 100
+              ).toFixed(1);
+              const isExpanded = Boolean(expandedTipKeys[tipKey]);
+              const comboOptions = (
+                tipItem.comboMarkets ??
+                comboMarketsByFixture[fixture.id] ??
+                []
+              ).filter((c) => (c.evEdge ?? c.market.evEdge ?? 0) > 0 && c.market.probability >= STRICT_MIN_PROBABILITY);
+              const isLoadingCombos = Boolean(loadingCombosForFixture[fixture.id]);
+              const activeComboSubFilter = comboSubFilters[tipKey] ?? 'ALL';
+              const filteredComboOptions =
+                activeComboSubFilter === 'ALL'
+                  ? comboOptions
+                  : comboOptions.filter((c) => getComboSubGroup(c.market.key) === activeComboSubFilter);
+              const isTipSelected = selectedSelections.some(
+                (s) => s.fixtureId === fixture.id && s.marketKey === market.key
+              );
+              const isFavLeague = isLeagueFavorited(fixture.league, fixture.leagueName, favorites);
+              const tierNames = (tipItem.tiers || []).join(' · ');
 
-            return (
-              <div key={tipKey} className="bg-theme-card">
-                {/* Tip Header Row */}
-                <div className="min-h-[3.625rem] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-theme-card-elevated transition-colors group">
-                  <div className="flex-1 min-w-0 flex items-start gap-2">
-                    <FavoriteStarButton
-                      size="xs"
-                      className="-ml-1 mt-0.5"
-                      isFavorite={isFavLeague}
-                      label={fixture.leagueName}
-                      onToggle={() =>
-                        toggleFavoriteLeague({
-                          code: fixture.league,
-                          name: fixture.leagueName,
-                        })
-                      }
-                    />
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => onSelectDetail && onSelectDetail(fixture)}
-                      onKeyDown={(e) => {
-                        if ((e.key === 'Enter' || e.key === ' ') && onSelectDetail) {
-                          e.preventDefault();
-                          onSelectDetail(fixture);
+              return (
+                <div key={tipKey} className="bg-theme-card">
+                  <div className="min-h-[3.625rem] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-theme-card-elevated transition-colors group">
+                    <div className="flex-1 min-w-0 flex items-start gap-2">
+                      <FavoriteStarButton
+                        size="xs"
+                        className="-ml-1 mt-0.5"
+                        isFavorite={isFavLeague}
+                        label={fixture.leagueName}
+                        onToggle={() =>
+                          toggleFavoriteLeague({
+                            code: fixture.league,
+                            name: fixture.leagueName,
+                          })
                         }
-                      }}
-                      className="flex-1 min-w-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                    >
-                      <div className="flex items-center gap-1.5 text-xs text-theme-sub flex-wrap">
-                        <span className="truncate font-medium">{fixture.leagueName}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums shrink-0 font-normal">{timeStr}</span>
-                      {tipItem.leagueAccuracy !== undefined && (
-                        <>
+                      />
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onSelectDetail && onSelectDetail(fixture)}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && onSelectDetail) {
+                            e.preventDefault();
+                            onSelectDetail(fixture);
+                          }
+                        }}
+                        className="flex-1 min-w-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                      >
+                        <div className="flex items-center gap-1.5 text-xs text-theme-sub flex-wrap">
+                          <span className="truncate font-medium">{fixture.leagueName}</span>
                           <span aria-hidden="true">·</span>
-                          <span
-                            className="tabular-nums font-medium text-theme-sub"
-                            title={`Historical prediction model accuracy for ${fixture.leagueName}: ${tipItem.leagueAccuracy}% (${tipItem.leagueWonMatches ?? 0} won / ${tipItem.leagueSettledMatches ?? 0} settled)`}
-                          >
-                            {tipItem.leagueAccuracy.toFixed(0)}% League Acc{tipItem.leagueSettledMatches ? ` (${tipItem.leagueSettledMatches})` : ''}
+                          <span className="tabular-nums shrink-0 font-normal">{timeStr}</span>
+                          {tipItem.leagueAccuracy !== undefined && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className="tabular-nums font-medium text-theme-sub"
+                                title={`Historical prediction model accuracy for ${fixture.leagueName}: ${tipItem.leagueAccuracy}% (${tipItem.leagueWonMatches ?? 0} won / ${tipItem.leagueSettledMatches ?? 0} settled)`}
+                              >
+                                {tipItem.leagueAccuracy.toFixed(0)}% League Acc
+                                {tipItem.leagueSettledMatches ? ` (${tipItem.leagueSettledMatches})` : ''}
+                              </span>
+                            </>
+                          )}
+                          {(tipItem.convictionTier === 'ELITE' || tipItem.convictionTier === 'HIGH') && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={`font-semibold ${
+                                  tipItem.convictionTier === 'ELITE'
+                                    ? 'text-theme-primary'
+                                    : 'text-theme-success'
+                                }`}
+                              >
+                                {tipItem.convictionTier === 'ELITE' ? 'Elite Match' : 'High Conf.'}
+                              </span>
+                            </>
+                          )}
+                          {tierNames && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-semibold text-theme-primary">{tierNames}</span>
+                            </>
+                          )}
+                        </div>
+
+                        <div className="text-base font-semibold text-theme-main truncate mt-0.5 tracking-[-0.01em] group-hover:text-theme-primary transition-colors">
+                          {fixture.homeTeam}{' '}
+                          <span className="text-theme-sub font-normal">vs</span>{' '}
+                          {fixture.awayTeam}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 mt-1 text-sm tabular-nums flex-wrap">
+                          <span className="font-semibold text-theme-model-pick">{market.name}</span>
+                          <span aria-hidden="true" className="text-theme-dim">·</span>
+                          <span className="text-theme-primary font-semibold">
+                            Melbet @{odds.toFixed(2)}
                           </span>
-                        </>
-                      )}
-                      {(tipItem.convictionTier === 'ELITE' || tipItem.convictionTier === 'HIGH') && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span
-                            className={`font-semibold ${
-                              tipItem.convictionTier === 'ELITE' ? 'text-theme-primary' : 'text-theme-success'
-                            }`}
-                          >
-                            {tipItem.convictionTier === 'ELITE' ? 'Elite Match' : 'High Conf.'}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    <div className="text-base font-semibold text-theme-main truncate mt-0.5 tracking-[-0.01em] group-hover:text-theme-primary transition-colors">
-                      {fixture.homeTeam} <span className="text-theme-sub font-normal">vs</span> {fixture.awayTeam}
-                    </div>
-                    <div className="flex items-center gap-1.5 mt-1 text-sm tabular-nums flex-wrap">
-                      <span className="font-semibold text-theme-model-pick">
-                        {market.name}
-                      </span>
-                      <span aria-hidden="true" className="text-theme-dim">·</span>
-                      <span className="text-theme-primary font-semibold">
-                        Melbet @{odds.toFixed(2)}
-                      </span>
-                      <span aria-hidden="true" className="text-theme-dim">·</span>
-                      <span className="text-xs text-theme-sub font-medium">
-                        Fair @{fairOdds.toFixed(2)}
-                      </span>
-                      {Number(kellyPct) > 0 && (
-                        <>
                           <span aria-hidden="true" className="text-theme-dim">·</span>
                           <span className="text-xs text-theme-sub font-medium">
-                            Kelly {kellyPct}%
+                            Fair @{fairOdds.toFixed(2)}
                           </span>
-                        </>
-                      )}
-                      {tipItem.steamDelta !== undefined && Math.abs(tipItem.steamDelta) >= 0.015 && (
-                        <>
-                          <span aria-hidden="true" className="text-theme-dim">·</span>
-                          <span
-                            className={`text-xs font-medium ${
-                              tipItem.steamDelta > 0 ? 'text-theme-success' : 'text-theme-dim'
-                            }`}
-                            title="Melbet implied probability change since opening line"
-                          >
-                            Steam {tipItem.steamDelta > 0 ? '+' : ''}
-                            {(tipItem.steamDelta * 100).toFixed(1)}%
-                          </span>
-                        </>
-                      )}
+                          {Number(kellyPct) > 0 && (
+                            <>
+                              <span aria-hidden="true" className="text-theme-dim">·</span>
+                              <span className="text-xs text-theme-sub font-medium">
+                                Kelly {kellyPct}%
+                              </span>
+                            </>
+                          )}
+                          {tipItem.steamDelta !== undefined && Math.abs(tipItem.steamDelta) >= 0.015 && (
+                            <>
+                              <span aria-hidden="true" className="text-theme-dim">·</span>
+                              <span
+                                className={`text-xs font-medium ${
+                                  tipItem.steamDelta > 0 ? 'text-theme-success' : 'text-theme-dim'
+                                }`}
+                                title="Melbet implied probability change since opening line"
+                              >
+                                Steam {tipItem.steamDelta > 0 ? '+' : ''}
+                                {(tipItem.steamDelta * 100).toFixed(1)}%
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 flex-wrap">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleTipAccordion(tipKey, fixture, comboOptions);
-                        }}
-                        aria-expanded={isExpanded}
-                        aria-controls={accordionId}
-                        className={`h-[1.875rem] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
-                          isExpanded
-                            ? 'bg-theme-primary/15 text-theme-primary'
-                            : 'bg-theme-subtle text-theme-sub hover:text-theme-main hover:bg-theme-card-elevated'
-                        }`}
-                        title="Expand EV+ combo bet options"
-                      >
-                        <span>EV+ Combos{comboOptions.length > 0 ? ` (${comboOptions.length})` : ''}</span>
-                      </button>
-
-                      {onAddSelection && (
+                    <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 flex-wrap">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onAddSelection({
-                              fixtureId: fixture.id,
-                              homeTeam: fixture.homeTeam,
-                              awayTeam: fixture.awayTeam,
-                              leagueName: fixture.leagueName,
-                              marketKey: market.key,
-                              marketName: market.name,
-                              odds: Number(odds.toFixed(2)),
-                              matchDate: fixture.matchDate,
-                              kickOffTime: fixture.kickOffTime,
-                              timestamp: fixture.timestamp,
-                              score: fixture.score,
-                            });
+                            toggleTipAccordion(tipKey, fixture, comboOptions);
                           }}
+                          aria-expanded={isExpanded}
+                          aria-controls={accordionId}
                           className={`h-[1.875rem] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
-                            isTipSelected
-                              ? 'bg-theme-primary text-theme-primary-text'
-                              : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/10 hover:text-theme-primary'
+                            isExpanded
+                              ? 'bg-theme-primary/15 text-theme-primary'
+                              : 'bg-theme-subtle text-theme-sub hover:text-theme-main hover:bg-theme-card-elevated'
                           }`}
-                          title="Add to Bet Slip"
-                          aria-label="Add to Bet Slip"
+                          title="Expand 80%+ EV+ combo bet options"
                         >
-                          <span>{isTipSelected ? 'Added' : '+ Slip'}</span>
+                          <span>EV+ Combos{comboOptions.length > 0 ? ` (${comboOptions.length})` : ''}</span>
                         </button>
-                      )}
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                      <div className="text-right">
-                        <div className="text-lg font-bold text-theme-success leading-none tracking-[-0.015em]">
-                          +{evPercent}% EV
-                        </div>
-                        <div className="text-2xs font-medium text-theme-sub mt-0.5">
-                          {probPercent}% Model
-                        </div>
+                        {onAddSelection && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAddSelection({
+                                fixtureId: fixture.id,
+                                homeTeam: fixture.homeTeam,
+                                awayTeam: fixture.awayTeam,
+                                leagueName: fixture.leagueName,
+                                marketKey: market.key,
+                                marketName: market.name,
+                                odds: Number(odds.toFixed(2)),
+                                matchDate: fixture.matchDate,
+                                kickOffTime: fixture.kickOffTime,
+                                timestamp: fixture.timestamp,
+                                score: fixture.score,
+                              });
+                            }}
+                            className={`h-[1.875rem] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent whitespace-nowrap ${
+                              isTipSelected
+                                ? 'bg-theme-primary text-theme-primary-text'
+                                : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/10 hover:text-theme-primary'
+                            }`}
+                            title="Add to Bet Slip"
+                            aria-label="Add to Bet Slip"
+                          >
+                            <span>{isTipSelected ? 'Added' : '+ Slip'}</span>
+                          </button>
+                        )}
                       </div>
-                      <ChevronRight className="w-4 h-4 text-theme-sub group-hover:text-theme-primary transition-colors duration-150" />
+
+                      <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                        <div className="text-right">
+                          <div className="text-lg font-bold text-theme-success leading-none tracking-[-0.015em]">
+                            +{evPercent}% EV
+                          </div>
+                          <div className="text-2xs font-semibold text-theme-main mt-0.5">
+                            {probPercent}% Model
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-theme-sub group-hover:text-theme-primary transition-colors duration-150" />
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Expandable EV+ Combo Bet Options Accordion */}
-                <div
-                  id={accordionId}
-                  data-open={isExpanded ? 'true' : 'false'}
-                  aria-hidden={!isExpanded}
-                  className="accordion-grid bg-theme-subtle/40"
-                >
-                  <div className="accordion-inner">
-                    <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 flex-wrap">
+                  {/* Expandable 80%+ EV+ Combo Bet Options Accordion */}
+                  <div
+                    id={accordionId}
+                    data-open={isExpanded ? 'true' : 'false'}
+                    aria-hidden={!isExpanded}
+                    className="accordion-grid bg-theme-subtle/40"
+                  >
+                    <div className="accordion-inner">
+                      <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2 text-xs">
                           <span className="font-semibold text-theme-main">
-                            EV+ Combo Bet Options
+                            80%+ EV+ Combo Options
                           </span>
                           <span aria-hidden="true" className="text-theme-dim">·</span>
                           <span className="text-theme-sub tabular-nums">
-                            {comboOptions.length} EV+ markets
+                            {comboOptions.length} qualifying markets
                           </span>
                         </div>
 
@@ -674,11 +966,11 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
 
                       {isLoadingCombos ? (
                         <div className="py-5 px-4 text-center text-xs text-theme-sub">
-                          Loading EV+ combos...
+                          Loading 80%+ EV+ combos...
                         </div>
                       ) : filteredComboOptions.length === 0 ? (
                         <div className="py-5 px-4 text-center text-xs text-theme-sub">
-                          No EV+ combo markets for this match
+                          No combo markets meet strict ≥80.0% probability + EV+ for this match
                         </div>
                       ) : (
                         <div className="px-3 pb-3 pt-1 grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-[22.5rem] overflow-y-auto overscroll-contain">
@@ -695,7 +987,10 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                                 className="rounded-xl bg-theme-card hover:bg-theme-card-elevated px-3 py-2 flex items-center justify-between gap-2.5 transition-colors"
                               >
                                 <div className="min-w-0 flex-1">
-                                  <div className="text-xs font-semibold text-theme-main truncate" title={combo.market.name}>
+                                  <div
+                                    className="text-xs font-semibold text-theme-main truncate"
+                                    title={combo.market.name}
+                                  >
                                     {combo.market.name}
                                   </div>
                                   <div className="flex items-center gap-1.5 mt-0.5 text-2xs tabular-nums flex-wrap">
@@ -736,7 +1031,9 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                                         ? 'bg-theme-primary text-theme-primary-text'
                                         : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15 hover:text-theme-primary'
                                     }`}
-                                    aria-label={`${isComboSelected ? 'Remove' : 'Add'} ${combo.market.name} to Bet Slip`}
+                                    aria-label={`${
+                                      isComboSelected ? 'Remove' : 'Add'
+                                    } ${combo.market.name} to Bet Slip`}
                                   >
                                     <span>{isComboSelected ? 'Added' : '+ Slip'}</span>
                                   </button>
@@ -745,17 +1042,15 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                             );
                           })}
                         </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })
           )}
         </div>
       </Card>
     </div>
   );
 });
-
-

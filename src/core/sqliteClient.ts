@@ -199,6 +199,8 @@ const RECOVERY_TABLES = [
   'league_volatility',
   'model_backtests',
   'bets',
+  'featured_tip_legs',
+  'featured_accumulators',
 ];
 
 function createRawDbInstance(): Database.Database {
@@ -761,6 +763,70 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_bets_status ON bets(status);
     CREATE INDEX IF NOT EXISTS idx_bets_placed ON bets(placed_at DESC);
+
+    -- FEATURED EV+ LEGS & ACCUMULATOR SNAPSHOTS
+    CREATE TABLE IF NOT EXISTS featured_tip_legs (
+      id TEXT PRIMARY KEY,
+      batch_date TEXT NOT NULL,
+      fixture_id TEXT NOT NULL,
+      league TEXT,
+      league_name TEXT,
+      home_team TEXT NOT NULL,
+      away_team TEXT NOT NULL,
+      match_date TEXT NOT NULL,
+      kick_off_time TEXT,
+      timestamp INTEGER,
+      market_key TEXT NOT NULL,
+      market_name TEXT NOT NULL,
+      model_prob REAL NOT NULL,
+      melbet_odds REAL NOT NULL,
+      fair_odds REAL NOT NULL,
+      ev_edge REAL NOT NULL,
+      kelly_fraction REAL NOT NULL DEFAULT 0,
+      composite_score REAL NOT NULL DEFAULT 0,
+      conviction_tier TEXT,
+      conviction_score REAL,
+      league_accuracy REAL,
+      steam_delta REAL,
+      tiers_json TEXT,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      home_score INTEGER,
+      away_score INTEGER,
+      snapshot_locked INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      settled_at TEXT,
+      UNIQUE(batch_date, fixture_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_featured_legs_batch ON featured_tip_legs(batch_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_featured_legs_status ON featured_tip_legs(status);
+    CREATE INDEX IF NOT EXISTS idx_featured_legs_fixture ON featured_tip_legs(fixture_id);
+
+    CREATE TABLE IF NOT EXISTS featured_accumulators (
+      id TEXT PRIMARY KEY,
+      batch_date TEXT NOT NULL,
+      tier TEXT NOT NULL,
+      label TEXT NOT NULL,
+      target_min_odds REAL NOT NULL,
+      target_max_odds REAL,
+      leg_count INTEGER NOT NULL,
+      total_odds REAL NOT NULL,
+      combined_prob REAL NOT NULL,
+      avg_ev_edge REAL NOT NULL,
+      recommended_stake_fraction REAL NOT NULL DEFAULT 0,
+      legs_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      won_legs INTEGER NOT NULL DEFAULT 0,
+      lost_legs INTEGER NOT NULL DEFAULT 0,
+      void_legs INTEGER NOT NULL DEFAULT 0,
+      effective_settled_odds REAL,
+      settled_return_units REAL,
+      snapshot_locked INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      settled_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_featured_accas_batch ON featured_accumulators(batch_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_featured_accas_tier_status ON featured_accumulators(tier, status);
+    CREATE INDEX IF NOT EXISTS idx_featured_accas_created ON featured_accumulators(created_at DESC);
 
     -- ARCHIVAL: Single-Instance Compressed Raw Feeds (strictly 1 row per daily feed)
     CREATE TABLE IF NOT EXISTS raw_feed_data (

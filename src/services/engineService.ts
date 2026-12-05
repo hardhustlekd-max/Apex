@@ -2,6 +2,7 @@ import {
   Fixture,
   FixturesQueryResponse,
   FeaturedTipsResponse,
+  FeaturedTipsEvaluationResponse,
   LiveFixturesResponse,
   LeagueOptionDTO,
   LeagueGroupDTO,
@@ -323,7 +324,49 @@ export class EngineService {
       console.warn('[EngineService] Featured tips fetch notice:', err?.message);
     }
 
-    return cached?.data || { success: false, count: 0, totalOdds: 1.0, tips: [] };
+    return cached?.data || { success: false, count: 0, totalOdds: 1.0, tips: [], accumulators: [] };
+  }
+
+  public static async getFeaturedTipsEvaluation(
+    forceRefresh = false
+  ): Promise<FeaturedTipsEvaluationResponse> {
+    const url = forceRefresh
+      ? '/api/fixtures/featured-tips/evaluation?force=1'
+      : '/api/fixtures/featured-tips/evaluation';
+    const data = await this.safeJsonFetch(url, { method: 'GET' });
+    if (data && data.success && data.summary) {
+      return data as FeaturedTipsEvaluationResponse;
+    }
+    return {
+      success: false,
+      summary: {
+        totalLegs: 0,
+        settledLegs: 0,
+        wonLegs: 0,
+        lostLegs: 0,
+        voidLegs: 0,
+        pendingLegs: 0,
+        legHitRate: 0,
+        avgLegModelProb: 0,
+        avgLegOdds: 0,
+        legFlatRoiPct: 0,
+        totalSlips: 0,
+        settledSlips: 0,
+        wonSlips: 0,
+        lostSlips: 0,
+        voidSlips: 0,
+        pendingSlips: 0,
+        slipWinRate: 0,
+        slipFlatRoiPct: 0,
+        byTier: {
+          LOW: { total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, flatRoiPct: 0, avgTotalOdds: 0 },
+          MEDIUM: { total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, flatRoiPct: 0, avgTotalOdds: 0 },
+          MEGA: { total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, flatRoiPct: 0, avgTotalOdds: 0 },
+        },
+      },
+      accumulators: [],
+      legs: [],
+    };
   }
 
   public static async getLeaguesCatalog(forceRefresh = false): Promise<LeagueOptionDTO[]> {

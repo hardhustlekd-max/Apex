@@ -71,6 +71,7 @@ import {
   Select,
   StatTile,
 } from './ui/index.js';
+import { FeaturedTipsEvaluationSection } from './FeaturedTipsEvaluationSection.js';
 
 interface PredictionHistoryViewProps {
   isProcessingActive?: boolean;
@@ -736,6 +737,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importedEvaluation, setImportedEvaluation] = useState<ImportedEvaluationData | null>(null);
+  const [evalSection, setEvalSection] = useState<'ALL_MATCHES' | 'FEATURED_TIPS'>('ALL_MATCHES');
 
   // Export Menu States
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1791,6 +1793,28 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
         </div>
       </div>
 
+      {/* Top-Level Evaluation Section Switcher */}
+      {!importedEvaluation && (
+        <SegmentedTabs<'ALL_MATCHES' | 'FEATURED_TIPS'>
+          items={[
+            { id: 'ALL_MATCHES', label: 'All Match Predictions', count: history.length },
+            { id: 'FEATURED_TIPS', label: 'Featured Tips & Accumulators' },
+          ]}
+          value={evalSection}
+          onChange={setEvalSection}
+          variant="card"
+          size="md"
+          ariaLabel="Switch Prediction Evaluation section"
+        />
+      )}
+
+      {!importedEvaluation && evalSection === 'FEATURED_TIPS' ? (
+        <FeaturedTipsEvaluationSection
+          onSelectDetail={onSelectDetail}
+          refreshKey={refreshKey}
+        />
+      ) : (
+        <>
       {/* Expandable Filter Accordion: Market Scope Tabs (including Combos) + Full Filter Controls */}
       <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
         <div
@@ -2699,6 +2723,8 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
             }}
           />
         </Card>
+      )}
+        </>
       )}
     </div>
   );

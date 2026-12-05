@@ -8,6 +8,7 @@ import { loggerService } from '../services/loggerService.js';
 import { evaluateFixtureForMarketFilter, evaluateMarketOutcome, extractMelbetOddFromScraped, normalizeMarketKey } from './marketEvaluator.js';
 import { teamMatchScore } from './feedParser.js';
 import { ApexEngine } from './poisson.js';
+import { featuredTipsDb } from './featuredTipsDb.js';
 
 function getPersistedEngineSettings(): EngineSettings {
   if (!isSqliteEnabled()) return DEFAULT_ENGINE_SETTINGS;
@@ -1180,6 +1181,7 @@ export class PredictionsDB {
       `).all() as any[];
 
       if (pendingRows.length === 0) {
+        featuredTipsDb.reconcileFeaturedTipsOutcomes();
         return updatedCount;
       }
 
@@ -1350,6 +1352,8 @@ export class PredictionsDB {
       if (updatedCount > 0) {
         console.log(`[PredictionsDB] Local reconciliation updated ${updatedCount} prediction record(s).`);
       }
+
+      featuredTipsDb.reconcileFeaturedTipsOutcomes();
     } catch (err: any) {
       console.error('[PredictionsDB] Error reconciling stale matches:', err?.message);
     }
@@ -1465,6 +1469,8 @@ export class PredictionsDB {
           })
         );
       }
+
+      featuredTipsDb.reconcileFeaturedTipsOutcomes();
 
       const totalResolved = feedMatchedCount + dcUpdatedCount;
       if (totalResolved > 0) {

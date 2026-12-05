@@ -709,6 +709,9 @@ export interface FeaturedTipComboOptionDTO {
   kellyStakeFraction?: number;
 }
 
+export type AccumulatorTier = 'LOW' | 'MEDIUM' | 'MEGA';
+export type FeaturedTipStatus = 'PENDING' | 'WON' | 'LOST' | 'VOID';
+
 export interface FeaturedTipDTO {
   fixture: Fixture;
   market: MarketOption;
@@ -727,6 +730,145 @@ export interface FeaturedTipDTO {
   convictionTier?: ConvictionTier;
   convictionScore?: number;
   steamDelta?: number;
+  compositeScore?: number;
+  tiers?: AccumulatorTier[];
+}
+
+export interface FeaturedAccumulatorLegItem {
+  legId: string;
+  fixtureId: string;
+  homeTeam: string;
+  awayTeam: string;
+  league: string;
+  leagueName: string;
+  matchDate: string;
+  kickOffTime: string;
+  timestamp?: number;
+  marketKey: MarketKey | string;
+  marketName: string;
+  modelProb: number;
+  melbetOdds: number;
+  fairOdds: number;
+  evEdge: number;
+  kellyFraction: number;
+  compositeScore: number;
+  convictionTier?: ConvictionTier;
+  leagueAccuracy?: number;
+  steamDelta?: number;
+  status: FeaturedTipStatus;
+  homeScore?: number | null;
+  awayScore?: number | null;
+}
+
+export interface FeaturedAccumulatorGroupDTO {
+  id: string;
+  batchDate: string;
+  tier: AccumulatorTier;
+  label: string;
+  targetMinOdds: number;
+  targetMaxOdds?: number;
+  available: boolean;
+  unavailableReason?: string;
+  legCount: number;
+  totalOdds: number;
+  combinedProb: number;
+  avgEvEdge: number;
+  recommendedStakeFraction: number;
+  legs: FeaturedAccumulatorLegItem[];
+  status: FeaturedTipStatus;
+  wonLegs: number;
+  lostLegs: number;
+  voidLegs: number;
+  effectiveSettledOdds?: number;
+  settledReturnUnits?: number;
+  createdAt?: string;
+  settledAt?: string | null;
+}
+
+export interface FeaturedSlateDiagnostics {
+  batchDate: string;
+  minProbabilityRequired: number;
+  minGroupOddsRequired: number;
+  totalUpcomingWithMelbetOdds: number;
+  qualifiedFixtureCount: number;
+  maxAchievableCombinedOdds: number;
+  isThinSlate: boolean;
+  thinSlateMessage?: string;
+}
+
+export interface FeaturedTipLegRecord {
+  id: string;
+  batchDate: string;
+  fixtureId: string;
+  league: string;
+  leagueName: string;
+  homeTeam: string;
+  awayTeam: string;
+  matchDate: string;
+  kickOffTime: string;
+  timestamp?: number;
+  marketKey: MarketKey | string;
+  marketName: string;
+  modelProb: number;
+  melbetOdds: number;
+  fairOdds: number;
+  evEdge: number;
+  kellyFraction: number;
+  compositeScore: number;
+  convictionTier?: ConvictionTier;
+  convictionScore?: number;
+  leagueAccuracy?: number;
+  steamDelta?: number;
+  tiers: AccumulatorTier[];
+  status: FeaturedTipStatus;
+  homeScore?: number | null;
+  awayScore?: number | null;
+  snapshotLocked: boolean;
+  createdAt: string;
+  settledAt?: string | null;
+}
+
+export interface FeaturedTierEvaluationStats {
+  total: number;
+  settled: number;
+  won: number;
+  lost: number;
+  voidCount: number;
+  pending: number;
+  winRate: number;
+  flatRoiPct: number;
+  avgTotalOdds: number;
+}
+
+export interface FeaturedTipsEvaluationSummary {
+  totalLegs: number;
+  settledLegs: number;
+  wonLegs: number;
+  lostLegs: number;
+  voidLegs: number;
+  pendingLegs: number;
+  legHitRate: number;
+  avgLegModelProb: number;
+  avgLegOdds: number;
+  legFlatRoiPct: number;
+  totalSlips: number;
+  settledSlips: number;
+  wonSlips: number;
+  lostSlips: number;
+  voidSlips: number;
+  pendingSlips: number;
+  slipWinRate: number;
+  slipFlatRoiPct: number;
+  byTier: Record<AccumulatorTier, FeaturedTierEvaluationStats>;
+}
+
+export interface FeaturedTipsEvaluationResponse {
+  success: boolean;
+  sqliteBlocked?: boolean;
+  sqliteGate?: SqliteGateState;
+  summary: FeaturedTipsEvaluationSummary;
+  accumulators: FeaturedAccumulatorGroupDTO[];
+  legs: FeaturedTipLegRecord[];
 }
 
 export interface FeaturedTipsResponse {
@@ -734,12 +876,15 @@ export interface FeaturedTipsResponse {
   sqliteBlocked?: boolean;
   sqliteGate?: SqliteGateState;
   evOnly?: boolean;
+  batchDate?: string;
   count: number;
   totalOdds: number;
   avgEvEdge?: number;
   maxEvEdge?: number;
   minEvThreshold?: number;
   tips: FeaturedTipDTO[];
+  accumulators?: FeaturedAccumulatorGroupDTO[];
+  slateDiagnostics?: FeaturedSlateDiagnostics;
   comboMarketsByFixture?: Record<string, FeaturedTipComboOptionDTO[]>;
   highestAccuracyThreshold?: number;
   maxLeagueAccuracy?: number;

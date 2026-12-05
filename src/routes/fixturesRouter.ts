@@ -128,6 +128,28 @@ fixturesRouter.get('/featured-tips', async (req, res) => {
   }
 });
 
+fixturesRouter.get('/featured-tips/evaluation', async (req, res) => {
+  try {
+    const forceRefresh = req.query.force === '1' || req.query.force === 'true';
+    const result = await fixturesWorkerService.getFeaturedTipsEvaluation(forceRefresh);
+
+    res.setHeader('ETag', result.etag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+
+    if (isEtagMatch(req.headers['if-none-match'], result.etag)) {
+      return res.status(304).end();
+    }
+
+    res.setHeader('Content-Type', 'application/json');
+    return res.status(200).send(result.jsonPayload);
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to load featured tips evaluation',
+    });
+  }
+});
+
 fixturesRouter.get('/live', async (req, res) => {
   try {
     const league = req.query.league as string | undefined;
