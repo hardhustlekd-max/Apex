@@ -1786,14 +1786,18 @@ export class FootballDB {
 
   saveMatchOddsCache(fixtureId: string, odds: ScrapedMarketOdds): ScrapedMarketOdds | null {
     if (!isSqliteEnabled() || !fixtureId || !odds || odds.provider !== 'MELBET') return odds || null;
-    const cleanId = fixtureId.replace(/^fs_/, '').replace(/^hist_/, '').trim();
+    const cleanId = cleanFixtureId(fixtureId);
     if (!cleanId) return null;
     const now = new Date().toISOString();
+    const idVariants = Array.from(
+      new Set([cleanId, fixtureId.trim(), `fs_${cleanId}`, `hist_${cleanId}`, `fs_hist_${cleanId}`])
+    );
 
     try {
+      const placeholders = idVariants.map(() => '?').join(', ');
       const existingRow = sqliteDb.prepare(
-        "SELECT odds_json FROM match_odds_cache WHERE fixture_id = ?"
-      ).get(cleanId) as { odds_json?: string } | undefined;
+        `SELECT odds_json FROM match_odds_cache WHERE fixture_id IN (${placeholders}) LIMIT 1`
+      ).get(...idVariants) as { odds_json?: string } | undefined;
       const merged = this.mergeOddsLineMovement(existingRow?.odds_json, odds, now);
       const serialized = JSON.stringify(merged);
 
@@ -1808,8 +1812,8 @@ export class FootballDB {
       sqliteDb.prepare(`
         UPDATE upcoming_fixtures
         SET market_odds_json = ?, updated_at = ?
-        WHERE id = ? OR id = ?
-      `).run(serialized, now, cleanId, `fs_${cleanId}`);
+        WHERE id IN (${placeholders})
+      `).run(serialized, now, ...idVariants);
       notifyDbMutation();
       return merged;
     } catch (err: any) {
@@ -1831,7 +1835,7 @@ export class FootballDB {
     const now = new Date().toISOString();
     try {
       const selectStmt = sqliteDb.prepare(
-        "SELECT odds_json FROM match_odds_cache WHERE fixture_id = ?"
+        "SELECT odds_json FROM match_odds_cache WHERE fixture_id IN (?, ?, ?, ?) LIMIT 1"
       );
       const cacheStmt = sqliteDb.prepare(`
         INSERT INTO match_odds_cache (fixture_id, odds_json, fetched_at)
@@ -1843,19 +1847,22 @@ export class FootballDB {
       const upStmt = sqliteDb.prepare(`
         UPDATE upcoming_fixtures
         SET market_odds_json = ?, updated_at = ?
-        WHERE id = ? OR id = ?
+        WHERE id IN (?, ?, ?, ?)
       `);
 
       const saveTx = sqliteDb.transaction((entries: Array<{ fixtureId: string; odds: ScrapedMarketOdds }>) => {
         for (const item of entries) {
-          const cleanId = item.fixtureId.replace(/^fs_/, '').replace(/^hist_/, '').trim();
+          const cleanId = cleanFixtureId(item.fixtureId);
           if (!cleanId || !item.odds || item.odds.provider !== 'MELBET') continue;
-          const existingRow = selectStmt.get(cleanId) as { odds_json?: string } | undefined;
+          const fsId = `fs_${cleanId}`;
+          const histId = `hist_${cleanId}`;
+          const fsHistId = `fs_hist_${cleanId}`;
+          const existingRow = selectStmt.get(cleanId, fsId, histId, fsHistId) as { odds_json?: string } | undefined;
           const merged = this.mergeOddsLineMovement(existingRow?.odds_json, item.odds, now);
           mergedMap.set(cleanId, merged);
           const serialized = JSON.stringify(merged);
           cacheStmt.run(cleanId, serialized, now);
-          upStmt.run(serialized, now, cleanId, `fs_${cleanId}`);
+          upStmt.run(serialized, now, cleanId, fsId, histId, fsHistId);
         }
       });
       saveTx(items);
@@ -1871,15 +1878,27 @@ export class FootballDB {
 
   getMatchOddsCache(fixtureId: string): ScrapedMarketOdds | null {
     if (!isSqliteEnabled() || !fixtureId) return null;
-    const cleanId = fixtureId.replace(/^fs_/, '').replace(/^hist_/, '').trim();
+    const cleanId = cleanFixtureId(fixtureId);
     if (!cleanId) return null;
+    const idVariants = Array.from(
+      new Set([cleanId, fixtureId.trim(), `fs_${cleanId}`, `hist_${cleanId}`, `fs_hist_${cleanId}`, `scraped_${cleanId}`])
+    );
+    const placeholders = idVariants.map(() => '?').join(', ');
 
     try {
       const row = sqliteDb.prepare(
-        "SELECT odds_json FROM match_odds_cache WHERE fixture_id = ? OR fixture_id = ?"
-      ).get(cleanId, fixtureId) as any;
+        `SELECT odds_json FROM match_odds_cache WHERE fixture_id IN (${placeholders}) LIMIT 1`
+      ).get(...idVariants) as any;
       if (row && row.odds_json) {
-        return parseMelbetOdds(row.odds_json) || null;
+        const parsed = parseMelbetOdds(row.odds_json);
+        if (parsed) return parsed;
+      }
+
+      const upRow = sqliteDb.prepare(
+        `SELECT market_odds_json FROM upcoming_fixtures WHERE market_odds_json IS NOT NULL AND id IN (${placeholders}) LIMIT 1`
+      ).get(...idVariants) as { market_odds_json?: string } | undefined;
+      if (upRow?.market_odds_json) {
+        return parseMelbetOdds(upRow.market_odds_json) || null;
       }
     } catch (err: any) {
       console.error('[FootballDB] Error getting match odds cache:', err?.message);
@@ -1895,13 +1914,70 @@ export class FootballDB {
       for (const row of rows) {
         const parsed = parseMelbetOdds(row.odds_json);
         if (parsed) {
-          oddsMap.set(String(row.fixture_id), parsed);
+          const rawId = String(row.fixture_id || '').trim();
+          const cleanId = cleanFixtureId(rawId);
+          if (rawId) oddsMap.set(rawId, parsed);
+          if (cleanId && !oddsMap.has(cleanId)) oddsMap.set(cleanId, parsed);
+        }
+      }
+
+      const upRows = sqliteDb
+        .prepare("SELECT id, market_odds_json FROM upcoming_fixtures WHERE market_odds_json IS NOT NULL LIMIT 100000")
+        .all() as Array<{ id: string; market_odds_json: string }>;
+      for (const row of upRows) {
+        const parsed = parseMelbetOdds(row.market_odds_json);
+        if (parsed) {
+          const rawId = String(row.id || '').trim();
+          const cleanId = cleanFixtureId(rawId);
+          if (rawId && !oddsMap.has(rawId)) oddsMap.set(rawId, parsed);
+          if (cleanId && !oddsMap.has(cleanId)) oddsMap.set(cleanId, parsed);
         }
       }
     } catch (err: any) {
       console.error('[FootballDB] Error loading all match odds cache:', err?.message);
     }
     return oddsMap;
+  }
+
+  getUpcomingMelbetTeamDatePool(): Array<{
+    homeTeam: string;
+    awayTeam: string;
+    matchDate: string;
+    odds: ScrapedMarketOdds;
+  }> {
+    const pool: Array<{
+      homeTeam: string;
+      awayTeam: string;
+      matchDate: string;
+      odds: ScrapedMarketOdds;
+    }> = [];
+    if (!isSqliteEnabled()) return pool;
+    try {
+      const rows = sqliteDb
+        .prepare(
+          "SELECT home_team, away_team, match_date, market_odds_json FROM upcoming_fixtures WHERE market_odds_json IS NOT NULL LIMIT 100000"
+        )
+        .all() as Array<{
+          home_team: string;
+          away_team: string;
+          match_date: string;
+          market_odds_json: string;
+        }>;
+      for (const row of rows) {
+        const parsed = parseMelbetOdds(row.market_odds_json);
+        if (parsed && row.home_team && row.away_team) {
+          pool.push({
+            homeTeam: String(row.home_team),
+            awayTeam: String(row.away_team),
+            matchDate: normalizeDateStr(String(row.match_date || '')),
+            odds: parsed,
+          });
+        }
+      }
+    } catch (err: any) {
+      console.error('[FootballDB] Error loading upcoming Melbet team-date pool:', err?.message);
+    }
+    return pool;
   }
 
   purgeNonMelbetOddsCache(): { cacheDeleted: number; upcomingCleared: number } {

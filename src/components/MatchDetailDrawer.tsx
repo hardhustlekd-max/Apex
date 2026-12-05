@@ -1353,13 +1353,18 @@ const MatchDetailDrawerContent: React.FC<{
                           <div className={`grid ${topScoresGridCls} divide-x divide-[var(--border-subdued)] border-t border-[var(--border-subdued)]`}>
                             {topScores.map((cs) => {
                               const csKey = `CORRECT_SCORE_${cs.homeGoals}_${cs.awayGoals}`;
-                              const { odds: csOdds } = getOddsForMarket(csKey, cs.probability);
+                              const { odds: csOdds, isMelbet: isCsMelbet } = getOddsForMarket(csKey, cs.probability);
                               const selected = isSel(csKey);
                               return (
                                 <button
                                   key={csKey}
                                   type="button"
                                   onClick={() => handleAddBet(csKey, `Correct Score ${cs.score}`, csOdds)}
+                                  title={
+                                    isCsMelbet
+                                      ? `Melbet odd for ${cs.score}: ${csOdds.toFixed(2)}`
+                                      : `Model fair odd for ${cs.score}: ${csOdds.toFixed(2)} (Melbet odd unavailable)`
+                                  }
                                   className={`px-2 py-2 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
                                     selected
                                       ? 'bg-theme-primary-subtle text-theme-primary'
@@ -1368,7 +1373,7 @@ const MatchDetailDrawerContent: React.FC<{
                                 >
                                   <span className="text-sm font-bold leading-tight">{cs.score}</span>
                                   <span className="text-xs text-theme-dim leading-tight">
-                                    {getProbValue(cs.probability, 1)}% · @{csOdds.toFixed(2)}
+                                    {getProbValue(cs.probability, 1)}% · {isCsMelbet ? 'Melbet' : 'Fair'} @{csOdds.toFixed(2)}
                                   </span>
                                 </button>
                               );
@@ -2112,6 +2117,7 @@ const MatchDetailDrawerContent: React.FC<{
             fullName: string;
             probability: number;
             odds: number;
+            isMelbetOdds: boolean;
             isSelected: boolean;
           };
 
@@ -2130,13 +2136,14 @@ const MatchDetailDrawerContent: React.FC<{
             if (marketCategoryFilter !== 'ALL' && market.category !== marketCategoryFilter) {
               continue;
             }
-            const { odds: betOdds } = getOddsForMarket(market.key, market.probability);
+            const { odds: betOdds, isMelbet } = getOddsForMarket(market.key, market.probability);
             const tile: MarketTileItem = {
               key: market.key,
               shortLabel: formatSportsbookMarketLabel(market.key, market.name),
               fullName: market.name,
               probability: market.probability,
               odds: betOdds,
+              isMelbetOdds: isMelbet,
               isSelected: isSel(market.key),
             };
             const existing = sectionMap.get(market.sectionId);
@@ -2167,13 +2174,14 @@ const MatchDetailDrawerContent: React.FC<{
               category: 'SPECIALS',
               items: pred.topCorrectScores.slice(0, 6).map((cs) => {
                 const csKey = `CORRECT_SCORE_${cs.homeGoals}_${cs.awayGoals}`;
-                const { odds: csOdds } = getOddsForMarket(csKey, cs.probability);
+                const { odds: csOdds, isMelbet } = getOddsForMarket(csKey, cs.probability);
                 return {
                   key: csKey,
                   shortLabel: cs.score,
                   fullName: `Correct Score ${cs.score}`,
                   probability: cs.probability,
                   odds: csOdds,
+                  isMelbetOdds: isMelbet,
                   isSelected: isSel(csKey),
                 };
               }),
@@ -2216,7 +2224,7 @@ const MatchDetailDrawerContent: React.FC<{
               {/* Top Model Recommendation or Non-Actionable Skip Notice */}
               {recommendedPick && (() => {
                 const authKey = recommendedPick.key;
-                const { odds: authOdds } = getOddsForMarket(authKey, recommendedPick.probability);
+                const { odds: authOdds, isMelbet: isAuthMelbet } = getOddsForMarket(authKey, recommendedPick.probability);
                 const isAuthSelected = isSel(authKey);
                 const tier = recommendedPick.convictionTier;
                 const isSkipSpot = tier === 'SKIP' || recommendedPick.probability < 0.55;
@@ -2331,7 +2339,14 @@ const MatchDetailDrawerContent: React.FC<{
                       )}
                     </div>
 
-                    <div className="text-right tabular-nums shrink-0 leading-tight">
+                    <div
+                      className="text-right tabular-nums shrink-0 leading-tight"
+                      title={
+                        isAuthMelbet
+                          ? `Melbet odd: ${authOdds.toFixed(2)}`
+                          : `Model fair odd: ${authOdds.toFixed(2)} (Melbet odd unavailable)`
+                      }
+                    >
                       <span
                         className={`block text-base font-bold ${
                           isAuthSelected ? 'text-theme-primary-text' : 'text-theme-primary'
@@ -2342,7 +2357,7 @@ const MatchDetailDrawerContent: React.FC<{
                       <span
                         className={`block text-xs font-semibold mt-0.5 ${getProbTextClass(recommendedPick.probability, isAuthSelected)}`}
                       >
-                        {recommendedPick.probabilityFormatted}
+                        <span className="opacity-80 font-medium">{isAuthMelbet ? 'Melbet' : 'Fair'}</span> · {recommendedPick.probabilityFormatted}
                       </span>
                     </div>
                   </button>
@@ -2530,8 +2545,12 @@ const MatchDetailDrawerContent: React.FC<{
                                       type="button"
                                       onClick={() => handleAddBet(item.key, item.fullName, item.odds)}
                                       aria-pressed={item.isSelected}
-                                      title={item.fullName}
-                                      aria-label={`${item.fullName} — ${probPct}% probability, odds ${item.odds.toFixed(2)}${item.isSelected ? ' (Selected)' : ''}`}
+                                      title={
+                                        item.isMelbetOdds
+                                          ? `${item.fullName} — Melbet odd: ${item.odds.toFixed(2)}`
+                                          : `${item.fullName} — Model fair odd: ${item.odds.toFixed(2)} (Melbet unavailable)`
+                                      }
+                                      aria-label={`${item.fullName} — ${probPct}% probability, ${item.isMelbetOdds ? 'Melbet' : 'Fair'} odds ${item.odds.toFixed(2)}${item.isSelected ? ' (Selected)' : ''}`}
                                       className={`min-h-[2.375rem] px-2.5 py-1.5 rounded-xl transition-[background-color,border-color,color,transform] duration-150 cursor-pointer flex items-center justify-between gap-2 text-left active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                                         item.isSelected
                                           ? 'bg-theme-primary text-theme-primary-text'
@@ -2555,7 +2574,7 @@ const MatchDetailDrawerContent: React.FC<{
                                         <span
                                           className={`block text-2xs font-semibold mt-0.5 ${getProbTextClass(item.probability, item.isSelected)}`}
                                         >
-                                          {probPct}%
+                                          <span className="opacity-80 font-medium">{item.isMelbetOdds ? 'Melbet' : 'Fair'}</span> · {probPct}%
                                         </span>
                                       </div>
                                     </button>

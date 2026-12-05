@@ -285,7 +285,11 @@ export function resolveMelbetMarketOdds(
     if (found !== undefined) return found;
   }
 
-  if (Array.isArray(fixture.markets)) {
+  const hasNonMelbetProvider = Boolean(
+    (fixture.marketOdds && fixture.marketOdds.provider !== 'MELBET') ||
+      (fixture.prediction?.marketOdds && fixture.prediction.marketOdds.provider !== 'MELBET')
+  );
+  if (!hasNonMelbetProvider && Array.isArray(fixture.markets)) {
     const matched = fixture.markets.find((m) => normalizeMarketKey(m.key) === normKey);
     if (
       matched &&

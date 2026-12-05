@@ -18,8 +18,9 @@ import {
 } from '../core/types.js';
 import { ApexEngine } from '../core/poisson.js';
 import { computeTeamFormTrend } from '../core/formTrend.js';
-import { getFixtureKickoffMs, isMatchStarted, matchesResolvedDateFilter, resolveDateFilter } from '../core/dateUtils.js';
+import { getFixtureKickoffMs, isMatchStarted, matchesResolvedDateFilter, normalizeDateStr, resolveDateFilter } from '../core/dateUtils.js';
 import { cleanStr, getLeagueAliases, isSimulationLeague, matchesLeague } from '../core/leagueMapper.js';
+import { teamMatchScore } from '../core/feedParser.js';
 import { isFavoriteLeagueMatch, matchesAnyFavoriteLeague } from '../core/favoriteLeagues.js';
 import {
   extractMostLosingRefs,
@@ -40,6 +41,7 @@ import {
   sortFixturesByPopularityInPlace,
 } from '../core/leaguePriority.js';
 import {
+  extractMelbetOddFromScraped,
   getHistoryMarketCategory,
   isDisallowedMarketKey,
   normalizeMarketKey,
@@ -95,76 +97,7 @@ export function extractMelbetOddsServer(
   marketKey: string,
   marketOdds?: ScrapedMarketOdds
 ): number | null {
-  if (!marketOdds || marketOdds.provider !== 'MELBET') return null;
-
-  const mapped = marketOdds.marketOddsByKey?.[marketKey as keyof typeof marketOdds.marketOddsByKey];
-  if (mapped !== undefined && Number.isFinite(mapped) && mapped > 1.01 && mapped <= 100) {
-    return Number(mapped.toFixed(2));
-  }
-
-  let odd: number | undefined;
-  switch (marketKey) {
-    case 'HOME_WIN':
-      odd = marketOdds.homeOdds;
-      break;
-    case 'DRAW':
-      odd = marketOdds.drawOdds;
-      break;
-    case 'AWAY_WIN':
-      odd = marketOdds.awayOdds;
-      break;
-    case 'BTTS_YES':
-      odd = marketOdds.bttsYesOdds;
-      break;
-    case 'BTTS_NO':
-      odd = marketOdds.bttsNoOdds;
-      break;
-    case 'DOUBLE_CHANCE_1X':
-      odd = marketOdds.dc1XOdds;
-      break;
-    case 'DOUBLE_CHANCE_12':
-      odd = marketOdds.dc12Odds;
-      break;
-    case 'DOUBLE_CHANCE_X2':
-      odd = marketOdds.dcX2Odds;
-      break;
-    case 'DNB_HOME':
-      odd = marketOdds.dnbHomeOdds;
-      break;
-    case 'DNB_AWAY':
-      odd = marketOdds.dnbAwayOdds;
-      break;
-    case 'OVER_15':
-      odd = marketOdds.over15Odds;
-      break;
-    case 'UNDER_15':
-      odd = marketOdds.under15Odds;
-      break;
-    case 'OVER_25':
-      odd = marketOdds.over25Odds;
-      break;
-    case 'UNDER_25':
-      odd = marketOdds.under25Odds;
-      break;
-    case 'OVER_35':
-      odd = marketOdds.over35Odds;
-      break;
-    case 'UNDER_35':
-      odd = marketOdds.under35Odds;
-      break;
-    case 'OVER_45':
-      odd = marketOdds.over45Odds;
-      break;
-    case 'UNDER_45':
-      odd = marketOdds.under45Odds;
-      break;
-    default:
-      odd = undefined;
-  }
-  if (odd !== undefined && odd !== null && Number.isFinite(odd) && odd > 1.01 && odd <= 100) {
-    return Number(odd.toFixed(2));
-  }
-  return null;
+  return extractMelbetOddFromScraped(marketKey, marketOdds) ?? null;
 }
 
 function getFeaturedMarketCategory(key: MarketOption['key']): string {
@@ -1904,6 +1837,36 @@ class FixturesWorkerService {
       limit: fetchAllForFilter ? 0 : effectiveLimit,
     });
     const cachedOddsMap = db.getAllMatchOddsCache();
+    const upcomingTeamDatePool = db.getUpcomingMelbetTeamDatePool();
+    const exactTeamDateOdds = new Map<string, ScrapedMarketOdds>();
+    for (const entry of upcomingTeamDatePool) {
+      const key = `${entry.homeTeam.trim().toLowerCase()}|${entry.awayTeam.trim().toLowerCase()}|${entry.matchDate}`;
+      if (!exactTeamDateOdds.has(key)) exactTeamDateOdds.set(key, entry.odds);
+    }
+    const resolveTeamDateMelbetOdds = (homeTeam: string, awayTeam: string, matchDate: string): ScrapedMarketOdds | undefined => {
+      if (!homeTeam || !awayTeam || upcomingTeamDatePool.length === 0) return undefined;
+      const normDate = normalizeDateStr(matchDate || '');
+      const exactKey = `${homeTeam.trim().toLowerCase()}|${awayTeam.trim().toLowerCase()}|${normDate}`;
+      const exact = exactTeamDateOdds.get(exactKey);
+      if (exact) return exact;
+      const targetMs = normDate ? Date.parse(`${normDate}T12:00:00Z`) : NaN;
+      let best: { score: number; odds: ScrapedMarketOdds } | null = null;
+      for (const cand of upcomingTeamDatePool) {
+        if (Number.isFinite(targetMs) && cand.matchDate) {
+          const candMs = Date.parse(`${cand.matchDate}T12:00:00Z`);
+          if (Number.isFinite(candMs) && Math.abs(candMs - targetMs) > 86_400_000) continue;
+        }
+        const hScore = teamMatchScore(homeTeam, cand.homeTeam);
+        if (hScore < 80) continue;
+        const aScore = teamMatchScore(awayTeam, cand.awayTeam);
+        if (aScore < 80) continue;
+        const combined = hScore + aScore;
+        if (!best || combined > best.score) {
+          best = { score: combined, odds: cand.odds };
+        }
+      }
+      return best?.odds;
+    };
     const summary = predictionsDb.getEvaluationSummary();
 
     const search = (params?.search || '').trim().toLowerCase();
@@ -1932,7 +1895,12 @@ class FixturesWorkerService {
         (m.marketOdds?.provider === 'MELBET' ? m.marketOdds : undefined) ||
         (m.prediction?.marketOdds?.provider === 'MELBET' ? m.prediction.marketOdds : undefined) ||
         cachedOddsMap.get(cleanId) ||
-        cachedOddsMap.get(m.id);
+        cachedOddsMap.get(m.id) ||
+        cachedOddsMap.get(`fs_${cleanId}`) ||
+        cachedOddsMap.get(`hist_${cleanId}`) ||
+        cachedOddsMap.get(`fs_hist_${cleanId}`) ||
+        cachedOddsMap.get(`scraped_${cleanId}`) ||
+        resolveTeamDateMelbetOdds(m.homeTeam, m.awayTeam, m.matchDate);
 
       const { slimFixture } = buildSlimFixture(m, m.timestamp);
       if (resolvedMelbetOdds?.provider === 'MELBET') {
@@ -1952,12 +1920,22 @@ class FixturesWorkerService {
               resolvedMelbetOdds
             ).markets;
       const rawMarkets = (rawMarketsSource || []).filter((mk) => !isDisallowedMarketKey(mk.key) && mk.key !== 'DOUBLE_CHANCE_12');
+      const hasTrustedMelbetSource =
+        resolvedMelbetOdds?.provider === 'MELBET' ||
+        m.marketOdds?.provider === 'MELBET' ||
+        m.prediction?.marketOdds?.provider === 'MELBET';
       if (rawMarkets.length > 0) {
         slimFixture.markets = rawMarkets.map((mk) => {
-          const marketOdd =
-            (typeof mk.marketOdds === 'number' && Number.isFinite(mk.marketOdds) && mk.marketOdds > 1.01
+          const melbetExtracted = extractMelbetOddsServer(mk.key, resolvedMelbetOdds) ?? undefined;
+          const storedTrustedOdd =
+            hasTrustedMelbetSource &&
+            typeof mk.marketOdds === 'number' &&
+            Number.isFinite(mk.marketOdds) &&
+            mk.marketOdds > 1.01 &&
+            mk.marketOdds <= 100
               ? Number(mk.marketOdds.toFixed(2))
-              : undefined) ?? extractMelbetOddsServer(mk.key, resolvedMelbetOdds) ?? undefined;
+              : undefined;
+          const marketOdd = melbetExtracted ?? storedTrustedOdd;
           return {
             key: mk.key,
             name: mk.name,

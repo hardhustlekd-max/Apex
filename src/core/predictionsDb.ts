@@ -1007,6 +1007,39 @@ export class PredictionsDB {
     const cleanId = getCleanId(row.fixture_id);
     const fixture = JSON.parse(row.full_fixture_json) as Fixture;
 
+    if (!fixture.marketOdds || fixture.marketOdds.provider !== 'MELBET') {
+      try {
+        const cachedRow = sqliteDb
+          .prepare(
+            "SELECT odds_json FROM match_odds_cache WHERE fixture_id IN (?, ?, ?, ?, ?) LIMIT 1"
+          )
+          .get(cleanId, row.fixture_id, `fs_${cleanId}`, `hist_${cleanId}`, `fs_hist_${cleanId}`) as
+          | { odds_json?: string }
+          | undefined;
+        let recovered: ScrapedMarketOdds | undefined;
+        if (cachedRow?.odds_json) {
+          const parsed = JSON.parse(cachedRow.odds_json) as ScrapedMarketOdds;
+          if (parsed?.provider === 'MELBET') recovered = parsed;
+        }
+        if (!recovered) {
+          const upOddsRow = sqliteDb
+            .prepare(
+              "SELECT market_odds_json FROM upcoming_fixtures WHERE market_odds_json IS NOT NULL AND id IN (?, ?, ?, ?) LIMIT 1"
+            )
+            .get(cleanId, row.fixture_id, `fs_${cleanId}`, `hist_${cleanId}`) as
+            | { market_odds_json?: string }
+            | undefined;
+          if (upOddsRow?.market_odds_json) {
+            const parsed = JSON.parse(upOddsRow.market_odds_json) as ScrapedMarketOdds;
+            if (parsed?.provider === 'MELBET') recovered = parsed;
+          }
+        }
+        if (recovered) {
+          fixture.marketOdds = recovered;
+        }
+      } catch {}
+    }
+
     if (status === 'FINISHED' && homeScore !== undefined && awayScore !== undefined) {
       fixture.status = 'FINISHED';
       fixture.kickOffTime = 'FT';
@@ -1767,7 +1800,20 @@ export class PredictionsDB {
       ? sqliteDb.prepare(`
           SELECT odds_json
           FROM match_odds_cache
-          WHERE fixture_id = ? OR fixture_id = ?
+          WHERE fixture_id IN (?, ?, ?, ?, ?)
+          LIMIT 1
+        `)
+      : null;
+
+    const upcomingOddsStmt = sqliteActive
+      ? sqliteDb.prepare(`
+          SELECT market_odds_json
+          FROM upcoming_fixtures
+          WHERE market_odds_json IS NOT NULL
+            AND (
+              id IN (?, ?, ?, ?)
+              OR (LOWER(home_team) = LOWER(?) AND LOWER(away_team) = LOWER(?) AND match_date = ?)
+            )
           LIMIT 1
         `)
       : null;
@@ -1982,9 +2028,34 @@ export class PredictionsDB {
       }
       if (!resolvedMarketOdds && oddsCacheStmt) {
         try {
-          const cachedRow = oddsCacheStmt.get(cleanId, fixtureId) as { odds_json?: string } | undefined;
+          const cachedRow = oddsCacheStmt.get(
+            cleanId,
+            fixtureId,
+            `fs_${cleanId}`,
+            `hist_${cleanId}`,
+            `fs_hist_${cleanId}`
+          ) as { odds_json?: string } | undefined;
           if (cachedRow?.odds_json) {
             const parsedOdds = JSON.parse(cachedRow.odds_json) as ScrapedMarketOdds;
+            if (parsedOdds?.provider === 'MELBET') {
+              resolvedMarketOdds = parsedOdds;
+            }
+          }
+        } catch {}
+      }
+      if (!resolvedMarketOdds && upcomingOddsStmt) {
+        try {
+          const upRow = upcomingOddsStmt.get(
+            cleanId,
+            fixtureId,
+            `fs_${cleanId}`,
+            `hist_${cleanId}`,
+            homeTeam,
+            awayTeam,
+            matchDate
+          ) as { market_odds_json?: string } | undefined;
+          if (upRow?.market_odds_json) {
+            const parsedOdds = JSON.parse(upRow.market_odds_json) as ScrapedMarketOdds;
             if (parsedOdds?.provider === 'MELBET') {
               resolvedMarketOdds = parsedOdds;
             }

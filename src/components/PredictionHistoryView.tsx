@@ -511,14 +511,27 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = React.memo(({
               <span className="text-theme-primary font-semibold">
                 ({(row.topProb * 100).toFixed(0)}%)
               </span>
-              {row.melbetOdds !== undefined && (
+              {row.melbetOdds !== undefined ? (
                 <span
                   className="text-theme-sub font-semibold ml-1"
                   title={`Melbet odd for ${row.predictedLabel}: ${row.melbetOdds.toFixed(2)}`}
                 >
                   (Melbet @{row.melbetOdds.toFixed(2)})
                 </span>
-              )}
+              ) : row.topProb > 0 ? (
+                (() => {
+                  const normProb = row.topProb > 1 ? row.topProb / 100 : row.topProb;
+                  const fairOdd = Math.max(1.02, Math.min(50, 1 / normProb));
+                  return (
+                    <span
+                      className="text-theme-dim font-medium ml-1"
+                      title={`Model fair odd for ${row.predictedLabel}: ${fairOdd.toFixed(2)} (Melbet odd unavailable for this market)`}
+                    >
+                      (Fair @{fairOdd.toFixed(2)})
+                    </span>
+                  );
+                })()
+              ) : null}
             </span>
             {row.homeXG !== null &&
               row.homeXG !== undefined &&
@@ -632,14 +645,27 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = React.memo(({
                     <span className="font-semibold text-theme-main">
                       {(m.probability * 100).toFixed(0)}%
                     </span>
-                    {m.marketOdds !== undefined && (
+                    {m.marketOdds !== undefined ? (
                       <span
-                        className="text-2xs font-medium text-theme-sub"
+                        className="text-2xs font-semibold text-theme-sub"
                         title={`Melbet odd: ${m.marketOdds.toFixed(2)}`}
                       >
-                        (@{m.marketOdds.toFixed(2)})
+                        (Melbet @{m.marketOdds.toFixed(2)})
                       </span>
-                    )}
+                    ) : m.probability > 0 ? (
+                      (() => {
+                        const normProb = m.probability > 1 ? m.probability / 100 : m.probability;
+                        const fairOdd = Math.max(1.02, Math.min(50, 1 / normProb));
+                        return (
+                          <span
+                            className="text-2xs font-medium text-theme-dim"
+                            title={`Model fair odd: ${fairOdd.toFixed(2)} (Melbet odd unavailable)`}
+                          >
+                            (Fair @{fairOdd.toFixed(2)})
+                          </span>
+                        );
+                      })()
+                    ) : null}
                     <span
                       className={`text-2xs font-semibold ${
                         marketOutcome === 'WON'

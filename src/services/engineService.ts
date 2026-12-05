@@ -1052,7 +1052,7 @@ export class EngineService {
         ? options.popularMarkets.slice(0, 3).join(',')
         : '';
     const favKey = league === 'FAVORITES' ? buildFavoriteFilterTokens().join('|') : '';
-    const cacheKey = `history_${league}_${favKey}_${limit}_${search.toLowerCase()}_${sortBy}_${marketFilter}_${popularKey}`;
+    const cacheKey = `history_v2_${league}_${favKey}_${limit}_${search.toLowerCase()}_${sortBy}_${marketFilter}_${popularKey}`;
     const cached = refresh
       ? null
       : await ClientCache.getEntry<{ matches: Fixture[]; groups: LeagueGroupDTO[]; summary: any }>(cacheKey);
