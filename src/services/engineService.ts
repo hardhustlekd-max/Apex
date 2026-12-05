@@ -813,19 +813,8 @@ export class EngineService {
     }
     const resetData = Boolean(options?.resetData);
 
-    // Purge browser LocalStorage prediction cache as the first step
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem('apex_cached_todays_fixtures');
-        localStorage.removeItem('apex_cached_predictions');
-        localStorage.removeItem('apex_cached_live_scores');
-      }
-      if (resetData) {
-        await ClientCache.clearDynamicData().catch(() => {});
-      }
-    } catch (cacheErr) {
-      console.warn('[EngineService] Note clearing local browser cache before prediction update:', cacheErr);
-    }
+    // Purge browser cookies, storage, and client cache before starting prediction calculation
+    await this.clearClientStorage().catch(() => {});
 
     const startRes = await this.safeJsonFetch('/api/settings/update-predictions', {
       method: 'POST',
@@ -919,17 +908,56 @@ export class EngineService {
     return !!(res && res.success);
   }
 
+  public static clearBrowserCookies(): void {
+    if (typeof document === 'undefined' || !document.cookie) return;
+    const rawCookies = document.cookie.split(';');
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+    const hostParts = hostname ? hostname.split('.') : [];
+    const domains = new Set<string>(['']);
+    if (hostname) {
+      domains.add(hostname);
+      domains.add(`.${hostname}`);
+      for (let i = 1; i < hostParts.length - 1; i++) {
+        const sub = hostParts.slice(i).join('.');
+        domains.add(sub);
+        domains.add(`.${sub}`);
+      }
+    }
+    const paths = ['/', ''];
+    for (const rawCookie of rawCookies) {
+      const eqPos = rawCookie.indexOf('=');
+      const name = (eqPos > -1 ? rawCookie.slice(0, eqPos) : rawCookie).trim();
+      if (!name) continue;
+      for (const path of paths) {
+        const pathAttr = path ? `; path=${path}` : '';
+        for (const domain of domains) {
+          const domainAttr = domain ? `; domain=${domain}` : '';
+          document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0${pathAttr}${domainAttr}`;
+        }
+      }
+    }
+  }
+
   public static async clearClientStorage(): Promise<void> {
+    try {
+      this.clearBrowserCookies();
+    } catch {}
+
     if (typeof localStorage !== 'undefined') {
       const theme = localStorage.getItem('theme');
+      const colorTheme = localStorage.getItem('app_color_theme');
       const favLeagues = localStorage.getItem('apex_favorite_leagues_v1');
       localStorage.clear();
       if (theme) localStorage.setItem('theme', theme);
+      if (colorTheme) localStorage.setItem('app_color_theme', colorTheme);
       if (favLeagues) localStorage.setItem('apex_favorite_leagues_v1', favLeagues);
     }
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.clear();
     }
+
+    await ClientCache.clearAll().catch(() => {});
+
     if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
       try {
         const dbs = await indexedDB.databases();
@@ -940,6 +968,15 @@ export class EngineService {
         }
       } catch {
         // Fallback
+      }
+    }
+
+    if (typeof window !== 'undefined' && 'caches' in window && typeof window.caches?.keys === 'function') {
+      try {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((key) => window.caches.delete(key)));
+      } catch {
+        // Ignore CacheStorage cleanup errors
       }
     }
   }
@@ -964,12 +1001,8 @@ export class EngineService {
     }
     const resetData = Boolean(options?.resetData);
 
-    // 0. Purge full client storage on explicit reset, or only dynamic query cache on merge sync
-    if (resetData) {
-      await this.clearClientStorage().catch(() => {});
-    } else {
-      await ClientCache.clearDynamicData().catch(() => {});
-    }
+    // 0. Purge all browser cookies, client storage, and cached data at initialization
+    await this.clearClientStorage().catch(() => {});
 
     // 1. Initiate async background sync job respecting resetData choice
     const startRes = await this.startSyncJob(

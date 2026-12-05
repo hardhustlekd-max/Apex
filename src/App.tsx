@@ -134,12 +134,20 @@ export default function App() {
   const [scrapingGate, setScrapingGate] = useState<ScrapingGateState | null>(null);
   const [hasResolvedLoadDataGate, setHasResolvedLoadDataGate] = useState<boolean>(false);
   const [isTogglingLoadData, setIsTogglingLoadData] = useState<boolean>(false);
+  const [uiReloadEpoch, setUiReloadEpoch] = useState<number>(0);
   const hasCheckedResumeJobRef = useRef<boolean>(false);
+  const skipNextAutoFixturesFetchRef = useRef<boolean>(false);
 
   const isLoadDataEnabled = Boolean(hasResolvedLoadDataGate && sqliteGate?.enabled && scrapingGate?.enabled);
   const isLoadDataBlocked = Boolean(
     hasResolvedLoadDataGate && ((sqliteGate && !sqliteGate.enabled) || (scrapingGate && !scrapingGate.enabled))
   );
+  const isProcessingActive = Boolean(
+    isSyncingData ||
+    isCalculatingPredictions ||
+    (activeSyncJob && (activeSyncJob.status === 'RUNNING' || activeSyncJob.status === 'PENDING'))
+  );
+  const isDataInteractive = isLoadDataEnabled && !isProcessingActive;
 
   useEffect(() => {
     EngineService.setClientLoadDataEnabled(isLoadDataEnabled, hasResolvedLoadDataGate);
@@ -375,6 +383,28 @@ export default function App() {
     }
   }, [liveScores, selectedDetailFixture?.id, selectedDetailFixture?.homeTeam, selectedDetailFixture?.awayTeam]);
 
+  const clearAllUiData = useCallback(() => {
+    upcomingAbortRef.current?.abort();
+    hasInitializedDateFilterRef.current = false;
+    lastLiveScoresSigRef.current = '';
+    setFixtures([]);
+    setFixtureGroups([]);
+    setTotalDatabaseCount(0);
+    setLeaguesCatalog([]);
+    setLiveScores([]);
+    setLiveFixtures([]);
+    setLiveGroups([]);
+    setSelectedDetailFixture(null);
+    setIsMobileDetailOpen(false);
+    setBetSelections([]);
+    setSearchQuery('');
+    setDebouncedSearchQuery('');
+    setStats({ totalMatches: 0, totalTeams: 0, leagues: [], upcomingCount: 0, predictionsCount: 0 });
+    setIsLoadingFixtures(false);
+    setIsLoadingLivePredictions(false);
+    setUiReloadEpoch((v) => v + 1);
+  }, []);
+
   const handleResetAndSyncData = async (resetData?: boolean) => {
     if (!isLoadDataEnabled) {
       showNotification('Turn on Load Data first before syncing fixtures.', 'info');
@@ -387,6 +417,7 @@ export default function App() {
     syncAbortControllerRef.current = controller;
 
     try {
+      clearAllUiData();
       setIsSyncingData(true);
       setActiveSyncJob({
         id: '',
@@ -394,8 +425,8 @@ export default function App() {
         jobType: 'FULL',
         progress: 5,
         currentStep: shouldReset
-          ? 'Resetting existing data & initializing Full Data Sync worker...'
-          : 'Initializing Full Data Sync worker...',
+          ? 'Cleaning UI, cookies & cache and initializing Full Data Sync...'
+          : 'Cleaning UI, cookies & cache and initializing Full Data Sync...',
         stepIndex: 1,
         totalSteps: 8,
         matchesCount: 0,
@@ -406,6 +437,9 @@ export default function App() {
         startTime: Date.now(),
         lastUpdatedAt: Date.now(),
       });
+      await EngineService.clearClientStorage().catch(() => {});
+      if (controller.signal.aborted) return;
+
       showNotification(
         shouldReset ? 'Resetting existing data and starting Full Data Sync...' : 'Starting Full Data Sync...',
         'info'
@@ -433,17 +467,11 @@ export default function App() {
                 ...prev,
                 status: 'RUNNING',
                 progress: 98,
-                currentStep: 'Loading synchronized data from SQLite database...',
+                currentStep: 'Reloading UI and populating all synchronized data...',
               }
             : prev
         );
-        await Promise.all([
-          fetchFixtures({ forceRefresh: true }),
-          fetchSettingsAndProviders(),
-          fetchLiveScores(),
-          fetchLivePredictions(),
-        ]);
-        setDataRefreshVersion((v) => v + 1);
+        await reloadAllUiDataAfterProcess(controller.signal);
         showNotification(res.message || 'Full Data Sync completed cleanly!', 'success');
       } else {
         showNotification(res.message || 'Failed to run Full Data Sync', 'info');
@@ -476,6 +504,7 @@ export default function App() {
     syncAbortControllerRef.current = controller;
 
     try {
+      clearAllUiData();
       setIsCalculatingPredictions(true);
       setActiveSyncJob({
         id: '',
@@ -483,19 +512,22 @@ export default function App() {
         jobType: 'PREDICTIONS',
         progress: 10,
         currentStep: shouldReset
-          ? 'Clearing existing prediction data & querying upcoming fixtures...'
-          : 'Querying upcoming fixtures from SQLite database...',
+          ? 'Cleaning UI, cookies & cache and clearing existing predictions...'
+          : 'Cleaning UI, cookies & cache and querying upcoming fixtures...',
         stepIndex: 1,
         totalSteps: 3,
         matchesCount: 0,
         skippedCount: 0,
-        upcomingCount: (stats as any)?.upcomingCount ?? fixtures.length ?? 0,
-        predictionsCount: shouldReset ? 0 : (stats as any)?.predictionsCount ?? 0,
+        upcomingCount: 0,
+        predictionsCount: 0,
         historicalPredictionsCount: 0,
         livePredictionsCount: 0,
         startTime: Date.now(),
         lastUpdatedAt: Date.now(),
       });
+      await EngineService.clearClientStorage().catch(() => {});
+      if (controller.signal.aborted) return;
+
       showNotification(
         shouldReset ? 'Resetting prediction data and starting Calculate Predictions...' : 'Starting Calculate Predictions...',
         'info'
@@ -523,17 +555,11 @@ export default function App() {
                 ...prev,
                 status: 'RUNNING',
                 progress: 98,
-                currentStep: 'Loading predictions from predictions SQLite database...',
+                currentStep: 'Reloading UI and populating all recalculated predictions...',
               }
             : prev
         );
-        await Promise.all([
-          fetchFixtures({ forceRefresh: true }),
-          fetchSettingsAndProviders(),
-          fetchLiveScores(),
-          fetchLivePredictions(),
-        ]);
-        setDataRefreshVersion((v) => v + 1);
+        await reloadAllUiDataAfterProcess(controller.signal);
         showNotification(res.message || 'Successfully recalculated predictions for upcoming matches.', 'success');
       } else {
         showNotification(res.error || 'Failed to calculate predictions', 'info');
@@ -790,15 +816,90 @@ export default function App() {
     }
   }, [isLoadDataEnabled]);
 
+  const reloadAllUiDataAfterProcess = useCallback(async (signal?: AbortSignal) => {
+    await EngineService.clearClientStorage().catch(() => {});
+    if (signal?.aborted) return;
+
+    hasInitializedDateFilterRef.current = false;
+    lastLiveScoresSigRef.current = '';
+
+    const params = latestQueryParamsRef.current;
+    const activePopularMarkets =
+      params.marketChoiceFilter === 'POPULAR' ? popularMarketsRef.current : undefined;
+
+    const [, catalog, fixturesRes, scores, liveRes] = await Promise.all([
+      fetchSettingsAndProviders(),
+      EngineService.getLeaguesCatalog(true),
+      EngineService.queryFixtures(
+        {
+          league: params.selectedLeague,
+          dateFilter: 'AUTO',
+          search: '',
+          sortBy: params.sortBy,
+          marketFilter: params.marketChoiceFilter,
+          popularMarkets: activePopularMarkets,
+        },
+        { forceRefresh: true, signal }
+      ),
+      EngineService.getLiveScores(),
+      activeScope === 'LIVE'
+        ? EngineService.queryLiveFixtures({
+            league: params.selectedLeague,
+            search: '',
+            sortBy: params.sortBy,
+            marketFilter: params.marketChoiceFilter,
+            popularMarkets: activePopularMarkets,
+            limit: 200,
+          })
+        : Promise.resolve(null),
+    ]);
+
+    if (signal?.aborted) return;
+
+    if (Array.isArray(catalog)) {
+      setLeaguesCatalog(catalog);
+    }
+
+    if (fixturesRes && Array.isArray(fixturesRes.fixtures)) {
+      setFixtures(fixturesRes.fixtures);
+      setFixtureGroups(fixturesRes.groups || []);
+      setTotalDatabaseCount(fixturesRes.totalDatabaseCount ?? fixturesRes.fixtures.length);
+      hasInitializedDateFilterRef.current = true;
+      if (fixturesRes.resolvedDateFilter && fixturesRes.resolvedDateFilter !== params.dateFilter) {
+        skipNextDateFilterFetchRef.current = true;
+        setDateFilter(fixturesRes.resolvedDateFilter);
+      }
+    }
+
+    if (Array.isArray(scores)) {
+      const nextSig = scores
+        .map((s) => `${s.fixtureId}:${s.status}:${s.minute ?? ''}:${s.homeScore}-${s.awayScore}`)
+        .join('|');
+      lastLiveScoresSigRef.current = nextSig;
+      setLiveScores(scores);
+    }
+
+    if (liveRes && Array.isArray(liveRes.fixtures)) {
+      setLiveFixtures(liveRes.fixtures);
+      setLiveGroups(liveRes.groups || []);
+    }
+
+    setIsLoadingFixtures(false);
+    setIsLoadingLivePredictions(false);
+    skipNextAutoFixturesFetchRef.current = true;
+    setDataRefreshVersion((v) => v + 1);
+    setUiReloadEpoch((v) => v + 1);
+  }, [activeScope, fetchSettingsAndProviders]);
+
   const popularMarketsKey = marketChoiceFilter === 'POPULAR' ? popularMarkets.join(',') : '';
   const activeFavoritesFilterKey =
     selectedLeague === 'FAVORITES'
       ? favorites.map((f) => `${f.code}|${f.name}`).join(';')
       : '';
 
-  // Silently persist favorite league changes to EngineSettings in SQLite (only while Load Data is ON)
+  // Silently persist favorite league changes to EngineSettings in SQLite (only while Load Data is ON and idle)
   useEffect(() => {
-    if (!hasHydratedSettingsFavsRef.current || !isLoadDataEnabled) return;
+    if (!hasHydratedSettingsFavsRef.current || !isDataInteractive) return;
     const currentKey = favorites
       .map((f) => `${f.code}|${f.name}|${f.country || ''}`)
       .join(';');
@@ -822,7 +923,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [favorites, isLoadDataEnabled]);
+  }, [favorites, isDataInteractive]);
 
   // Execute server-side fixtures query on mount (once Load Data gate resolves ON) and when filter parameters change
   useEffect(() => {
@@ -836,6 +937,14 @@ export default function App() {
       }
       return;
     }
+    if (isProcessingActive) {
+      upcomingAbortRef.current?.abort();
+      return;
+    }
+    if (skipNextAutoFixturesFetchRef.current) {
+      skipNextAutoFixturesFetchRef.current = false;
+      return;
+    }
     if (skipNextDateFilterFetchRef.current) {
       skipNextDateFilterFetchRef.current = false;
       return;
@@ -843,6 +952,7 @@ export default function App() {
     void fetchFixtures();
   }, [
     isLoadDataEnabled,
+    isProcessingActive,
     hasResolvedLoadDataGate,
     selectedLeague,
     activeFavoritesFilterKey,
@@ -855,9 +965,9 @@ export default function App() {
     fetchFixtures,
   ]);
 
-  // Query live matches only when LIVE scope AND Load Data are active
+  // Query live matches only when LIVE scope AND Load Data are active and no full sync/calc is running
   useEffect(() => {
-    if (activeScope !== 'LIVE' || !isLoadDataEnabled) {
+    if (activeScope !== 'LIVE' || !isDataInteractive) {
       setLiveFixtures([]);
       setLiveGroups([]);
       setIsLoadingLivePredictions(false);
@@ -871,7 +981,7 @@ export default function App() {
     return () => clearInterval(interval);
   }, [
     activeScope,
-    isLoadDataEnabled,
+    isDataInteractive,
     selectedLeague,
     activeFavoritesFilterKey,
     debouncedSearchQuery,
@@ -882,9 +992,9 @@ export default function App() {
     fetchLivePredictions,
   ]);
 
-  // Poll live scores only while Load Data is ON and tab is visible
+  // Poll live scores only while Load Data is ON, idle, and tab is visible
   useEffect(() => {
-    if (!isLoadDataEnabled) {
+    if (!isDataInteractive) {
       lastLiveScoresSigRef.current = '';
       setLiveScores((prev) => (prev.length === 0 ? prev : []));
       return;
@@ -895,12 +1005,14 @@ export default function App() {
       void fetchLiveScores();
     }, 15000);
     return () => clearInterval(liveInterval);
-  }, [isLoadDataEnabled, fetchLiveScores]);
+  }, [isDataInteractive, fetchLiveScores]);
 
-  // Refresh leagues catalog only while Load Data is ON
+  // Refresh leagues catalog only while Load Data is ON and idle
   useEffect(() => {
-    if (!isLoadDataEnabled) {
-      setLeaguesCatalog([]);
+    if (!isDataInteractive) {
+      if (!isLoadDataEnabled) {
+        setLeaguesCatalog([]);
+      }
       return;
     }
     let cancelled = false;
@@ -912,7 +1024,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isLoadDataEnabled, dataRefreshVersion]);
+  }, [isDataInteractive, isLoadDataEnabled, dataRefreshVersion]);
 
   // One-time mount initialization (settings/gate status, error logs; ZERO DB/scraping calls when Load Data is OFF)
   useEffect(() => {
@@ -1001,12 +1113,7 @@ export default function App() {
         });
 
         if (pollRes.success && !resumeController.signal.aborted) {
-          await Promise.all([
-            fetchFixtures({ forceRefresh: true }),
-            fetchSettingsAndProviders(),
-            fetchLiveScores(),
-          ]);
-          setDataRefreshVersion((v) => v + 1);
+          await reloadAllUiDataAfterProcess(resumeController.signal);
           showNotification(pollRes.job?.message || 'Background process completed!', 'success');
         } else if (!pollRes.cancelled && !resumeController.signal.aborted) {
           showNotification(pollRes.error || 'Background process failed.', 'info');
@@ -1030,9 +1137,7 @@ export default function App() {
   }, [
     hasResolvedLoadDataGate,
     isLoadDataEnabled,
-    fetchFixtures,
-    fetchSettingsAndProviders,
-    fetchLiveScores,
+    reloadAllUiDataAfterProcess,
     checkForNewErrorLogs,
     showNotification,
   ]);
@@ -1140,12 +1245,6 @@ export default function App() {
       setIsTogglingLoadData(false);
     }
   };
-
-  const isProcessingActive = Boolean(
-    isSyncingData ||
-    isCalculatingPredictions ||
-    (activeSyncJob && (activeSyncJob.status === 'RUNNING' || activeSyncJob.status === 'PENDING'))
-  );
 
   const topWinningLeagues = useMemo(
     () => leaguesCatalog.filter((l) => l.isTopWinning),
@@ -1266,7 +1365,7 @@ export default function App() {
         fixtures={fixtures}
         liveFixtures={liveFixtures}
         liveScores={liveScores}
-        isLoadDataEnabled={isLoadDataEnabled}
+        isLoadDataEnabled={isDataInteractive}
         onSelectTeamSuggestion={handleSelectTeamSuggestion}
       />
 
@@ -1274,6 +1373,7 @@ export default function App() {
       <div className="flex-1 w-full flex min-w-0">
         {/* Desktop Sidebar (lg:flex, hidden on mobile) */}
         <DesktopSidebar
+          key={`sidebar-${uiReloadEpoch}`}
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           selectedLeague={selectedLeague}
@@ -1358,7 +1458,7 @@ export default function App() {
               />
 
               {activeTab === 'FIXTURES' && (
-                <div className={`w-full grid grid-cols-12 gap-3 lg:gap-3.5 items-start ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
+                <div key={`fixtures-tab-${uiReloadEpoch}`} className={`w-full grid grid-cols-12 gap-3 lg:gap-3.5 items-start ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
                   {/* Master Feed Column */}
                   <div className="col-span-12 lg:col-span-7 xl:col-span-7 min-w-0">
                     <FixturesList
@@ -1392,7 +1492,7 @@ export default function App() {
                       isProcessingActive={isProcessingActive}
                       onTriggerFullSync={handleResetAndSyncData}
                       refreshKey={dataRefreshVersion}
-                      isLoadDataEnabled={isLoadDataEnabled}
+                      isLoadDataEnabled={isDataInteractive}
                     />
                   </div>
 
@@ -1403,53 +1503,53 @@ export default function App() {
                       isPanel={true}
                       onAddSelection={handleToggleSelection}
                       selectedSelections={betSelections}
-                      isLoadDataEnabled={isLoadDataEnabled}
+                      isLoadDataEnabled={isDataInteractive}
                     />
                   </div>
                 </div>
               )}
 
               {activeTab === 'ACCAS' && (
-                <div className={`max-w-4xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
+                <div key={`accas-tab-${uiReloadEpoch}`} className={`max-w-4xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
                   <DailyFeaturedTip
                     onSelectDetail={handleSelectFixture}
                     onAddSelection={handleToggleSelection}
                     onAddCombo={handleAddComboSelections}
                     selectedSelections={betSelections}
                     refreshKey={dataRefreshVersion}
-                    isLoadDataEnabled={isLoadDataEnabled}
+                    isLoadDataEnabled={isDataInteractive}
                   />
                 </div>
               )}
 
               {activeTab === 'STANDINGS' && (
-                <div className={`max-w-6xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
+                <div key={`standings-tab-${uiReloadEpoch}`} className={`max-w-6xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
                   <LeagueStandings
                     selectedLeague={selectedLeague}
                     onSelectLeague={setSelectedLeague}
                     onTriggerFullSync={handleResetAndSyncData}
                     refreshKey={dataRefreshVersion}
-                    isLoadDataEnabled={isLoadDataEnabled}
+                    isLoadDataEnabled={isDataInteractive}
                   />
                 </div>
               )}
 
               {activeTab === 'HISTORY' && (
-                <div className={`max-w-4xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
+                <div key={`history-tab-${uiReloadEpoch}`} className={`max-w-4xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
                   <PredictionHistoryView
                     isProcessingActive={isProcessingActive}
                     onTriggerFullSync={handleResetAndSyncData}
                     onSelectDetail={handleSelectFixture}
                     refreshKey={dataRefreshVersion}
                     onShowToast={showNotification}
-                    isLoadDataEnabled={isLoadDataEnabled}
+                    isLoadDataEnabled={isDataInteractive}
                   />
                 </div>
               )}
 
               {activeTab === 'BETS' && (
-                <div className={`max-w-4xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
-                  <BetsView refreshKey={dataRefreshVersion} isLoadDataEnabled={isLoadDataEnabled} />
+                <div key={`bets-tab-${uiReloadEpoch}`} className={`max-w-4xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
+                  <BetsView refreshKey={dataRefreshVersion} isLoadDataEnabled={isDataInteractive} />
                 </div>
               )}
             </main>
@@ -1465,7 +1565,7 @@ export default function App() {
             onClose={handleCloseMobileDetail}
             onAddSelection={handleToggleSelection}
             selectedSelections={betSelections}
-            isLoadDataEnabled={isLoadDataEnabled}
+            isLoadDataEnabled={isDataInteractive}
           />
         </div>
       )}

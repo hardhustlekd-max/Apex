@@ -214,4 +214,21 @@ export class ClientCache {
       }
     });
   }
+
+  public static async clearAll(): Promise<void> {
+    memoryCache.clear();
+    const db = await openDatabase();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        store.clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
 }

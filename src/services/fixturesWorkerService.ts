@@ -1893,33 +1893,20 @@ class FixturesWorkerService {
       const usedFixtureIds = new Set<string>();
       let runningOdds = 1.0;
 
-      if (tips.length > 0 && maxAchievableCombinedOdds >= spec.targetMinOdds) {
-        while (selected.length < spec.maxLegs && runningOdds < spec.targetMinOdds) {
+      if (tips.length > 0) {
+        while (selected.length < spec.maxLegs) {
           const remaining = tips.filter((t) => !usedFixtureIds.has(t.fixture.id));
           if (remaining.length === 0) break;
 
           let chosen: FeaturedTipDTO | undefined;
           if (spec.targetMaxOdds !== undefined) {
-            // 1. Prefer highest compositeScore leg that immediately finishes inside [targetMinOdds, targetMaxOdds]
+            // 1. Prefer highest compositeScore leg that keeps running odds within or up to targetMaxOdds
             chosen = remaining.find((t) => {
               const next = runningOdds * t.odds;
-              return next >= spec.targetMinOdds && next <= spec.targetMaxOdds!;
+              return next <= spec.targetMaxOdds! * 1.25;
             });
-            // 2. Otherwise pick highest compositeScore leg that stays below targetMaxOdds
             if (!chosen) {
-              chosen = remaining.find((t) => runningOdds * t.odds <= spec.targetMaxOdds!);
-            }
-            // 3. If every remaining leg exceeds targetMaxOdds from current runningOdds, pick smallest overshoot only if single leg doesn't exceed 1.15 * max
-            if (!chosen) {
-              const overshootCandidates = remaining
-                .slice()
-                .sort((a, b) => runningOdds * a.odds - runningOdds * b.odds);
-              if (
-                overshootCandidates[0] &&
-                runningOdds * overshootCandidates[0].odds <= spec.targetMaxOdds * 1.15
-              ) {
-                chosen = overshootCandidates[0];
-              }
+              chosen = remaining[0];
             }
           } else {
             chosen = remaining[0];
@@ -1929,6 +1916,13 @@ class FixturesWorkerService {
           usedFixtureIds.add(chosen.fixture.id);
           selected.push(chosen);
           runningOdds = runningOdds * chosen.odds;
+
+          // Stop if we have reached the minimum target odds
+          if (runningOdds >= spec.targetMinOdds) {
+            if (spec.targetMaxOdds === undefined || runningOdds <= spec.targetMaxOdds * 1.25) {
+              break;
+            }
+          }
         }
       }
 
@@ -1936,15 +1930,13 @@ class FixturesWorkerService {
       const isMet =
         selected.length > 0 &&
         finalOdds >= spec.targetMinOdds &&
-        (spec.targetMaxOdds === undefined || finalOdds <= spec.targetMaxOdds * 1.15);
+        (spec.targetMaxOdds === undefined || finalOdds <= spec.targetMaxOdds * 1.50);
 
       if (!isMet) {
         const unavailableReason =
           tips.length === 0
             ? `No upcoming non-volatile fixtures meet strict >= 80.0% model probability with Melbet odds.`
-            : maxAchievableCombinedOdds < spec.targetMinOdds
-            ? `Max achievable odds across ${tips.length} strict 80%+ fixture${tips.length === 1 ? '' : 's'} is ${maxAchievableCombinedOdds.toFixed(2)}x (below ${spec.targetMinOdds.toFixed(2)}x minimum).`
-            : `Available 80%+ leg odds cannot land cleanly inside ${spec.targetMinOdds.toFixed(2)}x–${spec.targetMaxOdds?.toFixed(2)}x without exceeding the tier cap.`;
+            : `Available 80%+ leg odds cannot land inside ${spec.targetMinOdds.toFixed(2)}x–${spec.targetMaxOdds?.toFixed(2) ?? '8.00x+'} target range on current slate.`;
 
         return {
           id: `${batchDate}_${spec.tier}`,

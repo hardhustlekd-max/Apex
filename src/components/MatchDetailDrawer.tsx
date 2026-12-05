@@ -840,6 +840,19 @@ const MatchDetailDrawerContent: React.FC<{
   }, [allMarketsList]);
 
   const recommendedPick = useMemo(() => {
+    if (currentFixture.highestPick?.key) {
+      const ml = currentFixture.mostLikelyOutcome || pred?.mostLikelyOutcome;
+      return {
+        key: currentFixture.highestPick.key,
+        label: currentFixture.highestPick.label,
+        probability: currentFixture.highestPick.probability,
+        probabilityPercent: currentFixture.highestPick.probabilityPercent,
+        probabilityFormatted: currentFixture.highestPick.probabilityFormatted,
+        convictionTier: ml?.convictionTier,
+        convictionScore: ml?.convictionScore,
+        selectionReason: ml?.selectionReason,
+      };
+    }
     const ml = currentFixture.mostLikelyOutcome || pred?.mostLikelyOutcome;
     if (ml?.marketKey && !isDisallowedMarketKey(ml.marketKey)) {
       const matchedMarket = allMarketsList.find((m) => m.key === ml.marketKey);
@@ -866,18 +879,6 @@ const MatchDetailDrawerContent: React.FC<{
         probability: top.probability,
         probabilityPercent: pct,
         probabilityFormatted: `${pct.toFixed(1)}%`,
-        convictionTier: undefined,
-        convictionScore: undefined,
-        selectionReason: undefined,
-      };
-    }
-    if (currentFixture.highestPick?.key) {
-      return {
-        key: currentFixture.highestPick.key,
-        label: currentFixture.highestPick.label,
-        probability: currentFixture.highestPick.probability,
-        probabilityPercent: currentFixture.highestPick.probabilityPercent,
-        probabilityFormatted: currentFixture.highestPick.probabilityFormatted,
         convictionTier: undefined,
         convictionScore: undefined,
         selectionReason: undefined,

@@ -286,6 +286,11 @@ export const SettingPage: React.FC<SettingPageProps> = ({
   }, [isOpen, onClose]);
 
   useEffect(() => {
+    if (isResettingAndSyncing || isSyncingData) {
+      setLocalStats({ totalMatches: 0, totalTeams: 0, leagues: [], upcomingCount: 0, predictionsCount: 0, rawFeedsCount: 0 });
+      setLeagueVolatilities([]);
+      return;
+    }
     if (isOpen && (activeTab === 'DATA' || activeTab === 'PREDICTIONS')) {
       void fetchStorageStatus();
       void fetchScraperStatus();
@@ -298,7 +303,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
         setLeagueVolatilities([]);
       }
     }
-  }, [isOpen, activeTab, isOperating, isLoadDataActive]);
+  }, [isOpen, activeTab, isOperating, isResettingAndSyncing, isSyncingData, isLoadDataActive]);
 
   if (!isOpen || !settings) return null;
 
