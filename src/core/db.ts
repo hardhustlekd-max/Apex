@@ -14,6 +14,7 @@ import {
   getSqliteDbStats,
   checkpointSqliteWal,
   notifyDbMutation,
+  registerSqliteCloseHook,
 } from './sqliteClient.js';
 import { CalibrationProfile, setActiveCalibrationProfile } from './calibration.js';
 
@@ -99,11 +100,18 @@ function mapScrapedMatchRow(row: any, includeJsonBlobs = true): any {
 export class FootballDB {
   private isInitialized = false;
   private fallbackSettings: EngineSettings = { ...DEFAULT_ENGINE_SETTINGS };
+  private unregisterCloseHook: (() => void) | null = null;
 
   async init(): Promise<void> {
     if (!isSqliteEnabled()) {
       this.isInitialized = false;
       return;
+    }
+    if (!this.unregisterCloseHook) {
+      this.unregisterCloseHook = registerSqliteCloseHook(() => {
+        this.isInitialized = false;
+        this.fallbackSettings = { ...DEFAULT_ENGINE_SETTINGS };
+      });
     }
     if (this.isInitialized) return;
 
@@ -150,6 +158,7 @@ export class FootballDB {
   }
 
   async clearAllData(clearRaw = true, origin?: DbClearOrigin): Promise<void> {
+    if (!isSqliteEnabled()) return;
     if (origin !== 'fullsync') {
       console.warn(`[FootballDB] Blocked unauthorized clearAllData call (origin=${String(origin || 'none')}). Only fullsync may empty all tables.`);
       loggerService.addLog({
@@ -1213,6 +1222,15 @@ export class FootballDB {
 
   getStatsSummary() {
     const sqliteStats = getSqliteDbStats();
+    if (!isSqliteEnabled()) {
+      return {
+        totalMatches: 0,
+        totalTeams: 0,
+        dbSizeMB: sqliteStats.sizeMB,
+        sqliteStats,
+        leagues: [],
+      };
+    }
     return {
       totalMatches: sqliteStats.tableCounts['historical_matches'] || 0,
       totalTeams: 78,
@@ -1228,6 +1246,9 @@ export class FootballDB {
   }
 
   getSettings(): EngineSettings {
+    if (!isSqliteEnabled()) {
+      return { ...DEFAULT_ENGINE_SETTINGS };
+    }
     return this.fallbackSettings;
   }
 

@@ -40,6 +40,7 @@ interface DailyFeaturedTipProps {
   onAddCombo?: (selections: BetSelection[]) => void;
   selectedSelections?: BetSelection[];
   refreshKey?: number;
+  isLoadDataEnabled?: boolean;
 }
 
 type FeaturedMarketCategory =
@@ -106,6 +107,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
   onAddCombo,
   selectedSelections = [],
   refreshKey = 0,
+  isLoadDataEnabled = true,
 }) => {
   const [tips, setTips] = useState<FeaturedTipDTO[]>([]);
   const [accumulators, setAccumulators] = useState<FeaturedAccumulatorGroupDTO[]>([]);
@@ -114,7 +116,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
   const [loadingCombosForFixture, setLoadingCombosForFixture] = useState<Record<string, boolean>>({});
   const [expandedTipKeys, setExpandedTipKeys] = useState<Record<string, boolean>>({});
   const [comboSubFilters, setComboSubFilters] = useState<Record<string, ComboSubFilter>>({});
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(isLoadDataEnabled);
   const [marketFilter, setMarketFilter] = useState<FeaturedMarketCategory>('ALL');
   const [activeTierFilter, setActiveTierFilter] = useState<'ALL' | AccumulatorTier>('ALL');
   const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
@@ -122,6 +124,17 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
   const hasLoadedRef = useRef<boolean>(false);
 
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      hasLoadedRef.current = false;
+      setTips([]);
+      setAccumulators([]);
+      setBatchDate('');
+      setComboMarketsByFixture({});
+      setLoadingCombosForFixture({});
+      setIsLoading(false);
+      return;
+    }
+
     let isCancelled = false;
     async function loadFeaturedTips() {
       try {
@@ -164,11 +177,11 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
     return () => {
       isCancelled = true;
     };
-  }, [refreshKey]);
+  }, [isLoadDataEnabled, refreshKey]);
 
   const loadComboOptionsFallback = useCallback(
     async (fixtureId: string) => {
-      if (comboMarketsByFixture[fixtureId]?.length || loadingCombosForFixture[fixtureId]) return;
+      if (!isLoadDataEnabled || comboMarketsByFixture[fixtureId]?.length || loadingCombosForFixture[fixtureId]) return;
       setLoadingCombosForFixture((prev) => ({ ...prev, [fixtureId]: true }));
       try {
         const detail = await EngineService.getMatchDetail(fixtureId);
@@ -201,7 +214,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
         setLoadingCombosForFixture((prev) => ({ ...prev, [fixtureId]: false }));
       }
     },
-    [comboMarketsByFixture, loadingCombosForFixture]
+    [isLoadDataEnabled, comboMarketsByFixture, loadingCombosForFixture]
   );
 
   const toggleTipAccordion = (tipKey: string, fixture: Fixture, existingCombos: FeaturedTipComboOptionDTO[]) => {

@@ -16,11 +16,15 @@ import {
 
 interface BetsViewProps {
   refreshKey?: number;
+  isLoadDataEnabled?: boolean;
 }
 
-export const BetsView: React.FC<BetsViewProps> = React.memo(({ refreshKey = 0 }) => {
+export const BetsView: React.FC<BetsViewProps> = React.memo(({
+  refreshKey = 0,
+  isLoadDataEnabled = true,
+}) => {
   const [bets, setBets] = useState<SlipBet[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(isLoadDataEnabled);
   const [isLiveSyncing, setIsLiveSyncing] = useState<boolean>(false);
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'WON' | 'LOST' | 'VOID'>('ALL');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
@@ -28,6 +32,11 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({ refreshKey = 0 })
   const isFetchingRef = useRef<boolean>(false);
 
   const loadBets = useCallback(async (isSilent = false) => {
+    if (!isLoadDataEnabled) {
+      setIsLoading(false);
+      setIsLiveSyncing(false);
+      return;
+    }
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     try {
@@ -52,9 +61,10 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({ refreshKey = 0 })
       setIsLoading(false);
       setIsLiveSyncing(false);
     }
-  }, []);
+  }, [isLoadDataEnabled]);
 
   const handleDeleteBet = async (id: string) => {
+    if (!isLoadDataEnabled) return;
     try {
       await EngineService.deleteBet(id);
       setBets((prev) => prev.filter((b) => b.id !== id));
@@ -96,8 +106,16 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({ refreshKey = 0 })
     }
   };
 
-  // Smooth silent background polling every 10s without resetting UI state or flashing skeletons
+  // Smooth silent background polling every 10s only while Load Data is ON
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      hasLoadedOnceRef.current = false;
+      setBets([]);
+      setIsLoading(false);
+      setIsLiveSyncing(false);
+      return;
+    }
+
     void loadBets(hasLoadedOnceRef.current);
 
     const interval = setInterval(() => {
@@ -116,7 +134,7 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({ refreshKey = 0 })
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [loadBets, refreshKey]);
+  }, [isLoadDataEnabled, loadBets, refreshKey]);
 
   const stats = {
     total: bets.length,
@@ -136,10 +154,17 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({ refreshKey = 0 })
             icon={<Ticket className="w-4 h-4" />}
             size="md"
           />
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold bg-emerald-500/12 text-theme-success">
-            <span className={`w-1.5 h-1.5 rounded-full bg-theme-success ${isLiveSyncing ? 'animate-ping' : 'animate-pulse'}`} />
-            <span>Live Polling</span>
-          </span>
+          {isLoadDataEnabled ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold bg-emerald-500/12 text-theme-success">
+              <span className={`w-1.5 h-1.5 rounded-full bg-theme-success ${isLiveSyncing ? 'animate-ping' : 'animate-pulse'}`} />
+              <span>Live Polling</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold bg-theme-subtle text-theme-sub border border-theme-subdued">
+              <span className="w-1.5 h-1.5 rounded-full bg-theme-sub" />
+              <span>Polling Paused</span>
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           {filteredBets.length > 0 && (
@@ -152,7 +177,12 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({ refreshKey = 0 })
               <span>{allExpanded ? 'Collapse All' : 'Expand All'}</span>
             </Button>
           )}
-          <Button variant="secondary" size="xs" onClick={() => void loadBets(true)} disabled={isLoading}>
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => void loadBets(true)}
+            disabled={isLoading || !isLoadDataEnabled}
+          >
             <span>{isLoading || isLiveSyncing ? 'Refreshing...' : 'Refresh'}</span>
           </Button>
         </div>

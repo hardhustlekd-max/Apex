@@ -421,6 +421,26 @@ fixturesRouter.get('/standings/:league', async (req, res) => {
     const leagueName = typeof req.query.leagueName === 'string' ? req.query.leagueName : undefined;
     const homeTeam = typeof req.query.homeTeam === 'string' ? req.query.homeTeam : undefined;
     const awayTeam = typeof req.query.awayTeam === 'string' ? req.query.awayTeam : undefined;
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        scrapingBlocked: !isScrapingEnabled(),
+        scrapingGate: getScrapingGateState(),
+        league,
+        standings: {
+          leagueCode: league,
+          leagueName: leagueName || league.replace(/_/g, ' ').toUpperCase(),
+          country: 'LEAGUE',
+          season: '',
+          updatedAt: '',
+          source: 'FLASHSCORE_SCRAPED',
+          table: [],
+          groups: [],
+        },
+      });
+    }
     const standings = await flashscoreScraperService.getLeagueStandings(league, {
       leagueUrl,
       leagueName,
@@ -442,6 +462,16 @@ fixturesRouter.get('/standings/:league', async (req, res) => {
 
 fixturesRouter.get('/:id/h2h', async (req, res) => {
   try {
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        scrapingBlocked: !isScrapingEnabled(),
+        scrapingGate: getScrapingGateState(),
+        h2h: null,
+      });
+    }
     const fixtureId = req.params.id;
     let homeTeam = req.query.home as string | undefined;
     let awayTeam = req.query.away as string | undefined;
@@ -512,6 +542,14 @@ fixturesRouter.get('/teams/suggest', async (req, res) => {
 
 fixturesRouter.get('/:id', async (req, res) => {
   try {
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        fixture: null,
+      });
+    }
     const fixture = await getMatchDetailById(req.params.id);
     if (!fixture) {
       return res.status(404).json({ success: false, error: 'Fixture not found in database' });

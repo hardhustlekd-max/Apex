@@ -25,9 +25,18 @@ export const settingsRouter = Router();
 
 settingsRouter.get('/', (req, res) => {
   try {
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        settings: DEFAULT_ENGINE_SETTINGS,
+      });
+    }
     const settings = db.getSettings();
     res.json({
       success: true,
+      sqliteBlocked: false,
       settings: settings || DEFAULT_ENGINE_SETTINGS,
     });
   } catch (err: any) {
@@ -130,8 +139,7 @@ const toggleLoadDataHandler = async (req: any, res: any) => {
       }
 
       const merged = disableLoadDataManually();
-      await db.init();
-      await predictionsDb.init();
+      predictionsDb.stopAutoReconciliationScheduler();
       fixturesWorkerService.invalidate();
       flashscoreScraperService.clearCaches();
       fixturesWorkerService.clearLiveCache();
@@ -167,7 +175,7 @@ settingsRouter.post('/scraping-toggle', toggleLoadDataHandler);
 settingsRouter.get('/scraper-status', (req, res) => {
   try {
     const circuitStatus = scraperCircuitBreaker ? scraperCircuitBreaker.getStatus() : { state: 'CLOSED', failureCount: 0 };
-    const rawFeedsCount = db.getRawFeedsCount();
+    const rawFeedsCount = isSqliteEnabled() ? db.getRawFeedsCount() : 0;
     const scrapingGate = getScrapingGateState();
     const sqliteGate = getSqliteGateState();
     const loadDataEnabled = isLoadDataEnabled();
@@ -195,6 +203,14 @@ settingsRouter.get('/scraper-status', (req, res) => {
 
 settingsRouter.put('/', (req, res) => {
   try {
+    if (!isSqliteEnabled()) {
+      return res.status(409).json({
+        success: false,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        error: 'Load Data is switched off. Enable Load Data before updating settings.',
+      });
+    }
     const updated: Partial<EngineSettings> = req.body;
     const current = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
 

@@ -132,7 +132,18 @@ export default function App() {
   const [dataRefreshVersion, setDataRefreshVersion] = useState<number>(0);
   const [sqliteGate, setSqliteGate] = useState<SqliteGateState | null>(null);
   const [scrapingGate, setScrapingGate] = useState<ScrapingGateState | null>(null);
+  const [hasResolvedLoadDataGate, setHasResolvedLoadDataGate] = useState<boolean>(false);
   const [isTogglingLoadData, setIsTogglingLoadData] = useState<boolean>(false);
+  const hasCheckedResumeJobRef = useRef<boolean>(false);
+
+  const isLoadDataEnabled = Boolean(hasResolvedLoadDataGate && sqliteGate?.enabled && scrapingGate?.enabled);
+  const isLoadDataBlocked = Boolean(
+    hasResolvedLoadDataGate && ((sqliteGate && !sqliteGate.enabled) || (scrapingGate && !scrapingGate.enabled))
+  );
+
+  useEffect(() => {
+    EngineService.setClientLoadDataEnabled(isLoadDataEnabled, hasResolvedLoadDataGate);
+  }, [isLoadDataEnabled, hasResolvedLoadDataGate]);
 
   const hasInitializedDateFilterRef = useRef<boolean>(false);
   const skipNextDateFilterFetchRef = useRef<boolean>(false);
@@ -365,6 +376,10 @@ export default function App() {
   }, [liveScores, selectedDetailFixture?.id, selectedDetailFixture?.homeTeam, selectedDetailFixture?.awayTeam]);
 
   const handleResetAndSyncData = async (resetData?: boolean) => {
+    if (!isLoadDataEnabled) {
+      showNotification('Turn on Load Data first before syncing fixtures.', 'info');
+      return;
+    }
     if (isSyncingData || isCalculatingPredictions) return;
     const shouldReset = resetData === true;
     syncAbortControllerRef.current?.abort();
@@ -450,6 +465,10 @@ export default function App() {
   };
 
   const handleCalculatePredictions = async (resetData?: boolean) => {
+    if (!isLoadDataEnabled) {
+      showNotification('Turn on Load Data first before calculating predictions.', 'info');
+      return;
+    }
     if (isSyncingData || isCalculatingPredictions) return;
     const shouldReset = resetData === true;
     syncAbortControllerRef.current?.abort();
@@ -570,6 +589,17 @@ export default function App() {
 
   const fetchFixtures = useCallback(async (options?: { forceRefresh?: boolean }) => {
     upcomingAbortRef.current?.abort();
+
+    if (!isLoadDataEnabled) {
+      setFixtures([]);
+      setFixtureGroups([]);
+      setTotalDatabaseCount(0);
+      if (hasResolvedLoadDataGate) {
+        setIsLoadingFixtures(false);
+      }
+      return;
+    }
+
     const controller = new AbortController();
     upcomingAbortRef.current = controller;
 
@@ -589,7 +619,7 @@ export default function App() {
         popularMarkets: activePopularMarkets,
       });
 
-      if (!options?.forceRefresh && sqliteGate?.enabled !== false) {
+      if (!options?.forceRefresh && isLoadDataEnabled) {
         const cached = await ClientCache.getCachedQueryResponse(cacheKey);
         if (controller.signal.aborted) return;
         if (cached?.data && !cached.data.sqliteBlocked && Array.isArray(cached.data.fixtures)) {
@@ -654,15 +684,46 @@ export default function App() {
         setIsLoadingFixtures(false);
       }
     }
-  }, [sqliteGate?.enabled]);
+  }, [isLoadDataEnabled, hasResolvedLoadDataGate, showNotification]);
 
   const fetchSettingsAndProviders = useCallback(async () => {
     try {
-      const [sData, pData, statsData, storageData] = await Promise.all([
-        EngineService.getSettings(),
-        EngineService.getProviders(),
-        EngineService.getStats(),
+      const [storageData, pData] = await Promise.all([
         EngineService.getStorageStatus(),
+        EngineService.getProviders(),
+      ]);
+
+      const nextSqliteGate = storageData?.sqliteGate || null;
+      const nextScrapingGate = storageData?.scrapingGate || null;
+      if (nextSqliteGate) {
+        setSqliteGate(nextSqliteGate);
+      }
+      if (nextScrapingGate) {
+        setScrapingGate(nextScrapingGate);
+      }
+
+      const gateEnabled = Boolean(
+        storageData?.loadDataEnabled ?? (nextSqliteGate?.enabled && nextScrapingGate?.enabled)
+      );
+      EngineService.setClientLoadDataEnabled(gateEnabled, true);
+      setProviders(pData);
+
+      if (!gateEnabled) {
+        setSettings((prev) => prev || {
+          rollingMatchWindow: 15,
+          safeWinThreshold: 0.72,
+          homeAdvantageFactor: 1.12,
+          formDecayRate: 0.85,
+          autoSyncDaily: true,
+        });
+        setStats({ totalMatches: 0, totalTeams: 0, leagues: [], upcomingCount: 0, predictionsCount: 0 });
+        setHasResolvedLoadDataGate(true);
+        return;
+      }
+
+      const [sData, statsData] = await Promise.all([
+        EngineService.getSettings(),
+        EngineService.getStats(),
       ]);
 
       setSettings(sData);
@@ -672,21 +733,19 @@ export default function App() {
         .join(';');
       syncFavoriteLeaguesFromSettings(serverFavs);
       hasHydratedSettingsFavsRef.current = true;
-      setProviders(pData);
       setStats(statsData);
-      const nextGate = storageData?.sqliteGate || statsData?.sqliteGate || null;
-      if (nextGate) {
-        setSqliteGate(nextGate);
+      if (statsData?.sqliteGate) {
+        setSqliteGate(statsData.sqliteGate);
       }
-      if (storageData?.scrapingGate) {
-        setScrapingGate(storageData.scrapingGate);
-      }
+      setHasResolvedLoadDataGate(true);
     } catch (e) {
       console.error('Failed to fetch settings/providers/stats:', e);
+      setHasResolvedLoadDataGate(true);
     }
   }, []);
 
   const fetchLiveScores = useCallback(async () => {
+    if (!isLoadDataEnabled) return;
     try {
       const scores = await EngineService.getLiveScores();
       if (!scores || !Array.isArray(scores)) return;
@@ -700,9 +759,15 @@ export default function App() {
     } catch (e) {
       console.error('Failed to fetch live scores:', e);
     }
-  }, []);
+  }, [isLoadDataEnabled]);
 
   const fetchLivePredictions = useCallback(async () => {
+    if (!isLoadDataEnabled) {
+      setLiveFixtures([]);
+      setLiveGroups([]);
+      setIsLoadingLivePredictions(false);
+      return;
+    }
     const params = latestQueryParamsRef.current;
     try {
       if (liveFixturesCountRef.current === 0) {
@@ -723,7 +788,7 @@ export default function App() {
     } finally {
       setIsLoadingLivePredictions(false);
     }
-  }, []);
+  }, [isLoadDataEnabled]);
 
   const popularMarketsKey = marketChoiceFilter === 'POPULAR' ? popularMarkets.join(',') : '';
   const activeFavoritesFilterKey =
@@ -731,9 +796,9 @@ export default function App() {
       ? favorites.map((f) => `${f.code}|${f.name}`).join(';')
       : '';
 
-  // Silently persist favorite league changes to EngineSettings in SQLite
+  // Silently persist favorite league changes to EngineSettings in SQLite (only while Load Data is ON)
   useEffect(() => {
-    if (!hasHydratedSettingsFavsRef.current) return;
+    if (!hasHydratedSettingsFavsRef.current || !isLoadDataEnabled) return;
     const currentKey = favorites
       .map((f) => `${f.code}|${f.name}|${f.country || ''}`)
       .join(';');
@@ -757,16 +822,28 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [favorites]);
+  }, [favorites, isLoadDataEnabled]);
 
-  // Execute server-side fixtures query on mount and when filter parameters change
+  // Execute server-side fixtures query on mount (once Load Data gate resolves ON) and when filter parameters change
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      upcomingAbortRef.current?.abort();
+      setFixtures([]);
+      setFixtureGroups([]);
+      setTotalDatabaseCount(0);
+      if (hasResolvedLoadDataGate) {
+        setIsLoadingFixtures(false);
+      }
+      return;
+    }
     if (skipNextDateFilterFetchRef.current) {
       skipNextDateFilterFetchRef.current = false;
       return;
     }
     void fetchFixtures();
   }, [
+    isLoadDataEnabled,
+    hasResolvedLoadDataGate,
     selectedLeague,
     activeFavoritesFilterKey,
     dateFilter,
@@ -778,9 +855,14 @@ export default function App() {
     fetchFixtures,
   ]);
 
-  // Query live matches only when LIVE scope is active (and refresh every 15s with ETag 304 while visible)
+  // Query live matches only when LIVE scope AND Load Data are active
   useEffect(() => {
-    if (activeScope !== 'LIVE') return;
+    if (activeScope !== 'LIVE' || !isLoadDataEnabled) {
+      setLiveFixtures([]);
+      setLiveGroups([]);
+      setIsLoadingLivePredictions(false);
+      return;
+    }
     void fetchLivePredictions();
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -789,6 +871,7 @@ export default function App() {
     return () => clearInterval(interval);
   }, [
     activeScope,
+    isLoadDataEnabled,
     selectedLeague,
     activeFavoritesFilterKey,
     debouncedSearchQuery,
@@ -799,9 +882,9 @@ export default function App() {
     fetchLivePredictions,
   ]);
 
-  // Poll live scores only after Data Scraping is manually switched ON and tab is visible
+  // Poll live scores only while Load Data is ON and tab is visible
   useEffect(() => {
-    if (!scrapingGate?.enabled) {
+    if (!isLoadDataEnabled) {
       lastLiveScoresSigRef.current = '';
       setLiveScores((prev) => (prev.length === 0 ? prev : []));
       return;
@@ -812,16 +895,26 @@ export default function App() {
       void fetchLiveScores();
     }, 15000);
     return () => clearInterval(liveInterval);
-  }, [scrapingGate?.enabled, fetchLiveScores]);
+  }, [isLoadDataEnabled, fetchLiveScores]);
 
-  // Refresh leagues catalog whenever database data changes
+  // Refresh leagues catalog only while Load Data is ON
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      setLeaguesCatalog([]);
+      return;
+    }
+    let cancelled = false;
     void EngineService.getLeaguesCatalog(dataRefreshVersion > 0).then((catalog) => {
-      if (Array.isArray(catalog)) setLeaguesCatalog(catalog);
+      if (!cancelled && Array.isArray(catalog)) {
+        setLeaguesCatalog(catalog);
+      }
     });
-  }, [dataRefreshVersion]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoadDataEnabled, dataRefreshVersion]);
 
-  // One-time mount initialization (settings, catalog, error logs, sync job resume; ZERO live scraping on boot)
+  // One-time mount initialization (settings/gate status, error logs; ZERO DB/scraping calls when Load Data is OFF)
   useEffect(() => {
     applyColorTheme(getActiveColorThemeId());
     void fetchSettingsAndProviders();
@@ -871,7 +964,19 @@ export default function App() {
     window.addEventListener('error', handleWindowError);
     window.addEventListener('unhandledrejection', handleUnhandledRejection);
 
-    // Attach to any in-flight background job if browser refreshed mid-sync or mid-calculation
+    return () => {
+      upcomingAbortRef.current?.abort();
+      clearInterval(errInterval);
+      window.removeEventListener('error', handleWindowError);
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
+    };
+  }, [fetchSettingsAndProviders, checkForNewErrorLogs, isIgnoredHmrWebSocketError]);
+
+  // Attach to any in-flight background job once Load Data gate resolves ON
+  useEffect(() => {
+    if (!hasResolvedLoadDataGate || !isLoadDataEnabled || hasCheckedResumeJobRef.current) return;
+    hasCheckedResumeJobRef.current = true;
+
     const resumeController = new AbortController();
     void (async () => {
       try {
@@ -920,18 +1025,26 @@ export default function App() {
     })();
 
     return () => {
-      upcomingAbortRef.current?.abort();
       resumeController.abort();
-      clearInterval(errInterval);
-      window.removeEventListener('error', handleWindowError);
-      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
     };
-  }, [fetchSettingsAndProviders, fetchFixtures, fetchLiveScores, checkForNewErrorLogs, isIgnoredHmrWebSocketError]);
+  }, [
+    hasResolvedLoadDataGate,
+    isLoadDataEnabled,
+    fetchFixtures,
+    fetchSettingsAndProviders,
+    fetchLiveScores,
+    checkForNewErrorLogs,
+    showNotification,
+  ]);
 
   const handleSaveSettings = async (
     newSettings: Partial<EngineSettings>,
     options?: { skipOverlay?: boolean }
   ) => {
+    if (!isLoadDataEnabled) {
+      showNotification('Turn on Load Data before modifying database settings.', 'info');
+      return;
+    }
     try {
       const updated = await EngineService.updateSettings(newSettings);
       setSettings(updated);
@@ -946,13 +1059,17 @@ export default function App() {
   };
 
   const handleRefresh = async () => {
+    if (!isLoadDataEnabled) {
+      await fetchSettingsAndProviders();
+      return;
+    }
     await Promise.all([
       fetchSettingsAndProviders(),
       fetchFixtures({ forceRefresh: true }),
       EngineService.getLeaguesCatalog(true).then((catalog) => {
         if (Array.isArray(catalog)) setLeaguesCatalog(catalog);
       }),
-      scrapingGate?.enabled ? fetchLiveScores() : Promise.resolve(),
+      fetchLiveScores(),
       activeScope === 'LIVE' ? fetchLivePredictions() : Promise.resolve(),
     ]);
   };
@@ -961,6 +1078,11 @@ export default function App() {
     if (isTogglingLoadData) return;
     setIsTogglingLoadData(true);
     try {
+      if (!enabled) {
+        upcomingAbortRef.current?.abort();
+        syncAbortControllerRef.current?.abort();
+        EngineService.setClientLoadDataEnabled(false, true);
+      }
       const res = await EngineService.toggleLoadData(enabled);
       if (res.sqliteGate) {
         setSqliteGate(res.sqliteGate);
@@ -968,12 +1090,21 @@ export default function App() {
       if (res.scrapingGate) {
         setScrapingGate(res.scrapingGate);
       }
+      setHasResolvedLoadDataGate(true);
+
       if (!res.success) {
+        if (!enabled) {
+          EngineService.setClientLoadDataEnabled(
+            Boolean(res.sqliteGate?.enabled && res.scrapingGate?.enabled),
+            true
+          );
+        }
         showNotification(res.error || `Failed to switch Load Data ${enabled ? 'ON' : 'OFF'}.`, 'info');
         return;
       }
 
       if (enabled) {
+        EngineService.setClientLoadDataEnabled(true, true);
         hasInitializedDateFilterRef.current = false;
         await Promise.all([
           fetchSettingsAndProviders(),
@@ -984,14 +1115,24 @@ export default function App() {
         setDataRefreshVersion((v) => v + 1);
         showNotification(res.message || 'Load Data switched ON.', 'success');
       } else {
+        EngineService.setClientLoadDataEnabled(false, true);
+        lastLiveScoresSigRef.current = '';
         setFixtures([]);
         setFixtureGroups([]);
         setLiveFixtures([]);
         setLiveGroups([]);
         setLiveScores([]);
+        setLeaguesCatalog([]);
         setTotalDatabaseCount(0);
         setSelectedDetailFixture(null);
-        await fetchSettingsAndProviders();
+        setIsLoadingFixtures(false);
+        setIsLoadingLivePredictions(false);
+        setStats({ totalMatches: 0, totalTeams: 0, leagues: [], upcomingCount: 0, predictionsCount: 0 });
+        await Promise.all([
+          ClientCache.clearDynamicData(),
+          ClientCache.setCachedLiveScores([]),
+          fetchSettingsAndProviders(),
+        ]);
         setDataRefreshVersion((v) => v + 1);
         showNotification(res.message || 'Load Data switched OFF.', 'info');
       }
@@ -999,9 +1140,6 @@ export default function App() {
       setIsTogglingLoadData(false);
     }
   };
-
-  const isLoadDataEnabled = Boolean(sqliteGate?.enabled && scrapingGate?.enabled);
-  const isLoadDataBlocked = Boolean((sqliteGate && !sqliteGate.enabled) || (scrapingGate && !scrapingGate.enabled));
 
   const isProcessingActive = Boolean(
     isSyncingData ||
@@ -1254,6 +1392,7 @@ export default function App() {
                       isProcessingActive={isProcessingActive}
                       onTriggerFullSync={handleResetAndSyncData}
                       refreshKey={dataRefreshVersion}
+                      isLoadDataEnabled={isLoadDataEnabled}
                     />
                   </div>
 
@@ -1264,6 +1403,7 @@ export default function App() {
                       isPanel={true}
                       onAddSelection={handleToggleSelection}
                       selectedSelections={betSelections}
+                      isLoadDataEnabled={isLoadDataEnabled}
                     />
                   </div>
                 </div>
@@ -1277,6 +1417,7 @@ export default function App() {
                     onAddCombo={handleAddComboSelections}
                     selectedSelections={betSelections}
                     refreshKey={dataRefreshVersion}
+                    isLoadDataEnabled={isLoadDataEnabled}
                   />
                 </div>
               )}
@@ -1288,6 +1429,7 @@ export default function App() {
                     onSelectLeague={setSelectedLeague}
                     onTriggerFullSync={handleResetAndSyncData}
                     refreshKey={dataRefreshVersion}
+                    isLoadDataEnabled={isLoadDataEnabled}
                   />
                 </div>
               )}
@@ -1300,13 +1442,14 @@ export default function App() {
                     onSelectDetail={handleSelectFixture}
                     refreshKey={dataRefreshVersion}
                     onShowToast={showNotification}
+                    isLoadDataEnabled={isLoadDataEnabled}
                   />
                 </div>
               )}
 
               {activeTab === 'BETS' && (
                 <div className={`max-w-4xl mx-auto w-full ${isProcessingActive ? 'pointer-events-none opacity-40 select-none' : ''}`}>
-                  <BetsView refreshKey={dataRefreshVersion} />
+                  <BetsView refreshKey={dataRefreshVersion} isLoadDataEnabled={isLoadDataEnabled} />
                 </div>
               )}
             </main>
@@ -1322,6 +1465,7 @@ export default function App() {
             onClose={handleCloseMobileDetail}
             onAddSelection={handleToggleSelection}
             selectedSelections={betSelections}
+            isLoadDataEnabled={isLoadDataEnabled}
           />
         </div>
       )}
@@ -1334,7 +1478,9 @@ export default function App() {
           onClearSelections={handleClearSelections}
           onBetPlaced={() => {
             triggerSavedOverlay('Settings Saved');
-            void fetchFixtures({ forceRefresh: true });
+            if (isLoadDataEnabled) {
+              void fetchFixtures({ forceRefresh: true });
+            }
             setDataRefreshVersion((v) => v + 1);
           }}
           showToast={showNotification}

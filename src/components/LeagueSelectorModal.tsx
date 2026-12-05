@@ -15,6 +15,7 @@ interface LeagueSelectorModalProps {
   selectedLeague: string;
   onSelectLeague: (code: string) => void;
   leagues?: LeagueOptionDTO[];
+  isLoadDataEnabled?: boolean;
 }
 
 type LeagueModalTab = 'ALL' | 'TOP_WINNING' | 'MOST_LOSING' | 'FAVORITES';
@@ -124,6 +125,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = React.mem
   selectedLeague,
   onSelectLeague,
   leagues: providedLeagues,
+  isLoadDataEnabled = true,
 }) => {
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -132,6 +134,10 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = React.mem
   const favorites = useFavoriteLeagues();
 
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      setLoadedLeagues([]);
+      return;
+    }
     if (!isOpen && (!providedLeagues || providedLeagues.length === 0)) return;
     if (providedLeagues && providedLeagues.length > 0) {
       setLoadedLeagues(providedLeagues);
@@ -146,7 +152,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = React.mem
     return () => {
       cancelled = true;
     };
-  }, [isOpen, providedLeagues]);
+  }, [isLoadDataEnabled, isOpen, providedLeagues]);
 
   const effectiveLeagues = providedLeagues && providedLeagues.length > 0 ? providedLeagues : loadedLeagues;
 

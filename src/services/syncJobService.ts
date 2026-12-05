@@ -355,7 +355,10 @@ export class SyncJobService {
   private isTerminated(jobId: string): boolean {
     const job = this.jobs.get(jobId);
     const controller = this.abortControllers.get(jobId);
+    const gateBlocked =
+      !isSqliteEnabled() || (job?.jobType === 'FULL' && !isScrapingEnabled());
     return (
+      gateBlocked ||
       !job ||
       job.status === 'CANCELLED' ||
       job.status === 'FAILED' ||
@@ -743,6 +746,8 @@ export class SyncJobService {
     });
 
     try {
+      if (!isSqliteEnabled() || this.isTerminated(jobId)) return;
+
       // Step 1: Reconcile any finished/live predictions first so completed matches graduate to Prediction History
       // before refreshing unstarted upcoming predictions, then query upcoming fixtures strictly from local DB.
       this.updateProgress(jobId, {
@@ -754,11 +759,13 @@ export class SyncJobService {
           : 'Reconciling finished results & querying upcoming fixtures from database...',
       });
 
-      if (!options.resetData) {
+      if (!options.resetData && isSqliteEnabled()) {
         await predictionsDb.reconcileAndSyncResults({ force: false }).catch((recErr: any) => {
           console.warn('[SyncJobService] Pre-prediction reconciliation note:', recErr?.message || recErr);
         });
       }
+
+      if (!isSqliteEnabled() || this.isTerminated(jobId)) return;
 
       const upcoming = getUnstartedUpcomingFixturesForPrediction();
       this.touchHeartbeat(jobId);
@@ -825,7 +832,7 @@ export class SyncJobService {
       if (this.isTerminated(jobId)) return;
 
       // Step 2b: Hydrate fresh Melbet odds (respecting kickoff-proximity TTLs) + bounded H2H/tactical context when scraping is enabled
-      if (isScrapingEnabled()) {
+      if (isScrapingEnabled() && isSqliteEnabled() && !this.isTerminated(jobId)) {
         this.updateProgress(jobId, {
           progress: 18,
           stepIndex: 2,

@@ -10,13 +10,15 @@ import { cleanFixtureId, HeadToHeadMeasurement } from './types.js';
 import { isSimulationLeague } from './leagueMapper.js';
 import { loggerService } from '../services/loggerService.js';
 import { flashscoreScraperService } from '../services/flashscoreScraperService.js';
+import { isSqliteEnabled } from './sqliteClient.js';
+import { isScrapingEnabled } from './scrapingGate.js';
 
 export class OnDemandParser {
   /**
    * Parses raw match metadata and basic statistics on-demand for a given fixture ID from local SQLite database
    */
   public static async getParsedMatch(fixtureId: string): Promise<ScrapedRawMatch | null> {
-    if (!fixtureId) return null;
+    if (!isSqliteEnabled() || !fixtureId) return null;
     const cleanId = cleanFixtureId(fixtureId);
     
     loggerService.addLog({
@@ -107,7 +109,7 @@ export class OnDemandParser {
     fixtureHomeTeam?: string,
     fixtureAwayTeam?: string
   ): Promise<HeadToHeadMeasurement | null> {
-    if (!fixtureId) return null;
+    if (!isSqliteEnabled() || !fixtureId) return null;
     const cleanId = cleanFixtureId(fixtureId);
 
     // 1. Check if up-to-date measurement is already saved in local SQLite cache
@@ -123,9 +125,9 @@ export class OnDemandParser {
       return storedMeasurement;
     }
 
-    // 2. Check local raw feed text in SQLite, or fetch from Flashscore
+    // 2. Check local raw feed text in SQLite, or fetch from Flashscore when scraping is enabled
     let rawData = await db.getRawFeedAsync(cleanId);
-    if (!rawData || !rawData.rawText || (!rawData.rawText.includes('KB÷') && !rawData.rawText.includes('KC÷'))) {
+    if (isScrapingEnabled() && (!rawData || !rawData.rawText || (!rawData.rawText.includes('KB÷') && !rawData.rawText.includes('KC÷')))) {
       const scraped = await flashscoreScraperService.getMatchHeadToHead(cleanId, fixtureHomeTeam, fixtureAwayTeam);
       if (
         scraped &&

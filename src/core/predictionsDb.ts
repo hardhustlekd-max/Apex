@@ -108,9 +108,11 @@ export class PredictionsDB {
     this.isInitialized = true;
 
     // Trigger background remote result reconciliation on app startup without blocking server boot
-    void this.syncPendingPredictionResultsFromRemote(false).catch((err: any) => {
-      console.warn('[PredictionsDB] Startup remote result sync notice:', err?.message);
-    });
+    if (isScrapingEnabled()) {
+      void this.syncPendingPredictionResultsFromRemote(false).catch((err: any) => {
+        console.warn('[PredictionsDB] Startup remote result sync notice:', err?.message);
+      });
+    }
 
     // Keep background FT reconciliation automated while Load Data & Scraping are active
     this.startAutoReconciliationScheduler();
@@ -250,7 +252,7 @@ export class PredictionsDB {
   }
 
   savePredictionsSync(fixtures: Fixture[], options?: { quiet?: boolean }): void {
-    if (!fixtures || fixtures.length === 0) return;
+    if (!isSqliteEnabled() || !fixtures || fixtures.length === 0) return;
 
     try {
       const stmt = sqliteDb.prepare(`
@@ -614,6 +616,7 @@ export class PredictionsDB {
     state: 'upcoming' | 'completed' | 'all' = 'upcoming',
     origin?: 'fullsync' | 'update_predictions' | 'reset_predictions'
   ): Promise<void> {
+    if (!isSqliteEnabled()) return;
     if (origin !== 'fullsync' && origin !== 'update_predictions' && origin !== 'reset_predictions') {
       console.warn(`[PredictionsDB] Blocked unauthorized clearPredictions call (state=${state}, origin=${String(origin || 'none')}).`);
       loggerService.addLog({
@@ -680,7 +683,7 @@ export class PredictionsDB {
   }
 
   removePredictionsSync(fixtureIds: string[]): void {
-    if (!fixtureIds || fixtureIds.length === 0) return;
+    if (!isSqliteEnabled() || !fixtureIds || fixtureIds.length === 0) return;
     try {
       const stmt = sqliteDb.prepare('DELETE FROM predictions WHERE fixture_id = ?');
       const deleteMany = sqliteDb.transaction((ids: string[]) => {
@@ -1005,6 +1008,7 @@ export class PredictionsDB {
     homeScore?: number,
     awayScore?: number
   ): void {
+    if (!isSqliteEnabled()) return;
     const cleanId = getCleanId(row.fixture_id);
     const fixture = JSON.parse(row.full_fixture_json) as Fixture;
 
@@ -1419,6 +1423,7 @@ export class PredictionsDB {
       }
 
       for (const offset of Array.from(offsetsToFetch).sort((a, b) => b - a)) {
+        if (!isSqliteEnabled() || !isScrapingEnabled()) return;
         try {
           await flashscoreScraperService.syncDailyFeedForOffset(offset);
         } catch (feedErr: any) {
@@ -1426,8 +1431,12 @@ export class PredictionsDB {
         }
       }
 
+      if (!isSqliteEnabled()) return;
+
       // Re-run local reconciliation after persisting daily feeds
       const feedMatchedCount = await this.reconcileStaleMatches();
+
+      if (!isSqliteEnabled() || !isScrapingEnabled()) return;
 
       // 4. For any candidates STILL without final scores (e.g. >7 days old or missing from main daily feed), query dc_1_<id> directly
       const remainingCandidates = sqliteDb.prepare(`
@@ -1451,9 +1460,11 @@ export class PredictionsDB {
       let dcUpdatedCount = 0;
       const concurrency = 6;
       for (let i = 0; i < stillMissing.length; i += concurrency) {
+        if (!isSqliteEnabled() || !isScrapingEnabled()) break;
         const batch = stillMissing.slice(i, i + concurrency);
         await Promise.allSettled(
           batch.map(async (row) => {
+            if (!isSqliteEnabled() || !isScrapingEnabled()) return;
             const remote = await flashscoreScraperService.fetchMatchStatusAndScore(row.fixture_id);
             if (!remote) return;
 

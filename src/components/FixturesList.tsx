@@ -72,6 +72,7 @@ interface FixturesListProps {
   isProcessingActive?: boolean;
   onTriggerFullSync?: () => void;
   refreshKey?: number;
+  isLoadDataEnabled?: boolean;
 }
 
 export const FixturesList: React.FC<FixturesListProps> = React.memo(({
@@ -103,6 +104,7 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
   selectedFixtureId,
   onTriggerFullSync,
   refreshKey = 0,
+  isLoadDataEnabled = true,
 }) => {
   const [internalScope, setInternalScope] = useState<'UPCOMING' | 'LIVE' | 'HISTORY'>('UPCOMING');
   const activeScope = propActiveScope ?? internalScope;
@@ -145,6 +147,10 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
   }, []);
 
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      setFetchedLeaguesCatalog([]);
+      return;
+    }
     if (propLeaguesCatalog && propLeaguesCatalog.length > 0 && refreshKey === 0) return;
     let cancelled = false;
     EngineService.getLeaguesCatalog(refreshKey > 0).then((list) => {
@@ -155,7 +161,7 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
     return () => {
       cancelled = true;
     };
-  }, [propLeaguesCatalog, refreshKey]);
+  }, [isLoadDataEnabled, propLeaguesCatalog, refreshKey]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -275,7 +281,15 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
   };
 
   useEffect(() => {
-    if (activeScope !== 'HISTORY') return;
+    if (activeScope !== 'HISTORY' || !isLoadDataEnabled) {
+      if (!isLoadDataEnabled) {
+        setHistoryFixtures([]);
+        setHistoryGroups([]);
+        setHistorySummary(null);
+        setIsLoadingHistory(false);
+      }
+      return;
+    }
     let isCancelled = false;
     async function fetchHistory() {
       try {
@@ -310,19 +324,28 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
     return () => {
       isCancelled = true;
     };
-  }, [activeScope, selectedLeague, debouncedHistorySearch, sortBy, marketChoiceFilter, popularMarketsKey, refreshKey]);
+  }, [
+    isLoadDataEnabled,
+    activeScope,
+    selectedLeague,
+    debouncedHistorySearch,
+    sortBy,
+    marketChoiceFilter,
+    popularMarketsKey,
+    refreshKey,
+  ]);
 
   const [upcomingTimeBucket, setUpcomingTimeBucket] = useState<number>(() => Math.floor(Date.now() / 30_000));
 
   useEffect(() => {
-    if (activeScope !== 'UPCOMING') return;
+    if (activeScope !== 'UPCOMING' || !isLoadDataEnabled) return;
     setUpcomingTimeBucket(Math.floor(Date.now() / 30_000));
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       setUpcomingTimeBucket(Math.floor(Date.now() / 30_000));
     }, 30_000);
     return () => clearInterval(timer);
-  }, [activeScope]);
+  }, [activeScope, isLoadDataEnabled]);
 
   const { liveScoresMap, liveTeamPairSet } = useMemo(() => {
     const map = new Map<string, LiveScore>();
@@ -1013,6 +1036,7 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
         selectedLeague={selectedLeague}
         onSelectLeague={onSelectLeague}
         leagues={resolvedLeaguesCatalog}
+        isLoadDataEnabled={isLoadDataEnabled}
       />
     </div>
   );

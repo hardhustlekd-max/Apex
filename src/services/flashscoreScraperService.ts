@@ -1,6 +1,7 @@
 import { cleanFixtureId, Fixture, HistoricalMatch, LeagueCode, HeadToHeadMeasurement, LeagueStandingTable, ProviderStatus } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import { db } from '../core/db.js';
+import { isSqliteEnabled } from '../core/sqliteClient.js';
 import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { isSimulationLeague } from '../core/leagueMapper.js';
 import { getFixtureSortableDateTime, getLeaguePopularityScore } from '../core/leaguePriority.js';
@@ -301,7 +302,7 @@ export class FlashscoreScraperService {
         throw lastError || new Error(`All ${urls.length} Flashscore mirrors failed for path ${path}`);
       });
     } catch (cbErr: any) {
-      const localCached = db.getRawFeed(path);
+      const localCached = isSqliteEnabled() ? db.getRawFeed(path) : null;
       if (localCached && localCached.rawText && !CYRILLIC_REGEX.test(localCached.rawText)) {
         return localCached.rawText;
       }
@@ -323,8 +324,9 @@ export class FlashscoreScraperService {
   }
 
   async fetchAndPersistRawFeed(path: string, fixtureId?: string): Promise<string | null> {
+    if (!isScrapingEnabled()) return null;
     const rawText = await this.fetchFlashscoreFeed(path);
-    if (rawText) {
+    if (rawText && isSqliteEnabled()) {
       db.saveRawFeed(fixtureId || path, path, rawText);
 
       // Automatically parse and persist match records from raw feed text into database tables
@@ -503,6 +505,7 @@ export class FlashscoreScraperService {
 
 
   private hasMultiDayUpcomingCoverage(): boolean {
+    if (!isSqliteEnabled()) return false;
     if (db.hasCyrillicUpcomingData()) {
       db.purgeCyrillicFixtures();
       return false;
@@ -515,7 +518,7 @@ export class FlashscoreScraperService {
   }
 
   public async ensureUpcomingMultiDayCoverage(): Promise<void> {
-    if (!isScrapingEnabled()) {
+    if (!isScrapingEnabled() || !isSqliteEnabled()) {
       return;
     }
     if (this.hasMultiDayUpcomingCoverage()) {
@@ -539,7 +542,10 @@ export class FlashscoreScraperService {
     const isSingleDayFilter = Boolean(dateFilter) && !['ALL', 'NEXT_3_DAYS', 'THIS_WEEK'].includes(filterUpper);
 
     if (!isScrapingEnabled()) {
-      return db.getUpcomingFixtures(undefined, dateFilter);
+      return isSqliteEnabled() ? db.getUpcomingFixtures(undefined, dateFilter) : [];
+    }
+    if (!isSqliteEnabled()) {
+      return [];
     }
 
     // 1. Primary lookup: Return cached SQLite fixtures only if multi-day coverage exists (or requested single day is populated)
@@ -1102,6 +1108,7 @@ export class FlashscoreScraperService {
 
       // 2. Scrape results for each discovered season
       for (const seasonUrl of seasonUrls) {
+        if (!isScrapingEnabled()) break;
         let seasonMatchesExtracted = 0;
         let seasonTimeout: ReturnType<typeof setTimeout> | null = null;
         try {
@@ -1219,11 +1226,11 @@ export class FlashscoreScraperService {
     _shouldClear = false,
     options?: { skipUpcomingRefresh?: boolean; skipStandings?: boolean }
   ): Promise<{ success: boolean; matchesCount: number; message: string }> {
-    if (!isScrapingEnabled()) {
+    if (!isScrapingEnabled() || !isSqliteEnabled()) {
       return {
         success: false,
         matchesCount: 0,
-        message: 'Data scraping is switched off until enabled manually.',
+        message: 'Load Data is switched off until enabled manually.',
       };
     }
     loggerService.addLog({
@@ -1244,6 +1251,7 @@ export class FlashscoreScraperService {
     const seenHistIds = new Set<string>();
 
     for (const offset of historyDayOffsets) {
+      if (!isScrapingEnabled() || !isSqliteEnabled()) break;
       const feedPath = `f_1_${offset}_3_en_1`;
       const feedText = await this.fetchAndPersistRawFeed(feedPath);
       if (!feedText) continue;
@@ -1359,9 +1367,11 @@ export class FlashscoreScraperService {
 
     const archiveBatchSize = 5;
     for (let i = 0; i < tournamentPages.length; i += archiveBatchSize) {
+      if (!isScrapingEnabled() || !isSqliteEnabled()) break;
       const batch = tournamentPages.slice(i, i + archiveBatchSize);
       await Promise.allSettled(
         batch.map(async (t) => {
+          if (!isScrapingEnabled() || !isSqliteEnabled()) return;
           const archivedMatches = await this.scrapeLeagueArchive(t.path, t.code, 3, false);
           for (const am of archivedMatches) {
             if (!seenHistIds.has(am.id)) {
@@ -1373,17 +1383,18 @@ export class FlashscoreScraperService {
       );
     }
 
-    if (historicalMatches.length > 0) {
+    if (historicalMatches.length > 0 && isSqliteEnabled()) {
       inserted = db.insertHistoricalMatches(historicalMatches);
     }
 
     // Refresh upcoming fixtures across all multi-day feeds (unless Step 4 will execute it immediately after)
-    const upcoming = options?.skipUpcomingRefresh
-      ? []
-      : await this.getUpcomingFixtures(undefined, true);
+    const upcoming =
+      options?.skipUpcomingRefresh || !isScrapingEnabled() || !isSqliteEnabled()
+        ? []
+        : await this.getUpcomingFixtures(undefined, true);
 
     // Scrape and save standings for discovered & catalog leagues unless deferred to dedicated Full Sync step
-    if (!options?.skipStandings) {
+    if (!options?.skipStandings && isScrapingEnabled() && isSqliteEnabled()) {
       await this.syncAllCatalogStandings();
     }
 
@@ -1399,14 +1410,33 @@ export class FlashscoreScraperService {
    */
   async getMatchHeadToHead(matchId: string, fixtureHomeTeam?: string, fixtureAwayTeam?: string): Promise<HeadToHeadMeasurement> {
     const cleanId = matchId.replace(/^fs_/, '').replace(/^hist_/, '').trim();
-    
+    const emptyZeroH2H: HeadToHeadMeasurement = {
+      parserVersion: H2H_PARSER_VERSION,
+      matchesCount: 0,
+      homeWins: 0,
+      draws: 0,
+      awayWins: 0,
+      homeGoalsAvg: 0,
+      awayGoalsAvg: 0,
+      h2hMultiplierHome: 1.0,
+      h2hMultiplierAway: 1.0,
+      recentH2H: [],
+      homeClub: fixtureHomeTeam,
+      awayClub: fixtureAwayTeam,
+      homeRecentMatches: [],
+      awayRecentMatches: [],
+    };
+    if (!isSqliteEnabled() && !isScrapingEnabled()) {
+      return emptyZeroH2H;
+    }
+
     // Check DB first (auto-upgrade from raw feed if cached with an older parserVersion)
-    const existing = db.getPredictionMeasurement(cleanId);
+    const existing = isSqliteEnabled() ? db.getPredictionMeasurement(cleanId) : null;
     if (existing && (existing.parserVersion || 0) >= H2H_PARSER_VERSION) return existing;
 
     try {
       let feedText: string | null = null;
-      const rawStored = db.getRawFeed(cleanId, true);
+      const rawStored = isSqliteEnabled() ? db.getRawFeed(cleanId, true) : null;
       if (rawStored && rawStored.rawText && (rawStored.rawText.includes('KB÷') || rawStored.rawText.includes('KC÷'))) {
         feedText = rawStored.rawText;
         loggerService.addLog({
@@ -1417,12 +1447,14 @@ export class FlashscoreScraperService {
         });
       }
 
-      if (!feedText) {
+      if (!feedText && isScrapingEnabled()) {
         try {
           const fetched = await this.fetchFlashscoreFeed(`df_hh_1_${cleanId}`);
           if (fetched && (fetched.includes('KB÷') || fetched.includes('KC÷'))) {
             feedText = fetched;
-            db.saveRawFeedData(cleanId, `df_hh_1_${cleanId}`, feedText);
+            if (isSqliteEnabled()) {
+              db.saveRawFeedData(cleanId, `df_hh_1_${cleanId}`, feedText);
+            }
             loggerService.addLog({
               level: 'INFO',
               category: 'SCRAPER',
@@ -1438,11 +1470,13 @@ export class FlashscoreScraperService {
       if (feedText) {
         const measurement = parseHeadToHeadFeedText(feedText, cleanId, fixtureHomeTeam, fixtureAwayTeam);
         if (measurement) {
-          db.savePredictionMeasurement(cleanId, measurement);
-          if (matchId && matchId !== cleanId) {
-            db.savePredictionMeasurement(matchId, measurement);
+          if (isSqliteEnabled()) {
+            db.savePredictionMeasurement(cleanId, measurement);
+            if (matchId && matchId !== cleanId) {
+              db.savePredictionMeasurement(matchId, measurement);
+            }
+            db.saveH2HRecord(cleanId, measurement);
           }
-          db.saveH2HRecord(cleanId, measurement);
 
           loggerService.addLog({
             level: 'INFO',
@@ -1464,7 +1498,7 @@ export class FlashscoreScraperService {
     }
 
     // Fallback: Calculate H2H & Recent Matches from DB historical matches if teams provided
-    if (fixtureHomeTeam || fixtureAwayTeam) {
+    if (isSqliteEnabled() && (fixtureHomeTeam || fixtureAwayTeam)) {
       const homeHist = fixtureHomeTeam ? db.getTeamHistoricalMatches(fixtureHomeTeam, 20) : [];
       const awayHist = fixtureAwayTeam ? db.getTeamHistoricalMatches(fixtureAwayTeam, 20) : [];
       const directH2H =
@@ -1496,23 +1530,7 @@ export class FlashscoreScraperService {
     }
 
     // Zero encounters between teams in real records directly from Flashscore feed
-    const cleanZeroH2H: HeadToHeadMeasurement = {
-      parserVersion: H2H_PARSER_VERSION,
-      matchesCount: 0,
-      homeWins: 0,
-      draws: 0,
-      awayWins: 0,
-      homeGoalsAvg: 0,
-      awayGoalsAvg: 0,
-      h2hMultiplierHome: 1.0,
-      h2hMultiplierAway: 1.0,
-      recentH2H: [],
-      homeClub: fixtureHomeTeam,
-      awayClub: fixtureAwayTeam,
-      homeRecentMatches: [],
-      awayRecentMatches: [],
-    };
-    return cleanZeroH2H;
+    return emptyZeroH2H;
   }
 
   /**
@@ -1521,7 +1539,7 @@ export class FlashscoreScraperService {
    * prioritizing top competitions and imminent kickoffs.
    */
   async prefetchH2HForUpcomingFixtures(upcoming: Fixture[], limit = 140, concurrency = 6): Promise<number> {
-    if (!isScrapingEnabled() || !upcoming || upcoming.length === 0) return 0;
+    if (!isScrapingEnabled() || !isSqliteEnabled() || !upcoming || upcoming.length === 0) return 0;
 
     const existingH2H = db.getAllPredictionMeasurements();
     const candidates = upcoming
@@ -1549,9 +1567,11 @@ export class FlashscoreScraperService {
     let count = 0;
     const batchSize = Math.max(1, Math.min(8, concurrency));
     for (let i = 0; i < candidates.length; i += batchSize) {
+      if (!isScrapingEnabled() || !isSqliteEnabled()) break;
       const slice = candidates.slice(i, i + batchSize);
       const settled = await Promise.allSettled(
         slice.map(async (f) => {
+          if (!isScrapingEnabled() || !isSqliteEnabled()) return false;
           const cleanId = cleanFixtureId(f.id);
           if (!cleanId) return false;
           await this.getMatchHeadToHead(cleanId, f.homeTeam, f.awayTeam);
@@ -1574,7 +1594,7 @@ export class FlashscoreScraperService {
     limit = 80,
     concurrency = 6
   ): Promise<number> {
-    if (!isScrapingEnabled() || !upcoming || upcoming.length === 0) return 0;
+    if (!isScrapingEnabled() || !isSqliteEnabled() || !upcoming || upcoming.length === 0) return 0;
 
     const nowMs = Date.now();
     const horizonMs = nowMs + 48 * 3600_000;
@@ -1607,9 +1627,11 @@ export class FlashscoreScraperService {
     const updatesToPersist: Array<{ id: string; information: Array<{ category: string; value: string }> }> = [];
 
     for (let i = 0; i < candidates.length; i += batchSize) {
+      if (!isScrapingEnabled() || !isSqliteEnabled()) break;
       const slice = candidates.slice(i, i + batchSize);
       const settled = await Promise.allSettled(
         slice.map(async (f) => {
+          if (!isScrapingEnabled() || !isSqliteEnabled()) return null;
           const cleanId = cleanFixtureId(f.id);
           const tactical = await this.getMatchTacticalSummary(cleanId, f.homeTeam, f.awayTeam);
           if (!tactical || tactical.information.length === 0) return null;
@@ -1637,7 +1659,7 @@ export class FlashscoreScraperService {
       }
     }
 
-    if (updatesToPersist.length > 0) {
+    if (updatesToPersist.length > 0 && isSqliteEnabled()) {
       db.updateUpcomingFixturesInformationBatch(updatesToPersist);
       loggerService.addLog({
         level: 'INFO',
@@ -1715,7 +1737,7 @@ export class FlashscoreScraperService {
     limit = 70,
     concurrency = 6
   ): Promise<number> {
-    if (!isScrapingEnabled() || !upcoming || upcoming.length === 0) return 0;
+    if (!isScrapingEnabled() || !isSqliteEnabled() || !upcoming || upcoming.length === 0) return 0;
 
     const prioritizedUpcoming = upcoming
       .filter((f) => f.status !== 'FINISHED' && f.status !== 'CANCELLED' && f.status !== 'POSTPONED')
@@ -1746,9 +1768,11 @@ export class FlashscoreScraperService {
     const batchSize = Math.max(1, Math.min(8, concurrency));
 
     for (let i = 0; i < missingTargets.length; i += batchSize) {
+      if (!isScrapingEnabled() || !isSqliteEnabled()) break;
       const slice = missingTargets.slice(i, i + batchSize);
       const settled = await Promise.allSettled(
         slice.map(async (item) => {
+          if (!isScrapingEnabled() || !isSqliteEnabled()) return null;
           const parsed = await this.fetchMatchStatisticsFeed(item.matchId);
           if (!parsed || (parsed.hs === undefined && parsed.hst === undefined && parsed.statistics.length === 0)) {
             return null;
@@ -1770,7 +1794,7 @@ export class FlashscoreScraperService {
       }
     }
 
-    if (updates.length > 0) {
+    if (updates.length > 0 && isSqliteEnabled()) {
       db.updateHistoricalAndScrapedShotStatsBatch(updates);
       loggerService.addLog({
         level: 'INFO',
@@ -2092,7 +2116,7 @@ export class FlashscoreScraperService {
           tournamentStageId?: string;
         }
   ): Promise<LeagueStandingTable | null> {
-    if (!isScrapingEnabled()) return null;
+    if (!isScrapingEnabled() || !isSqliteEnabled()) return null;
     const rawCode = typeof targetInput === 'string' ? targetInput : targetInput.leagueCode;
     const cleanCode = String(rawCode || '')
       .toLowerCase()
@@ -2214,7 +2238,7 @@ export class FlashscoreScraperService {
   async syncAllCatalogStandings(
     onProgress?: (processed: number, total: number, saved: number) => void
   ): Promise<{ totalAttempted: number; savedCount: number }> {
-    if (!isScrapingEnabled()) {
+    if (!isScrapingEnabled() || !isSqliteEnabled()) {
       return { totalAttempted: 0, savedCount: 0 };
     }
     type CatalogTarget = {
@@ -2341,6 +2365,7 @@ export class FlashscoreScraperService {
 
     const runBatches = async (list: CatalogTarget[], concurrency: number) => {
       for (let i = 0; i < list.length; i += concurrency) {
+        if (!isScrapingEnabled() || !isSqliteEnabled()) break;
         const batch = list.slice(i, i + concurrency);
         const results = await Promise.allSettled(
           batch.map((t) => this.fetchAndSaveLeagueStandings(t))
@@ -2385,7 +2410,7 @@ export class FlashscoreScraperService {
   ): Promise<LeagueStandingTable> {
     const cleanCode = (leagueCode || '').toLowerCase().trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const ctx = typeof slugOrContext === 'object' && slugOrContext !== null ? slugOrContext : undefined;
-    if (isSimulationLeague(cleanCode, ctx?.leagueName, undefined, ctx?.leagueUrl, undefined, ctx?.homeTeam, ctx?.awayTeam)) {
+    if (!isSqliteEnabled() || isSimulationLeague(cleanCode, ctx?.leagueName, undefined, ctx?.leagueUrl, undefined, ctx?.homeTeam, ctx?.awayTeam)) {
       return {
         leagueCode: cleanCode,
         leagueName: ctx?.leagueName || cleanCode.replace(/_/g, ' ').toUpperCase(),

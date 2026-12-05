@@ -44,6 +44,52 @@ const PROVIDER_METADATA: ProviderStatus[] = [
 ];
 
 export class EngineService {
+  private static loadDataGateKnown = false;
+  private static loadDataEnabledState = false;
+
+  public static setClientLoadDataEnabled(enabled: boolean, known = true): void {
+    this.loadDataGateKnown = known;
+    this.loadDataEnabledState = Boolean(enabled);
+  }
+
+  public static isClientLoadDataBlocked(): boolean {
+    return this.loadDataGateKnown && !this.loadDataEnabledState;
+  }
+
+  private static buildBlockedFeaturedTipsEvaluation(): FeaturedTipsEvaluationResponse {
+    return {
+      success: false,
+      sqliteBlocked: true,
+      summary: {
+        totalLegs: 0,
+        settledLegs: 0,
+        wonLegs: 0,
+        lostLegs: 0,
+        voidLegs: 0,
+        pendingLegs: 0,
+        legHitRate: 0,
+        avgLegModelProb: 0,
+        avgLegOdds: 0,
+        legFlatRoiPct: 0,
+        totalSlips: 0,
+        settledSlips: 0,
+        wonSlips: 0,
+        lostSlips: 0,
+        voidSlips: 0,
+        pendingSlips: 0,
+        slipWinRate: 0,
+        slipFlatRoiPct: 0,
+        byTier: {
+          LOW: { total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, flatRoiPct: 0, avgTotalOdds: 0 },
+          MEDIUM: { total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, flatRoiPct: 0, avgTotalOdds: 0 },
+          MEGA: { total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, flatRoiPct: 0, avgTotalOdds: 0 },
+        },
+      },
+      accumulators: [],
+      legs: [],
+    };
+  }
+
   private static async safeJsonFetch(url: string, options?: RequestInit): Promise<any> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 75000);
@@ -80,18 +126,22 @@ export class EngineService {
             parsedErrorJson = JSON.parse(errText);
           } catch {}
         }
-        loggerService.addLog({
-          level: res.status >= 500 ? 'ERROR' : 'WARN',
-          category: 'DATA_FETCH',
-          source: 'EngineService',
-          message: `Data fetch HTTP ${res.status} on ${url}`,
-          details: {
-            url,
-            status: res.status,
-            statusText: res.statusText,
-            response: isHtml ? errText.slice(0, 150) : errText,
-          },
-        });
+        const isExpectedGateBlock =
+          res.status === 409 && Boolean(parsedErrorJson?.sqliteBlocked || parsedErrorJson?.scrapingBlocked);
+        if (!isExpectedGateBlock) {
+          loggerService.addLog({
+            level: res.status >= 500 ? 'ERROR' : 'WARN',
+            category: 'DATA_FETCH',
+            source: 'EngineService',
+            message: `Data fetch HTTP ${res.status} on ${url}`,
+            details: {
+              url,
+              status: res.status,
+              statusText: res.statusText,
+              response: isHtml ? errText.slice(0, 150) : errText,
+            },
+          });
+        }
         if (parsedErrorJson && typeof parsedErrorJson === 'object') {
           return { ...parsedErrorJson, success: false, httpStatus: res.status };
         }
@@ -190,6 +240,19 @@ export class EngineService {
     },
     options?: { forceRefresh?: boolean; signal?: AbortSignal }
   ): Promise<FixturesQueryResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return {
+        success: true,
+        provider: 'FLASHSCORE',
+        count: 0,
+        totalDatabaseCount: 0,
+        resolvedDateFilter: params?.dateFilter === 'AUTO' ? 'TODAY' : (params?.dateFilter || 'ALL'),
+        fixtures: [],
+        groups: [],
+        sqliteBlocked: true,
+      };
+    }
+
     const resolvedFavLeagues =
       params?.league === 'FAVORITES'
         ? (params.favLeagues ?? buildFavoriteFilterTokens())
@@ -296,6 +359,10 @@ export class EngineService {
   }
 
   public static async getFeaturedTips(forceRefresh = false): Promise<FeaturedTipsResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: true, count: 0, totalOdds: 1.0, tips: [], accumulators: [], sqliteBlocked: true };
+    }
+
     const cached = forceRefresh ? null : await ClientCache.getCachedFeaturedTips();
     const url = forceRefresh ? '/api/fixtures/featured-tips?force=1' : '/api/fixtures/featured-tips';
     const headers: Record<string, string> = { Accept: 'application/json' };
@@ -330,10 +397,17 @@ export class EngineService {
   public static async getFeaturedTipsEvaluation(
     forceRefresh = false
   ): Promise<FeaturedTipsEvaluationResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return this.buildBlockedFeaturedTipsEvaluation();
+    }
+
     const url = forceRefresh
       ? '/api/fixtures/featured-tips/evaluation?force=1'
       : '/api/fixtures/featured-tips/evaluation';
     const data = await this.safeJsonFetch(url, { method: 'GET' });
+    if (data?.sqliteBlocked) {
+      return { ...this.buildBlockedFeaturedTipsEvaluation(), ...data, success: true, sqliteBlocked: true };
+    }
     if (data && data.success && data.summary) {
       return data as FeaturedTipsEvaluationResponse;
     }
@@ -370,6 +444,10 @@ export class EngineService {
   }
 
   public static async getLeaguesCatalog(forceRefresh = false): Promise<LeagueOptionDTO[]> {
+    if (this.isClientLoadDataBlocked()) {
+      return [];
+    }
+
     const cached = forceRefresh ? null : await ClientCache.getCachedLeagues();
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (cached?.etag && !forceRefresh) {
@@ -387,6 +465,10 @@ export class EngineService {
       }
       if (res.ok) {
         const data = await res.json();
+        if (data?.sqliteBlocked) {
+          void ClientCache.clearDynamicData();
+          return [];
+        }
         if (data && data.success && Array.isArray(data.leagues)) {
           const etag = res.headers.get('ETag') || undefined;
           void ClientCache.setCachedLeagues(data.leagues, etag);
@@ -399,7 +481,13 @@ export class EngineService {
   }
 
   public static async getStandingsCatalog(): Promise<{ syncedCount: number; leagues: StandingsCatalogItem[] }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { syncedCount: 0, leagues: [] };
+    }
     const serverData = await this.safeJsonFetch('/api/fixtures/standings/catalog');
+    if (serverData?.sqliteBlocked) {
+      return { syncedCount: 0, leagues: [] };
+    }
     if (serverData && serverData.success && Array.isArray(serverData.leagues)) {
       return {
         syncedCount: serverData.syncedCount ?? serverData.leagues.filter((l: StandingsCatalogItem) => l.hasStandings).length,
@@ -418,6 +506,9 @@ export class EngineService {
       awayTeam?: string;
     }
   ): Promise<LeagueStandingTable | null> {
+    if (this.isClientLoadDataBlocked()) {
+      return null;
+    }
     const cleanCode = (leagueCode || 'england_premier_league').trim();
     const params = new URLSearchParams();
     if (context?.leagueUrl) params.set('leagueUrl', context.leagueUrl);
@@ -427,6 +518,9 @@ export class EngineService {
     const qs = params.toString();
     const url = `/api/fixtures/standings/${encodeURIComponent(cleanCode)}${qs ? `?${qs}` : ''}`;
     const serverData = await this.safeJsonFetch(url);
+    if (serverData?.sqliteBlocked) {
+      return null;
+    }
     if (serverData && serverData.success && serverData.standings) {
       return serverData.standings as LeagueStandingTable;
     }
@@ -434,6 +528,10 @@ export class EngineService {
   }
 
   public static async getSettings(): Promise<EngineSettings> {
+    if (this.isClientLoadDataBlocked()) {
+      return { ...localSettings };
+    }
+
     const cached = await ClientCache.getCachedSettings();
     if (cached) {
       localSettings = cached;
@@ -442,7 +540,9 @@ export class EngineService {
     const serverData = await this.safeJsonFetch('/api/settings');
     if (serverData && serverData.success && serverData.settings) {
       localSettings = serverData.settings;
-      void ClientCache.setCachedSettings(serverData.settings);
+      if (!serverData.sqliteBlocked) {
+        void ClientCache.setCachedSettings(serverData.settings);
+      }
       return serverData.settings;
     }
     return localSettings;
@@ -484,6 +584,14 @@ export class EngineService {
   } | null> {
     const serverData = await this.safeJsonFetch('/api/settings/storage-status');
     if (serverData && serverData.success) {
+      const enabled = Boolean(
+        serverData.loadDataEnabled ?? (serverData.sqliteGate?.enabled && serverData.scrapingGate?.enabled)
+      );
+      this.setClientLoadDataEnabled(enabled, true);
+      if (!enabled) {
+        void ClientCache.clearDynamicData();
+        void ClientCache.setCachedLiveScores([]);
+      }
       return serverData as any;
     }
     return null;
@@ -504,6 +612,8 @@ export class EngineService {
       body: JSON.stringify({ enabled }),
     });
     if (serverData && serverData.success) {
+      const resolvedEnabled = Boolean(serverData.loadDataEnabled ?? enabled);
+      this.setClientLoadDataEnabled(resolvedEnabled, true);
       await Promise.all([
         ClientCache.clearDynamicData(),
         ClientCache.setCachedLiveScores([]),
@@ -545,6 +655,11 @@ export class EngineService {
   }
 
   public static async updateSettings(newSettings: Partial<EngineSettings>): Promise<EngineSettings> {
+    if (this.isClientLoadDataBlocked()) {
+      localSettings = { ...localSettings, ...newSettings };
+      return localSettings;
+    }
+
     const serverData = await this.safeJsonFetch('/api/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -693,6 +808,9 @@ export class EngineService {
     error?: string;
     cancelled?: boolean;
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, error: 'Load Data is switched OFF. Turn on Load Data first.' };
+    }
     const resetData = Boolean(options?.resetData);
 
     // Purge browser LocalStorage prediction cache as the first step
@@ -765,6 +883,9 @@ export class EngineService {
     },
     signal?: AbortSignal
   ): Promise<{ success: boolean; jobId?: string; job?: any; error?: string }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, error: 'Load Data is switched OFF. Turn on Load Data first.' };
+    }
     const res = await this.safeJsonFetch('/api/providers/sync/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -786,6 +907,9 @@ export class EngineService {
   }
 
   public static async getActiveSyncJob(): Promise<any | null> {
+    if (this.isClientLoadDataBlocked()) {
+      return null;
+    }
     const res = await this.safeJsonFetch('/api/providers/sync/active');
     return res && res.success ? res.job : null;
   }
@@ -835,6 +959,9 @@ export class EngineService {
     stats?: any;
     cancelled?: boolean;
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, message: 'Load Data is switched OFF. Turn on Load Data first.' };
+    }
     const resetData = Boolean(options?.resetData);
 
     // 0. Purge full client storage on explicit reset, or only dynamic query cache on merge sync
@@ -897,6 +1024,9 @@ export class EngineService {
     message: string;
     count?: number;
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, message: 'Load Data is switched OFF. Turn on Load Data first.' };
+    }
     const serverData = await this.safeJsonFetch('/api/providers/flashscore/sync-history', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -929,6 +1059,15 @@ export class EngineService {
     sqliteBlocked?: boolean;
     sqliteGate?: SqliteGateState;
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return {
+        totalMatches: 0,
+        totalTeams: 0,
+        leagues: [],
+        sqliteBlocked: true,
+      };
+    }
+
     const serverData = await this.safeJsonFetch('/api/stats');
     if (serverData && serverData.success && serverData.stats) {
       return {
@@ -946,7 +1085,13 @@ export class EngineService {
   }
 
   public static async getMatchDetail(fixtureId: string): Promise<Fixture | null> {
+    if (this.isClientLoadDataBlocked()) {
+      return null;
+    }
     const serverData = await this.safeJsonFetch(`/api/fixtures/${encodeURIComponent(fixtureId)}`);
+    if (serverData?.sqliteBlocked) {
+      return null;
+    }
     if (serverData && serverData.success && serverData.fixture) {
       return serverData.fixture;
     }
@@ -958,12 +1103,18 @@ export class EngineService {
     homeTeam?: string,
     awayTeam?: string
   ): Promise<HeadToHeadMeasurement | null> {
+    if (this.isClientLoadDataBlocked()) {
+      return null;
+    }
     const params = new URLSearchParams();
     if (homeTeam) params.set('home', homeTeam);
     if (awayTeam) params.set('away', awayTeam);
     const query = params.toString() ? `?${params.toString()}` : '';
 
     const serverData = await this.safeJsonFetch(`/api/fixtures/${encodeURIComponent(fixtureId)}/h2h${query}`);
+    if (serverData?.sqliteBlocked) {
+      return null;
+    }
     if (serverData && serverData.success && serverData.h2h) {
       return serverData.h2h;
     }
@@ -984,6 +1135,10 @@ export class EngineService {
     popularMarkets?: string[];
     limit?: number;
   }): Promise<LiveFixturesResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: true, provider: 'FLASHSCORE', count: 0, fixtures: [], groups: [], sqliteBlocked: true };
+    }
+
     const league = params?.league || 'ALL';
     const search = (params?.search || '').trim();
     const sortBy = params?.sortBy || 'DEFAULT';
@@ -1035,6 +1190,10 @@ export class EngineService {
   }
 
   public static async getLiveScores(): Promise<LiveScore[]> {
+    if (this.isClientLoadDataBlocked()) {
+      return [];
+    }
+
     const cached = await ClientCache.getCachedLiveScores();
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (cached?.etag) {
@@ -1087,6 +1246,15 @@ export class EngineService {
     sqliteBlocked?: boolean;
     sqliteGate?: SqliteGateState;
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return {
+        matches: [],
+        groups: [],
+        summary: null,
+        sqliteBlocked: true,
+      };
+    }
+
     const search = (options?.search || '').trim();
     const sortBy = options?.sortBy || 'DEFAULT';
     const marketFilter = options?.marketFilter || 'MOST_LIKELY';
@@ -1159,6 +1327,9 @@ export class EngineService {
     predictions?: any[];
     error?: string;
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, error: 'Load Data is switched OFF. Turn on Load Data first.' };
+    }
     const query = sortByProb ? `?sortByProb=${sortByProb}` : '';
     const serverData = await this.safeJsonFetch(`/api/fixtures/predictions/export${query}`);
     if (serverData && serverData.success) {
@@ -1287,6 +1458,9 @@ export class EngineService {
   }
 
   public static async getBets(): Promise<SlipBet[]> {
+    if (this.isClientLoadDataBlocked()) {
+      return [];
+    }
     const serverData = await this.safeJsonFetch('/api/bets', { cache: 'no-store' });
     if (serverData && serverData.success && Array.isArray(serverData.bets)) {
       return serverData.bets;
@@ -1295,6 +1469,9 @@ export class EngineService {
   }
 
   public static async saveBet(bet: SlipBet): Promise<{ success: boolean; error?: string }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, error: 'Load Data is switched OFF. Turn on Load Data first.' };
+    }
     const serverData = await this.safeJsonFetch('/api/bets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1307,6 +1484,9 @@ export class EngineService {
   }
 
   public static async deleteBet(id: string): Promise<boolean> {
+    if (this.isClientLoadDataBlocked()) {
+      return false;
+    }
     const res = await this.safeJsonFetch(`/api/bets/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
@@ -1318,6 +1498,9 @@ export class EngineService {
     sqliteBlocked?: boolean;
     leagues: LeagueVolatilityRecord[];
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, sqliteBlocked: true, leagues: [] };
+    }
     const res = await this.safeJsonFetch('/api/settings/volatility');
     if (res && res.success && Array.isArray(res.leagues)) {
       return {
@@ -1326,7 +1509,7 @@ export class EngineService {
         leagues: res.leagues,
       };
     }
-    return { success: false, leagues: [] };
+    return { success: false, sqliteBlocked: Boolean(res?.sqliteBlocked), leagues: [] };
   }
 
   public static async calibrateLeagueVolatilities(): Promise<{
@@ -1338,6 +1521,9 @@ export class EngineService {
     leagues?: LeagueVolatilityRecord[];
     error?: string;
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, error: 'Load Data is switched OFF. Turn on Load Data first.' };
+    }
     const res = await this.safeJsonFetch('/api/settings/volatility/calibrate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1356,6 +1542,10 @@ export class EngineService {
     limit = 8,
     options?: { signal?: AbortSignal }
   ): Promise<TeamSuggestionsResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: true, teams: [], sqliteBlocked: true };
+    }
+
     const q = (query || '').trim();
     const urlParams = new URLSearchParams();
     if (q) urlParams.set('q', q);
@@ -1369,6 +1559,9 @@ export class EngineService {
       });
       if (res.ok) {
         const data = (await res.json()) as TeamSuggestionsResponse;
+        if (data?.sqliteBlocked) {
+          return { success: true, teams: [], sqliteBlocked: true };
+        }
         if (data && data.success && Array.isArray(data.teams)) {
           return data;
         }
@@ -1445,11 +1638,14 @@ export class EngineService {
       leagueRules?: LeagueRuleProfile[];
     } | null;
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, sqliteBlocked: true, calibration: null };
+    }
     const res = await this.safeJsonFetch('/api/stats/calibration');
     if (res && res.success) {
       return res;
     }
-    return { success: false, calibration: null };
+    return { success: false, sqliteBlocked: Boolean(res?.sqliteBlocked), calibration: null };
   }
 
   public static async recomputeLeagueRules(): Promise<{
@@ -1458,11 +1654,14 @@ export class EngineService {
     count?: number;
     leagueRules?: LeagueRuleProfile[];
   }> {
+    if (this.isClientLoadDataBlocked()) {
+      return { success: false, sqliteBlocked: true, leagueRules: [] };
+    }
     const res = await this.safeJsonFetch('/api/stats/league-rules/recompute', { method: 'POST' });
     if (res && res.success) {
       return res;
     }
-    return { success: false, leagueRules: [] };
+    return { success: false, sqliteBlocked: Boolean(res?.sqliteBlocked), leagueRules: [] };
   }
 
   public static async exportHistoricalEvaluation(params: {
@@ -1497,6 +1696,13 @@ export class EngineService {
     sqliteBlocked?: boolean;
     error?: string;
   }> {
+    if (params.mode === 'database' && this.isClientLoadDataBlocked()) {
+      return {
+        success: false,
+        sqliteBlocked: true,
+        error: 'Load Data is switched OFF. Turn on Load Data to export database history.',
+      };
+    }
     try {
       const res = await fetch('/api/fixtures/history/export', {
         method: 'POST',

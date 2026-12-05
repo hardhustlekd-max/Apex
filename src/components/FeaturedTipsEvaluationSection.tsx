@@ -41,6 +41,7 @@ import {
 interface FeaturedTipsEvaluationSectionProps {
   onSelectDetail?: (fixture: Fixture) => void;
   refreshKey?: number;
+  isLoadDataEnabled?: boolean;
 }
 
 type EvalSubView = 'SLIPS' | 'LEGS';
@@ -122,9 +123,10 @@ function toMinimalFixture(item: {
 export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSectionProps> = ({
   onSelectDetail,
   refreshKey = 0,
+  isLoadDataEnabled = true,
 }) => {
   const [report, setReport] = useState<FeaturedTipsEvaluationResponse | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(isLoadDataEnabled);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [subView, setSubView] = useState<EvalSubView>('SLIPS');
   const [tierFilter, setTierFilter] = useState<'ALL' | AccumulatorTier>('ALL');
@@ -135,6 +137,12 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
   const [pageSize, setPageSize] = useState<number>(25);
 
   const loadReport = useCallback(async (force = false) => {
+    if (!isLoadDataEnabled) {
+      setReport(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
     if (force) {
       setIsRefreshing(true);
     } else {
@@ -149,11 +157,17 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [isLoadDataEnabled]);
 
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      setReport(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
     void loadReport(false);
-  }, [loadReport, refreshKey]);
+  }, [isLoadDataEnabled, loadReport, refreshKey]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -236,7 +250,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
           variant="secondary"
           size="sm"
           onClick={() => void loadReport(true)}
-          disabled={isRefreshing}
+          disabled={isRefreshing || !isLoadDataEnabled}
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
           <span>{isRefreshing ? 'Reconciling...' : 'Refresh & Reconcile'}</span>

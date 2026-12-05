@@ -287,14 +287,18 @@ export const SettingPage: React.FC<SettingPageProps> = ({
 
   useEffect(() => {
     if (isOpen && (activeTab === 'DATA' || activeTab === 'PREDICTIONS')) {
-      fetchStorageStatus();
-      fetchScraperStatus();
-      fetchFreshStats();
-      if (activeTab === 'PREDICTIONS') {
-        void fetchLeagueVolatilities();
+      void fetchStorageStatus();
+      void fetchScraperStatus();
+      if (isLoadDataActive) {
+        void fetchFreshStats();
+        if (activeTab === 'PREDICTIONS') {
+          void fetchLeagueVolatilities();
+        }
+      } else {
+        setLeagueVolatilities([]);
       }
     }
-  }, [isOpen, activeTab, isOperating]);
+  }, [isOpen, activeTab, isOperating, isLoadDataActive]);
 
   if (!isOpen || !settings) return null;
 

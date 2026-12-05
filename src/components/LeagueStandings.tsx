@@ -32,6 +32,7 @@ interface LeagueStandingsProps {
   compact?: boolean;
   onTriggerFullSync?: () => void;
   refreshKey?: number;
+  isLoadDataEnabled?: boolean;
 }
 
 type AvailabilityFilter = 'SYNCED' | 'FAVORITES' | 'ALL';
@@ -49,6 +50,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
   compact = false,
   onTriggerFullSync,
   refreshKey = 0,
+  isLoadDataEnabled = true,
 }) => {
   const favorites = useFavoriteLeagues();
   const [internalLeague, setInternalLeague] = useState<string>(
@@ -92,7 +94,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
   // Catalog state (only loaded in full-page mode)
   const [catalog, setCatalog] = useState<StandingsCatalogItem[]>([]);
   const [syncedCount, setSyncedCount] = useState<number>(0);
-  const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(!compact);
+  const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(!compact && isLoadDataEnabled);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
@@ -100,7 +102,9 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
 
   // Active table state
   const [fetchedStandingsData, setFetchedStandingsData] = useState<LeagueStandingTable | null>(null);
-  const [isFetchingStandings, setIsFetchingStandings] = useState<boolean>(preloadedStandings === undefined);
+  const [isFetchingStandings, setIsFetchingStandings] = useState<boolean>(
+    preloadedStandings === undefined && isLoadDataEnabled
+  );
   const [error, setError] = useState<string | null>(null);
 
   const usingPreloaded = preloadedStandings !== undefined;
@@ -108,7 +112,12 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
   const isLoading = usingPreloaded ? isLoadingPreloaded : isFetchingStandings;
 
   const fetchCatalog = useCallback(async () => {
-    if (compact) return;
+    if (compact || !isLoadDataEnabled) {
+      setCatalog([]);
+      setSyncedCount(0);
+      setIsLoadingCatalog(false);
+      return;
+    }
     try {
       setIsLoadingCatalog(true);
       const res = await EngineService.getStandingsCatalog();
@@ -122,9 +131,15 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
     } finally {
       setIsLoadingCatalog(false);
     }
-  }, [compact]);
+  }, [compact, isLoadDataEnabled]);
 
   const fetchStandings = useCallback(async (leagueCode: string) => {
+    if (!isLoadDataEnabled) {
+      setFetchedStandingsData(null);
+      setIsFetchingStandings(false);
+      setError(null);
+      return;
+    }
     try {
       setIsFetchingStandings(true);
       setError(null);
@@ -148,7 +163,13 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
     } finally {
       setIsFetchingStandings(false);
     }
-  }, [leagueContext?.leagueUrl, leagueContext?.leagueName, highlightTeams?.homeTeam, highlightTeams?.awayTeam]);
+  }, [
+    isLoadDataEnabled,
+    leagueContext?.leagueUrl,
+    leagueContext?.leagueName,
+    highlightTeams?.homeTeam,
+    highlightTeams?.awayTeam,
+  ]);
 
   useEffect(() => {
     void fetchCatalog();
@@ -166,6 +187,12 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
   }, [externalSelectedLeague, favorites, compact, internalLeague]);
 
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      setFetchedStandingsData(null);
+      setIsFetchingStandings(false);
+      setError(null);
+      return;
+    }
     if (usingPreloaded) {
       if (!isLoadingPreloaded) {
         if (preloadedStandings && Array.isArray(preloadedStandings.table) && preloadedStandings.table.length > 0) {
@@ -187,7 +214,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
         ? currentLeague
         : 'england_premier_league';
     void fetchStandings(code);
-  }, [usingPreloaded, isLoadingPreloaded, preloadedStandings, currentLeague, fetchStandings, refreshKey]);
+  }, [isLoadDataEnabled, usingPreloaded, isLoadingPreloaded, preloadedStandings, currentLeague, fetchStandings, refreshKey]);
 
   const countryOptions = useMemo(() => {
     const countries = new Set<string>();

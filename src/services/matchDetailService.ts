@@ -1,6 +1,7 @@
 import { db } from '../core/db.js';
 import { predictionsDb } from '../core/predictionsDb.js';
 import { isSqliteEnabled } from '../core/sqliteClient.js';
+import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { cleanFixtureId, DEFAULT_ENGINE_SETTINGS, Fixture, TeamFormMatch, TeamStatsSummary } from '../core/types.js';
 import { getRelativeDateStr, normalizeDateStr } from '../core/dateUtils.js';
 import { convertHistoricalMatchToFixture, flashscoreScraperService } from './flashscoreScraperService.js';
@@ -195,7 +196,7 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
     const cachedOdds = db.getMatchOddsCache(cleanId);
     if (cachedOdds && cachedOdds.provider === 'MELBET') {
       stored.marketOdds = cachedOdds;
-    } else if (stored.status !== 'FINISHED') {
+    } else if (stored.status !== 'FINISHED' && isScrapingEnabled()) {
       const fetchedOdds = await melbetOddsService
         .fetchMatchOdds(cleanId, {
           homeTeam: stored.homeTeam,
@@ -218,7 +219,7 @@ export async function getMatchDetailById(fixtureId: string): Promise<Fixture | n
   let scrapedAwayMissing = 0;
   let tacticalSummaryAdded = false;
 
-  if (stored.status !== 'FINISHED') {
+  if (stored.status !== 'FINISHED' && isScrapingEnabled()) {
     const hasMissingOrVenue = (stored.information || []).some((i) =>
       /missing|injury|referee|venue/i.test(i.category || '')
     );

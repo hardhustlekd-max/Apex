@@ -792,8 +792,8 @@ class FixturesWorkerService {
         const predictionsList = await predictionsDb.getPredictionsAsync({ state: 'all', skipSort: true });
         const oddsMap = db.getAllMatchOddsCache();
 
-        // Run multi-day coverage sync asynchronously only when remote data scraping is enabled
-        if (isScrapingEnabled()) {
+        // Run multi-day coverage sync asynchronously only when remote data scraping & SQLite are enabled
+        if (isScrapingEnabled() && isSqliteEnabled()) {
           void flashscoreScraperService.ensureUpcomingMultiDayCoverage().catch(() => {});
         }
 
@@ -2179,7 +2179,14 @@ class FixturesWorkerService {
         count: 0,
         matches: [],
         groups: [],
-        summary: predictionsDb.getEvaluationSummary(),
+        summary: {
+          upcomingFixturesInDb: 0,
+          totalPredictions: 0,
+          upcomingPredictions: 0,
+          livePredictions: 0,
+          completedWithScore: 0,
+          completedAwaitingScore: 0,
+        },
       });
       return { jsonPayload, etag: makeEtag(jsonPayload) };
     }
@@ -2349,10 +2356,19 @@ class FixturesWorkerService {
    */
   public async getSortedLeaguesCatalog(): Promise<{ jsonPayload: string; etag: string }> {
     const sqliteActive = isSqliteEnabled();
-    if (sqliteActive) {
-      await db.init();
-      await predictionsDb.init();
+    if (!sqliteActive) {
+      this.leaguesCatalogCache = null;
+      const jsonPayload = JSON.stringify({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        count: 0,
+        leagues: [],
+      });
+      return { jsonPayload, etag: makeEtag(jsonPayload) };
     }
+    await db.init();
+    await predictionsDb.init();
 
     if (this.leaguesCatalogCache) {
       return {
@@ -2546,18 +2562,28 @@ class FixturesWorkerService {
    */
   public async getStandingsCatalog(): Promise<{ jsonPayload: string; etag: string }> {
     const sqliteActive = isSqliteEnabled();
-    if (sqliteActive && this.standingsCatalogCache) {
+    if (!sqliteActive) {
+      this.standingsCatalogCache = null;
+      const jsonPayload = JSON.stringify({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        count: 0,
+        syncedCount: 0,
+        leagues: [],
+      });
+      return { jsonPayload, etag: makeEtag(jsonPayload) };
+    }
+    if (this.standingsCatalogCache) {
       return {
         jsonPayload: this.standingsCatalogCache.jsonPayload,
         etag: this.standingsCatalogCache.etag,
       };
     }
 
-    if (sqliteActive) {
-      await db.init();
-    }
-    const summaries = sqliteActive ? db.getAllLeagueStandingsSummaries() : [];
-    const discovered = sqliteActive ? db.getDiscoveredTournamentsFromDb() : [];
+    await db.init();
+    const summaries = db.getAllLeagueStandingsSummaries();
+    const discovered = db.getDiscoveredTournamentsFromDb();
 
     const items: StandingsCatalogItem[] = [];
     const byUrl = new Map<string, StandingsCatalogItem>();

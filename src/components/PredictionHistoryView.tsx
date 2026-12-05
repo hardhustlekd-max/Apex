@@ -79,6 +79,7 @@ interface PredictionHistoryViewProps {
   onSelectDetail?: (fixture: Fixture) => void;
   refreshKey?: number;
   onShowToast?: (message: string, type?: 'success' | 'info' | 'danger') => void;
+  isLoadDataEnabled?: boolean;
 }
 
 interface EvaluatedImportItem {
@@ -701,6 +702,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   onSelectDetail,
   refreshKey = 0,
   onShowToast,
+  isLoadDataEnabled = true,
 }) => {
   const [history, setHistory] = useState<Fixture[]>([]);
   const [summary, setSummary] = useState<{
@@ -711,7 +713,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
     completedWithScore: number;
     completedAwaitingScore: number;
   } | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(isLoadDataEnabled);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isSyncingHistory, setIsSyncingHistory] = useState<boolean>(false);
 
@@ -784,6 +786,13 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   const deferredLeagueRuleSearch = useDeferredValue(leagueRuleSearch);
 
   const fetchHistory = async (showRefreshing = false) => {
+    if (!isLoadDataEnabled) {
+      setHistory([]);
+      setSummary(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
     if (showRefreshing) {
       setIsRefreshing(true);
     } else {
@@ -816,10 +825,23 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   };
 
   useEffect(() => {
-    fetchHistory(false);
-  }, [refreshKey]);
+    if (!isLoadDataEnabled) {
+      setHistory([]);
+      setSummary(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
+    void fetchHistory(false);
+  }, [isLoadDataEnabled, refreshKey]);
 
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      setCalibrationTelemetry(null);
+      setLeagueRules([]);
+      setLeagueRulesImpact(null);
+      return;
+    }
     let cancelled = false;
     if (importedEvaluation) return;
     EngineService.getCalibrationStats()
@@ -860,7 +882,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
     return () => {
       cancelled = true;
     };
-  }, [refreshKey, importedEvaluation]);
+  }, [isLoadDataEnabled, refreshKey, importedEvaluation]);
 
   const filteredLeagueRules = useMemo(() => {
     const q = deferredLeagueRuleSearch.trim().toLowerCase();
@@ -893,6 +915,10 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   }, [leagueRules, deferredLeagueRuleSearch, leagueRuleTierFilter, leagueRuleSortBy]);
 
   const handleRecomputeLeagueRules = async () => {
+    if (!isLoadDataEnabled) {
+      onShowToast?.('Turn on Load Data to recompute league rules from SQLite', 'info');
+      return;
+    }
     if (isRecomputingRules) return;
     setIsRecomputingRules(true);
     try {
@@ -927,6 +953,10 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   ]);
 
   const handleSyncHistoryScraper = async () => {
+    if (!isLoadDataEnabled) {
+      onShowToast?.('Turn on Load Data to sync historical league feeds.', 'info');
+      return;
+    }
     setIsSyncingHistory(true);
     onShowToast?.('Historical archive scraper running: fetching multi-year league feeds...', 'info');
     try {
@@ -1812,6 +1842,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
         <FeaturedTipsEvaluationSection
           onSelectDetail={onSelectDetail}
           refreshKey={refreshKey}
+          isLoadDataEnabled={isLoadDataEnabled}
         />
       ) : (
         <>

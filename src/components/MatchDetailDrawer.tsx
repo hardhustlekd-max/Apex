@@ -39,6 +39,7 @@ export interface MatchDetailViewProps {
   isPanel?: boolean;
   onAddSelection?: (selection: BetSelection) => void;
   selectedSelections?: BetSelection[];
+  isLoadDataEnabled?: boolean;
 }
 
 type DetailTab = 'PREDICTIONS' | 'OVERVIEW' | 'H2H' | 'STATS' | 'TEAMS' | 'STANDINGS' | 'TACTICS';
@@ -277,6 +278,7 @@ export const MatchDetailView: React.FC<MatchDetailViewProps> = React.memo(({
   isPanel = false,
   onAddSelection,
   selectedSelections = [],
+  isLoadDataEnabled = true,
 }) => {
   const safeFixture = useMemo(() => {
     if (!fixture) return null;
@@ -302,6 +304,7 @@ export const MatchDetailView: React.FC<MatchDetailViewProps> = React.memo(({
       isPanel={isPanel}
       onAddSelection={onAddSelection}
       selectedSelections={selectedSelections}
+      isLoadDataEnabled={isLoadDataEnabled}
     />
   );
 });
@@ -311,11 +314,13 @@ export const MatchDetailDrawer: React.FC<{
   onClose: () => void;
   onAddSelection?: (selection: BetSelection) => void;
   selectedSelections?: BetSelection[];
+  isLoadDataEnabled?: boolean;
 }> = React.memo(({
   fixture,
   onClose,
   onAddSelection,
   selectedSelections = [],
+  isLoadDataEnabled = true,
 }) => {
   const lastFixtureRef = React.useRef(fixture);
   useEffect(() => {
@@ -358,6 +363,7 @@ export const MatchDetailDrawer: React.FC<{
           isPanel={false}
           onAddSelection={onAddSelection}
           selectedSelections={selectedSelections}
+          isLoadDataEnabled={isLoadDataEnabled}
         />
       </div>
     </div>
@@ -375,12 +381,14 @@ const MatchDetailDrawerContent: React.FC<{
   isPanel?: boolean;
   onAddSelection?: (selection: BetSelection) => void;
   selectedSelections?: BetSelection[];
+  isLoadDataEnabled?: boolean;
 }> = ({
   fixture,
   onClose,
   isPanel = false,
   onAddSelection,
   selectedSelections = [],
+  isLoadDataEnabled = true,
 }) => {
   const handleAddBet = (marketKey: string, marketName: string, odds?: number) => {
     if (!odds || odds <= 1.0) return;
@@ -545,7 +553,12 @@ const MatchDetailDrawerContent: React.FC<{
 
     setEnrichedFixture(fixture);
     setScrapedH2H(hasValidH2H ? currentH2H : null);
-    setIsLoadingH2H(!hasValidH2H);
+    setIsLoadingH2H(isLoadDataEnabled && !hasValidH2H);
+
+    if (!isLoadDataEnabled) {
+      setIsParsing(false);
+      return;
+    }
 
     async function loadDetailsAndH2H() {
       if (!fixture.id) return;
@@ -625,7 +638,7 @@ const MatchDetailDrawerContent: React.FC<{
     return () => {
       isCancelled = true;
     };
-  }, [fixture.id, fixture.homeTeam, fixture.awayTeam]);
+  }, [isLoadDataEnabled, fixture.id, fixture.homeTeam, fixture.awayTeam]);
 
   // Synchronize live status, score, and minute updates from parent fixture updates
   useEffect(() => {
@@ -650,6 +663,12 @@ const MatchDetailDrawerContent: React.FC<{
   }, [fixture.status, fixture.minute, fixture.score?.home, fixture.score?.away]);
 
   useEffect(() => {
+    if (!isLoadDataEnabled) {
+      setStandingsTable(null);
+      setIsLoadingStandings(false);
+      return;
+    }
+
     let isCancelled = false;
 
     async function loadFixtureStandings() {
@@ -682,6 +701,7 @@ const MatchDetailDrawerContent: React.FC<{
       isCancelled = true;
     };
   }, [
+    isLoadDataEnabled,
     fixture.id,
     enrichedFixture.league,
     enrichedFixture.leagueUrl,
@@ -2606,6 +2626,7 @@ const MatchDetailDrawerContent: React.FC<{
               isLoadingPreloaded={isLoadingStandings}
               highlightTeams={{ homeTeam: currentFixture.homeTeam, awayTeam: currentFixture.awayTeam }}
               compact
+              isLoadDataEnabled={isLoadDataEnabled}
             />
           </div>
         )}

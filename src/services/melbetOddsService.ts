@@ -3,6 +3,7 @@ import { foldLatinAccents, teamMatchScore } from '../core/feedParser.js';
 import { isSimulationLeague } from '../core/leagueMapper.js';
 import { isDisallowedMarketKey } from '../core/marketEvaluator.js';
 import { db } from '../core/db.js';
+import { isSqliteEnabled } from '../core/sqliteClient.js';
 import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { getLeaguePriority } from '../core/leaguePriority.js';
 import { powerDevig2Way, powerDevig3Way, powerDevigOdds } from '../core/oddsMath.js';
@@ -134,6 +135,7 @@ export class MelbetOddsService {
   private gameMatchCache = new Map<string, { resolvedAt: number; gameId: number | null; isLive: boolean }>();
 
   private async fetchMelbetJson<T = any>(pathAndQuery: string): Promise<T | null> {
+    if (!isScrapingEnabled()) return null;
     if (!pathAndQuery.startsWith('/service-api/')) {
       throw new Error(`Invalid Melbet API path: ${pathAndQuery}`);
     }
@@ -169,6 +171,7 @@ export class MelbetOddsService {
   }
 
   private async getTopListingGames(): Promise<MelbetGameSummary[]> {
+    if (!isScrapingEnabled()) return [];
     const now = Date.now();
     if (this.listingCache && now - this.listingCache.fetchedAt < LISTING_CACHE_TTL_MS) {
       return this.listingCache.games;
@@ -217,6 +220,7 @@ export class MelbetOddsService {
   }
 
   private async searchMelbetGames(query: string, includeLive: boolean): Promise<MelbetGameSummary[]> {
+    if (!isScrapingEnabled()) return [];
     const trimmed = query.trim();
     if (trimmed.length < 2) return [];
     const cacheKey = `${includeLive ? 'L' : 'P'}:${trimmed.toLowerCase()}`;
@@ -350,7 +354,7 @@ export class MelbetOddsService {
     lookup: MelbetFixtureLookup,
     forceRefresh = false
   ): Promise<{ gameId: number; isLive: boolean } | null> {
-    if (!lookup.homeTeam || !lookup.awayTeam) return null;
+    if (!isScrapingEnabled() || !lookup.homeTeam || !lookup.awayTeam) return null;
 
     const matchCacheKey = `${lookup.matchId || ''}|${lookup.homeTeam.toLowerCase()}|${lookup.awayTeam.toLowerCase()}|${lookup.matchDate || ''}`;
     if (!forceRefresh) {
@@ -737,6 +741,7 @@ export class MelbetOddsService {
     lookup: MelbetFixtureLookup,
     forceRefresh = false
   ): Promise<ScrapedMarketOdds | null> {
+    if (!isScrapingEnabled()) return null;
     const resolved = await this.resolveMelbetGame(lookup, forceRefresh);
     if (!resolved) return null;
 
@@ -824,8 +829,9 @@ export class MelbetOddsService {
   ): Promise<ScrapedMarketOdds | null> {
     const cleanId = String(matchId || '').replace(/^fs_/, '').replace(/^hist_/, '').trim();
     if (!cleanId) return null;
+    if (!isSqliteEnabled() && !isScrapingEnabled()) return null;
 
-    if (!options?.forceRefresh) {
+    if (isSqliteEnabled() && !options?.forceRefresh) {
       const cached = db.getMatchOddsCache(cleanId);
       if (
         cached &&
@@ -843,6 +849,7 @@ export class MelbetOddsService {
     }
 
     if (!isScrapingEnabled()) {
+      if (!isSqliteEnabled()) return null;
       const fallbackCached = db.getMatchOddsCache(cleanId);
       return fallbackCached && fallbackCached.provider === 'MELBET' ? fallbackCached : null;
     }
@@ -856,7 +863,7 @@ export class MelbetOddsService {
       let leagueName = options?.leagueName;
       let status = options?.status;
 
-      if (!homeTeam || !awayTeam) {
+      if (isSqliteEnabled() && (!homeTeam || !awayTeam)) {
         const dbFixture = db.getFixtureById(cleanId);
         if (dbFixture) {
           homeTeam = homeTeam || dbFixture.homeTeam;
@@ -869,7 +876,7 @@ export class MelbetOddsService {
         }
       }
 
-      if (!homeTeam || !awayTeam) {
+      if (isSqliteEnabled() && (!homeTeam || !awayTeam)) {
         const scrapedRow = db.getFlashscoreScrapedMatchById(cleanId);
         if (scrapedRow) {
           homeTeam = homeTeam || scrapedRow.home?.name;
@@ -905,7 +912,7 @@ export class MelbetOddsService {
 
       if (!result) return null;
 
-      if (!options?.skipDbSave) {
+      if (isSqliteEnabled() && !options?.skipDbSave) {
         return db.saveMatchOddsCache(cleanId, result) || result;
       }
 
@@ -925,7 +932,7 @@ export class MelbetOddsService {
     limit = 200,
     concurrency = 6
   ): Promise<number> {
-    if (!isScrapingEnabled() || !upcoming || upcoming.length === 0) return 0;
+    if (!isScrapingEnabled() || !isSqliteEnabled() || !upcoming || upcoming.length === 0) return 0;
 
     const existingOddsMap = db.getAllMatchOddsCache();
     const nowMs = Date.now();
@@ -994,9 +1001,13 @@ export class MelbetOddsService {
     const safeConcurrency = Math.max(1, Math.min(8, concurrency));
 
     for (let i = 0; i < candidates.length; i += safeConcurrency) {
+      if (!isScrapingEnabled() || !isSqliteEnabled()) break;
       const slice = candidates.slice(i, i + safeConcurrency);
       const results = await Promise.all(
         slice.map(async (f) => {
+          if (!isScrapingEnabled() || !isSqliteEnabled()) {
+            return { fixture: f, cleanId: f.id, odds: null };
+          }
           const cleanId = f.id.replace(/^fs_/, '').replace(/^hist_/, '').trim();
           const odds = await this.fetchMatchOdds(cleanId, {
             homeTeam: f.homeTeam,
@@ -1023,7 +1034,7 @@ export class MelbetOddsService {
       }
     }
 
-    if (savedBatch.length > 0) {
+    if (savedBatch.length > 0 && isSqliteEnabled()) {
       const mergedMap = db.saveMatchOddsBatch(savedBatch);
       for (const [cleanId, mergedOdds] of mergedMap.entries()) {
         const target = candidateByCleanId.get(cleanId);
