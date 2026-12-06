@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { SlipBet } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
+import { formatBirr } from '../core/formatters.js';
 import { usePersistedState, useVisibilityPausedInterval } from '../core/workspacePersistence.js';
 import { Card, SectionHeader, EmptyState, LoadingState, Badge, Button } from './ui/index.js';
 import {
@@ -186,13 +187,20 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
         </div>
         <div className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl p-3 flex flex-col justify-between">
           <span className="text-2xs font-medium uppercase tracking-[0.06em] text-theme-sub">Won</span>
-          <span className="text-xl font-bold text-theme-success tabular-nums mt-1">{stats.won}</span>
+          <div className="mt-1">
+            <span className="text-xl font-bold text-theme-success tabular-nums">{stats.won}</span>
+            {stats.totalWon > 0 && (
+              <span className="text-2xs font-semibold text-theme-success/90 block truncate mt-0.5">
+                {formatBirr(stats.totalWon, { short: true, trimZeroDecimals: true })}
+              </span>
+            )}
+          </div>
         </div>
         <div className="bg-theme-card glass-surface border border-theme-subdued rounded-2xl p-3 flex flex-col justify-between">
           <span className="text-2xs font-medium uppercase tracking-[0.06em] text-theme-sub">Total Staked</span>
           <span className="text-xl font-bold text-theme-main tabular-nums mt-1 flex items-center gap-1">
             <Coins className="w-4 h-4 text-theme-primary shrink-0" />
-            <span>{stats.totalStaked.toFixed(2)} Birr</span>
+            <span>{formatBirr(stats.totalStaked)}</span>
           </span>
         </div>
       </div>
@@ -294,7 +302,7 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
                   <div className="hidden sm:flex items-center gap-4 text-xs tabular-nums text-theme-sub">
                     <div>
                       <span className="text-2xs text-theme-dim uppercase block">Stake</span>
-                      <span className="font-semibold text-theme-main">{bet.stake.toFixed(2)} {bet.currency}</span>
+                      <span className="font-semibold text-theme-main">{formatBirr(bet.stake, { suffix: bet.currency })}</span>
                     </div>
                     <div>
                       <span className="text-2xs text-theme-dim uppercase block">Odds</span>
@@ -303,7 +311,7 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
                     <div className="text-right">
                       <span className="text-2xs text-theme-dim uppercase block">Potential Win</span>
                       <span className={`font-bold ${bet.status === 'WON' ? 'text-theme-success' : 'text-theme-main'}`}>
-                        {bet.potentialWin.toFixed(2)} {bet.currency}
+                        {formatBirr(bet.potentialWin, { suffix: bet.currency })}
                       </span>
                     </div>
                   </div>
@@ -482,7 +490,7 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
                         <div>
                           <span className="text-2xs text-theme-sub uppercase block font-medium">Stake</span>
                           <span className="font-bold text-theme-main">
-                            {bet.stake.toFixed(2)} {bet.currency}
+                            {formatBirr(bet.stake, { suffix: bet.currency })}
                           </span>
                         </div>
                         <div>
@@ -499,7 +507,7 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
                               : 'text-theme-main'
                           }`}
                         >
-                          {bet.potentialWin.toFixed(2)} {bet.currency}
+                          {formatBirr(bet.potentialWin, { suffix: bet.currency })}
                         </span>
                       </div>
                     </div>

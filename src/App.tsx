@@ -1190,6 +1190,7 @@ export default function App() {
         stack: event.error?.stack,
       };
       if (isIgnoredHmrWebSocketError(event.message || '', details)) {
+        event.preventDefault();
         return;
       }
       void EngineService.recordTerminalLog({

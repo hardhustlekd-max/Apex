@@ -16,6 +16,9 @@ process.on('unhandledRejection', (reason) => {
   console.error('[Fatal UnhandledRejection Guard]', reason);
 });
 
+// Enforce HMR disabled in AI Studio dev server environment to prevent WebSocket errors
+process.env.DISABLE_HMR = 'true';
+
 async function startServer() {
   const parsedPort = Number.parseInt(process.env.PORT ?? '', 10);
   const PORT = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
@@ -49,7 +52,11 @@ async function startServer() {
     try {
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          watch: null,
+        },
         appType: 'spa',
       });
       app.use(vite.middlewares);

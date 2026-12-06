@@ -30,6 +30,25 @@
       crossorigin="anonymous"
     />
 
+    <!-- Filter harmless Vite HMR WebSocket connection notices when HMR is disabled in cloud iframe environment -->
+    <script>
+      (function() {
+        var origConsoleError = console.error;
+        console.error = function() {
+          var args = Array.prototype.slice.call(arguments);
+          var first = args[0] ? String(args[0]) : '';
+          var full = args.map(function(a) { return String(a || ''); }).join(' ');
+          if (
+            (first.indexOf('[vite]') !== -1 || full.indexOf('[vite]') !== -1) &&
+            (full.indexOf('WebSocket') !== -1 || full.indexOf('websocket') !== -1)
+          ) {
+            return;
+          }
+          return origConsoleError.apply(console, arguments);
+        };
+      })();
+    </script>
+
     <!--
       CRITICAL: Blocking Inline Theme Hydration Script.
       Prevents Flash of Unstyled Theme (FOUT) / White Flash before first layout paint.

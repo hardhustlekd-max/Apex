@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { BetSelection, SlipBet } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
 import { usePersistedState } from '../core/workspacePersistence.js';
+import { formatBirr } from '../core/formatters.js';
 import { AppLogo, Button } from './ui/index.js';
 import { Ticket, Trash2, ChevronUp, ChevronDown } from 'lucide-react';
 import { toPng } from 'html-to-image';
@@ -288,7 +289,14 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
 
             <div className="pt-1 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-theme-sub">Stake (Birr):</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-medium text-theme-sub shrink-0">Stake (Birr):</span>
+                  {numericStake > 0 && (
+                    <span className="text-2xs font-semibold text-theme-primary tabular-nums truncate">
+                      ({formatBirr(numericStake, { short: true, trimZeroDecimals: true })})
+                    </span>
+                  )}
+                </div>
                 <div className="relative w-[8.125rem]">
                   <input
                     type="number"
@@ -314,7 +322,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
                         : 'bg-theme-subtle text-theme-sub hover:text-theme-main'
                     }`}
                   >
-                    {preset} Br
+                    {formatBirr(preset, { decimals: 0, short: true })}
                   </button>
                 ))}
               </div>
@@ -329,7 +337,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
               <div className="flex items-center justify-between text-xs tabular-nums">
                 <span className="text-theme-sub font-medium">Potential Payout:</span>
                 <span className="font-bold text-base text-theme-success">
-                  {potentialWin.toFixed(2)} Birr
+                  {formatBirr(potentialWin)}
                 </span>
               </div>
 
@@ -987,7 +995,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
                           textShadow: '0 2px 6px rgba(0, 0, 0, 0.7)',
                         }}
                       >
-                        {numericStake.toFixed(0)} Br
+                        {formatBirr(numericStake, { decimals: 0, short: true })}
                       </span>
                     </div>
                     <div style={{ width: '1px', height: '32px', flexShrink: 0, background: 'rgba(103, 248, 228, 0.25)' }} />
@@ -1022,7 +1030,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
                           textShadow: '0 0 12px rgba(52, 211, 153, 0.35), 0 2px 6px rgba(0, 0, 0, 0.7)',
                         }}
                       >
-                        {potentialWin.toFixed(2)} Br
+                        {formatBirr(potentialWin, { short: true })}
                       </span>
                     </div>
                   </div>
