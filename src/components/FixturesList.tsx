@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { Ban, Calendar, ChevronDown, Flame, Star, Trophy } from 'lucide-react';
-import { Fixture, LeagueGroupDTO, LeagueOptionDTO } from '../core/types.js';
+import { BetSelection, Fixture, LeagueGroupDTO, LeagueOptionDTO } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import {
   getUtcDateStr,
@@ -73,6 +73,8 @@ interface FixturesListProps {
   onTriggerFullSync?: () => void;
   refreshKey?: number;
   isLoadDataEnabled?: boolean;
+  onAddSelection?: (selection: BetSelection) => void;
+  selectedSelections?: BetSelection[];
 }
 
 export const FixturesList: React.FC<FixturesListProps> = React.memo(({
@@ -105,6 +107,8 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
   onTriggerFullSync,
   refreshKey = 0,
   isLoadDataEnabled = true,
+  onAddSelection,
+  selectedSelections = [],
 }) => {
   const [internalScope, setInternalScope] = useState<'UPCOMING' | 'LIVE' | 'HISTORY'>('UPCOMING');
   const activeScope = propActiveScope ?? internalScope;
@@ -966,6 +970,8 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
                           onSelectDetail={onSelectDetail}
                           isSelected={selectedFixtureId !== undefined && String(selectedFixtureId) === String(fixture.id)}
                           marketFilter={marketChoiceFilter as any}
+                          onAddSelection={onAddSelection}
+                          selectedSelections={selectedSelections}
                         />
                       ))}
                     </div>
@@ -1027,6 +1033,8 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
           sortBy={sortBy}
           onSelectSortBy={onSelectSortBy}
           selectedFixtureId={selectedFixtureId}
+          onAddSelection={onAddSelection}
+          selectedSelections={selectedSelections}
         />
       )}
 

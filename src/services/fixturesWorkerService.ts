@@ -476,6 +476,25 @@ function buildSlimFixture(
   timestamp?: number
 ): { slimFixture: Fixture; computed: ReturnType<typeof computePrecomputedFields> } {
   const computed = computePrecomputedFields(source);
+  const slimMarketOdds: ScrapedMarketOdds | undefined =
+    source.marketOdds?.provider === 'MELBET'
+      ? {
+          provider: 'MELBET',
+          fetchedAt: source.marketOdds.fetchedAt,
+          homeOdds: source.marketOdds.homeOdds,
+          drawOdds: source.marketOdds.drawOdds,
+          awayOdds: source.marketOdds.awayOdds,
+          dc1XOdds: source.marketOdds.dc1XOdds,
+          dcX2Odds: source.marketOdds.dcX2Odds,
+          over25Odds: source.marketOdds.over25Odds,
+          under25Odds: source.marketOdds.under25Odds,
+          bttsYesOdds: source.marketOdds.bttsYesOdds,
+          bttsNoOdds: source.marketOdds.bttsNoOdds,
+          ...(source.marketOdds.marketOddsByKey
+            ? { marketOddsByKey: source.marketOdds.marketOddsByKey }
+            : {}),
+        }
+      : undefined;
 
   const slimFixture: Fixture = {
     id: source.id,
@@ -501,6 +520,7 @@ function buildSlimFixture(
     comboPick: computed.comboPick,
     dcPick: computed.dcPick,
     probs: computed.probs,
+    ...(slimMarketOdds ? { marketOdds: slimMarketOdds } : {}),
     ...(computed.formTrend ? { formTrend: computed.formTrend } : {}),
     popularityScore: computed.popularityScore,
   };
@@ -1248,7 +1268,7 @@ class FixturesWorkerService {
         continue;
       }
 
-      const activeMarketPick = resolveMarketPickForMarkets(r.fullMarkets, marketFilter, popularMarkets);
+      const activeMarketPick = resolveMarketPickForMarkets(r.fullMarkets, marketFilter, popularMarkets, r.marketOdds);
       if (activeMarketPick === null) {
         continue;
       }
@@ -1428,7 +1448,7 @@ class FixturesWorkerService {
       }
       const cleanId = cleanFixtureId(f.id);
       const existingRec = this.byCleanId.get(f.id) || this.byCleanId.get(cleanId);
-      const activeMarketPick = resolveMarketPickForMarkets(existingRec?.fullMarkets, marketFilter, popularMarkets);
+      const activeMarketPick = resolveMarketPickForMarkets(existingRec?.fullMarkets, marketFilter, popularMarkets, existingRec?.marketOdds);
       if (activeMarketPick === null) continue;
       filtered.push(activeMarketPick ? { ...f, activeMarketPick } : f);
     }

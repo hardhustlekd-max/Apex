@@ -1508,6 +1508,8 @@ export default function App() {
                       onTriggerFullSync={handleResetAndSyncData}
                       refreshKey={dataRefreshVersion}
                       isLoadDataEnabled={isDataInteractive}
+                      onAddSelection={handleToggleSelection}
+                      selectedSelections={betSelections}
                     />
                   </div>
 

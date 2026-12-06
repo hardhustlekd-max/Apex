@@ -1,5 +1,5 @@
 import React from 'react';
-import { Fixture } from '../core/types.js';
+import { BetSelection, Fixture } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
 import { Card, TeamAvatar } from './ui/index.js';
 
@@ -8,6 +8,8 @@ interface FixtureCardProps {
   onSelectDetail: (fixture: Fixture) => void;
   isSelected?: boolean;
   marketFilter?: string;
+  onAddSelection?: (selection: BetSelection) => void;
+  selectedSelections?: BetSelection[];
 }
 
 export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
@@ -15,9 +17,66 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
   onSelectDetail,
   isSelected = false,
   marketFilter = 'MOST_LIKELY',
+  onAddSelection,
+  selectedSelections = [],
 }) => {
   const probs = fixture.probs;
   const hasPred = Boolean(fixture.hasPrediction || fixture.prediction || probs);
+  const canBet = Boolean(
+    onAddSelection &&
+      fixture.status !== 'FINISHED' &&
+      fixture.status !== 'CANCELLED' &&
+      fixture.status !== 'POSTPONED'
+  );
+  const isSel = (marketKey: string) =>
+    selectedSelections.some((s) => s.fixtureId === fixture.id && s.marketKey === marketKey);
+
+  const getOddsForMarket = (marketKey: string, probability: number): number => {
+    const mOdds = fixture.marketOdds;
+    if (mOdds && mOdds.provider === 'MELBET') {
+      const mapped = mOdds.marketOddsByKey?.[marketKey as keyof typeof mOdds.marketOddsByKey];
+      if (mapped && mapped > 1.0) return mapped;
+      if (marketKey === 'HOME_WIN' && mOdds.homeOdds && mOdds.homeOdds > 1.0) return mOdds.homeOdds;
+      if (marketKey === 'DRAW' && mOdds.drawOdds && mOdds.drawOdds > 1.0) return mOdds.drawOdds;
+      if (marketKey === 'AWAY_WIN' && mOdds.awayOdds && mOdds.awayOdds > 1.0) return mOdds.awayOdds;
+      if (marketKey === 'DOUBLE_CHANCE_1X' && mOdds.dc1XOdds && mOdds.dc1XOdds > 1.0) return mOdds.dc1XOdds;
+      if (marketKey === 'DOUBLE_CHANCE_X2' && mOdds.dcX2Odds && mOdds.dcX2Odds > 1.0) return mOdds.dcX2Odds;
+      if (marketKey === 'DOUBLE_CHANCE_12' && mOdds.dc12Odds && mOdds.dc12Odds > 1.0) return mOdds.dc12Odds;
+      if (marketKey === 'DNB_HOME' && mOdds.dnbHomeOdds && mOdds.dnbHomeOdds > 1.0) return mOdds.dnbHomeOdds;
+      if (marketKey === 'DNB_AWAY' && mOdds.dnbAwayOdds && mOdds.dnbAwayOdds > 1.0) return mOdds.dnbAwayOdds;
+      if (marketKey === 'OVER_15' && mOdds.over15Odds && mOdds.over15Odds > 1.0) return mOdds.over15Odds;
+      if (marketKey === 'UNDER_15' && mOdds.under15Odds && mOdds.under15Odds > 1.0) return mOdds.under15Odds;
+      if (marketKey === 'OVER_25' && mOdds.over25Odds && mOdds.over25Odds > 1.0) return mOdds.over25Odds;
+      if (marketKey === 'UNDER_25' && mOdds.under25Odds && mOdds.under25Odds > 1.0) return mOdds.under25Odds;
+      if (marketKey === 'OVER_35' && mOdds.over35Odds && mOdds.over35Odds > 1.0) return mOdds.over35Odds;
+      if (marketKey === 'UNDER_35' && mOdds.under35Odds && mOdds.under35Odds > 1.0) return mOdds.under35Odds;
+      if (marketKey === 'OVER_45' && mOdds.over45Odds && mOdds.over45Odds > 1.0) return mOdds.over45Odds;
+      if (marketKey === 'UNDER_45' && mOdds.under45Odds && mOdds.under45Odds > 1.0) return mOdds.under45Odds;
+      if (marketKey === 'BTTS_YES' && mOdds.bttsYesOdds && mOdds.bttsYesOdds > 1.0) return mOdds.bttsYesOdds;
+      if (marketKey === 'BTTS_NO' && mOdds.bttsNoOdds && mOdds.bttsNoOdds > 1.0) return mOdds.bttsNoOdds;
+    }
+    const rawFair = probability > 0 ? 1 / probability : 1.5;
+    return Number(Math.max(1.02, Math.min(50, rawFair)).toFixed(2));
+  };
+
+  const handleAddBet = (e: React.MouseEvent, marketKey: string, marketName: string, prob: number) => {
+    e.stopPropagation();
+    if (!canBet || !onAddSelection) return;
+    const odds = getOddsForMarket(marketKey, prob);
+    onAddSelection({
+      fixtureId: fixture.id,
+      homeTeam: fixture.homeTeam,
+      awayTeam: fixture.awayTeam,
+      leagueName: fixture.leagueName || fixture.stage || 'League',
+      marketKey,
+      marketName,
+      odds,
+      matchDate: fixture.matchDate,
+      kickOffTime: fixture.kickOffTime,
+      timestamp: fixture.timestamp,
+      score: fixture.score,
+    });
+  };
 
   const homePct = probs ? probs.home : (fixture.prediction ? Math.round((fixture.prediction.homeWinProb ?? 0) * 1000) / 10 : 0);
   const drawPct = probs ? probs.draw : (fixture.prediction ? Math.round((fixture.prediction.drawProb ?? 0) * 1000) / 10 : 0);
@@ -41,10 +100,11 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
     if (marketFilter === 'DOUBLE_CHANCE') {
       if (fixture.dcPick) return fixture.dcPick;
       const bestDc = [
-        { label: `${fixture.homeTeam} or Draw (1X)`, pct: dc1XPct },
-        { label: `Draw or ${fixture.awayTeam} (X2)`, pct: dcX2Pct },
+        { key: 'DOUBLE_CHANCE_1X' as const, label: `${fixture.homeTeam} or Draw (1X)`, pct: dc1XPct },
+        { key: 'DOUBLE_CHANCE_X2' as const, label: `Draw or ${fixture.awayTeam} (X2)`, pct: dcX2Pct },
       ].sort((a, b) => b.pct - a.pct)[0];
       return {
+        key: bestDc.key,
         label: bestDc.label,
         probabilityPercent: bestDc.pct,
         probabilityFormatted: `${bestDc.pct.toFixed(1)}%`,
@@ -54,6 +114,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
       const isOver = over25Pct >= under25Pct;
       const pct = isOver ? over25Pct : under25Pct;
       return {
+        key: isOver ? ('OVER_25' as const) : ('UNDER_25' as const),
         label: isOver ? 'Over 2.5 Goals' : 'Under 2.5 Goals',
         probabilityPercent: pct,
         probabilityFormatted: `${pct.toFixed(1)}%`,
@@ -63,6 +124,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
       const isYes = bttsYesPct >= bttsNoPct;
       const pct = isYes ? bttsYesPct : bttsNoPct;
       return {
+        key: isYes ? ('BTTS_YES' as const) : ('BTTS_NO' as const),
         label: isYes ? 'Both Teams To Score (Yes)' : 'Both Teams To Score (No)',
         probabilityPercent: pct,
         probabilityFormatted: `${pct.toFixed(1)}%`,
@@ -73,6 +135,25 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
     }
     return fixture.authoritativePick || null;
   })();
+
+  const resolvePickKey = (p: typeof pick): string => {
+    if (!p) return 'HOME_WIN';
+    if ('key' in p && p.key) return p.key;
+    const t = 'type' in p ? p.type : undefined;
+    if (t === '1') return 'HOME_WIN';
+    if (t === 'X') return 'DRAW';
+    if (t === '2') return 'AWAY_WIN';
+    if (t === 'O2.5') return 'OVER_25';
+    if (t === 'U2.5') return 'UNDER_25';
+    if (t === 'BTTS_Y') return 'BTTS_YES';
+    if (t === 'BTTS_N') return 'BTTS_NO';
+    if (t === '1X') return 'DOUBLE_CHANCE_1X';
+    if (t === 'X2') return 'DOUBLE_CHANCE_X2';
+    return marketFilter === '1X2' ? 'HOME_WIN' : 'OVER_25';
+  };
+
+  const pickKey = resolvePickKey(pick);
+  const isPickSelected = Boolean(pick && isSel(pickKey));
 
   const topPredictionLabel = pick
     ? `${pick.label} (${pick.probabilityFormatted})`
@@ -109,6 +190,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
       tabIndex={0}
       onClick={() => onSelectDetail(fixture)}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onSelectDetail(fixture);
@@ -181,12 +263,45 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
 
         {/* Probability Bar Indicator */}
         {hasPred && (
-          <div className="my-2 space-y-1">
+          <div className="my-2 space-y-1.5">
             {marketFilter === 'DOUBLE_CHANCE' ? (
               <>
                 <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
-                  <span className="font-semibold text-theme-main">1X · {dc1XPct.toFixed(0)}%</span>
-                  <span className="font-semibold text-theme-main">X2 · {dcX2Pct.toFixed(0)}%</span>
+                  {canBet ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('DOUBLE_CHANCE_1X')}
+                        onClick={(e) => handleAddBet(e, 'DOUBLE_CHANCE_1X', `${fixture.homeTeam} or Draw (1X)`, dc1XPct / 100)}
+                        title="Tap to add 1X to Bet Builder"
+                        className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('DOUBLE_CHANCE_1X')
+                            ? 'bg-theme-primary text-theme-primary-text'
+                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        1X · {dc1XPct.toFixed(0)}%
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('DOUBLE_CHANCE_X2')}
+                        onClick={(e) => handleAddBet(e, 'DOUBLE_CHANCE_X2', `Draw or ${fixture.awayTeam} (X2)`, dcX2Pct / 100)}
+                        title="Tap to add X2 to Bet Builder"
+                        className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('DOUBLE_CHANCE_X2')
+                            ? 'bg-theme-primary text-theme-primary-text'
+                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        X2 · {dcX2Pct.toFixed(0)}%
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-theme-main">1X · {dc1XPct.toFixed(0)}%</span>
+                      <span className="font-semibold text-theme-main">X2 · {dcX2Pct.toFixed(0)}%</span>
+                    </>
+                  )}
                 </div>
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
@@ -203,9 +318,42 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
               </>
             ) : marketFilter === 'OVER_UNDER' ? (
               <>
-                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub">
-                  <span className="font-semibold text-theme-main">Over 2.5 · {over25Pct.toFixed(0)}%</span>
-                  <span className="font-semibold text-theme-main">Under 2.5 · {under25Pct.toFixed(0)}%</span>
+                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
+                  {canBet ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('OVER_25')}
+                        onClick={(e) => handleAddBet(e, 'OVER_25', 'Over 2.5 Goals', over25Pct / 100)}
+                        title="Tap to add Over 2.5 Goals to Bet Builder"
+                        className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('OVER_25')
+                            ? 'bg-theme-primary text-theme-primary-text'
+                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        Over 2.5 · {over25Pct.toFixed(0)}%
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('UNDER_25')}
+                        onClick={(e) => handleAddBet(e, 'UNDER_25', 'Under 2.5 Goals', under25Pct / 100)}
+                        title="Tap to add Under 2.5 Goals to Bet Builder"
+                        className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('UNDER_25')
+                            ? 'bg-theme-primary text-theme-primary-text'
+                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        Under 2.5 · {under25Pct.toFixed(0)}%
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-theme-main">Over 2.5 · {over25Pct.toFixed(0)}%</span>
+                      <span className="font-semibold text-theme-main">Under 2.5 · {under25Pct.toFixed(0)}%</span>
+                    </>
+                  )}
                 </div>
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
@@ -222,9 +370,42 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
               </>
             ) : marketFilter === 'BTTS' ? (
               <>
-                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub">
-                  <span className="font-semibold text-theme-main">BTTS Yes · {bttsYesPct.toFixed(0)}%</span>
-                  <span className="font-semibold text-theme-main">BTTS No · {bttsNoPct.toFixed(0)}%</span>
+                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
+                  {canBet ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('BTTS_YES')}
+                        onClick={(e) => handleAddBet(e, 'BTTS_YES', 'Both Teams To Score (Yes)', bttsYesPct / 100)}
+                        title="Tap to add BTTS Yes to Bet Builder"
+                        className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('BTTS_YES')
+                            ? 'bg-theme-primary text-theme-primary-text'
+                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        BTTS Yes · {bttsYesPct.toFixed(0)}%
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('BTTS_NO')}
+                        onClick={(e) => handleAddBet(e, 'BTTS_NO', 'Both Teams To Score (No)', bttsNoPct / 100)}
+                        title="Tap to add BTTS No to Bet Builder"
+                        className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('BTTS_NO')
+                            ? 'bg-theme-primary text-theme-primary-text'
+                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        BTTS No · {bttsNoPct.toFixed(0)}%
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-theme-main">BTTS Yes · {bttsYesPct.toFixed(0)}%</span>
+                      <span className="font-semibold text-theme-main">BTTS No · {bttsNoPct.toFixed(0)}%</span>
+                    </>
+                  )}
                 </div>
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
@@ -241,10 +422,31 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
               </>
             ) : marketFilter !== 'MOST_LIKELY' && marketFilter !== '1X2' && pick ? (
               <>
-                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
-                  <span className="font-semibold text-theme-main truncate">{pick.label}</span>
-                  <span className="font-semibold text-theme-primary shrink-0">{pick.probabilityFormatted}</span>
-                </div>
+                {canBet ? (
+                  <button
+                    type="button"
+                    aria-pressed={isPickSelected}
+                    onClick={(e) => handleAddBet(e, pickKey, pick.label, pick.probabilityPercent / 100)}
+                    title={`Tap to add ${pick.label} to Bet Builder`}
+                    className={`w-full min-h-[2.25rem] px-2.5 py-1 rounded-lg flex items-center justify-between text-xs tabular-nums gap-2 cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                      isPickSelected
+                        ? 'bg-theme-primary text-theme-primary-text'
+                        : 'bg-theme-subtle/70 text-theme-sub hover:bg-theme-primary/15'
+                    }`}
+                  >
+                    <span className={`font-semibold truncate ${isPickSelected ? 'text-theme-primary-text' : 'text-theme-main'}`}>
+                      {pick.label}
+                    </span>
+                    <span className={`font-semibold shrink-0 ${isPickSelected ? 'text-theme-primary-text' : 'text-theme-primary'}`}>
+                      {pick.probabilityFormatted}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
+                    <span className="font-semibold text-theme-main truncate">{pick.label}</span>
+                    <span className="font-semibold text-theme-primary shrink-0">{pick.probabilityFormatted}</span>
+                  </div>
+                )}
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full overflow-hidden">
                   <div
                     style={{ width: `${Math.min(100, pick.probabilityPercent)}%` }}
@@ -255,10 +457,56 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
               </>
             ) : (
               <>
-                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-2">
-                  <span className="font-semibold text-theme-main">1 · {homePct.toFixed(0)}%</span>
-                  <span className="font-normal text-theme-sub shrink-0">X · {drawPct.toFixed(0)}%</span>
-                  <span className="font-semibold text-theme-main">2 · {awayPct.toFixed(0)}%</span>
+                <div className="flex items-center justify-between text-xs tabular-nums text-theme-sub gap-1.5">
+                  {canBet ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('HOME_WIN')}
+                        onClick={(e) => handleAddBet(e, 'HOME_WIN', `${fixture.homeTeam} Win`, homePct / 100)}
+                        title="Tap to add Home Win to Bet Builder"
+                        className={`flex-1 min-h-[2.25rem] px-2 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('HOME_WIN')
+                            ? 'bg-theme-primary text-theme-primary-text'
+                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        1 · {homePct.toFixed(0)}%
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('DRAW')}
+                        onClick={(e) => handleAddBet(e, 'DRAW', 'Draw', drawPct / 100)}
+                        title="Tap to add Draw to Bet Builder"
+                        className={`flex-1 min-h-[2.25rem] px-2 py-1 rounded-lg cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('DRAW')
+                            ? 'bg-theme-primary text-theme-primary-text font-semibold'
+                            : 'bg-theme-subtle/70 text-theme-sub font-medium hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        X · {drawPct.toFixed(0)}%
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isSel('AWAY_WIN')}
+                        onClick={(e) => handleAddBet(e, 'AWAY_WIN', `${fixture.awayTeam} Win`, awayPct / 100)}
+                        title="Tap to add Away Win to Bet Builder"
+                        className={`flex-1 min-h-[2.25rem] px-2 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          isSel('AWAY_WIN')
+                            ? 'bg-theme-primary text-theme-primary-text'
+                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                        }`}
+                      >
+                        2 · {awayPct.toFixed(0)}%
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-theme-main">1 · {homePct.toFixed(0)}%</span>
+                      <span className="font-normal text-theme-sub shrink-0">X · {drawPct.toFixed(0)}%</span>
+                      <span className="font-semibold text-theme-main">2 · {awayPct.toFixed(0)}%</span>
+                    </>
+                  )}
                 </div>
                 <div className="h-1.5 w-full bg-theme-subtle rounded-full flex overflow-hidden gap-0.5">
                   <div
@@ -292,13 +540,34 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
           >
             Skip · No Actionable Pick
           </span>
-        ) : hasPred && topPredictionLabel ? (
-          <div className="flex items-center gap-1.5 min-w-0 truncate text-sm">
-            <span className="text-theme-sub font-normal shrink-0">Pick:</span>
-            <span className="font-semibold text-theme-model-pick truncate tabular-nums">
-              {topPredictionLabel}
-            </span>
-          </div>
+        ) : hasPred && topPredictionLabel && pick ? (
+          canBet ? (
+            <button
+              type="button"
+              aria-pressed={isPickSelected}
+              onClick={(e) => handleAddBet(e, pickKey, pick.label, pick.probabilityPercent / 100)}
+              title="Tap to add prediction pick to Bet Builder"
+              className={`min-h-[2.25rem] max-w-full flex items-center gap-1.5 min-w-0 truncate text-sm cursor-pointer touch-manipulation px-2.5 py-1 -mx-1 rounded-xl transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                isPickSelected
+                  ? 'bg-theme-primary text-theme-primary-text'
+                  : 'bg-theme-subtle/70 hover:bg-theme-primary/15'
+              }`}
+            >
+              <span className={`font-normal shrink-0 ${isPickSelected ? 'text-theme-primary-text/85' : 'text-theme-sub'}`}>
+                Pick:
+              </span>
+              <span className={`font-semibold truncate tabular-nums ${isPickSelected ? 'text-theme-primary-text' : 'text-theme-model-pick'}`}>
+                {topPredictionLabel}
+              </span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 min-w-0 truncate text-sm">
+              <span className="text-theme-sub font-normal shrink-0">Pick:</span>
+              <span className="font-semibold text-theme-model-pick truncate tabular-nums">
+                {topPredictionLabel}
+              </span>
+            </div>
+          )
         ) : (
           <span className="text-xs font-normal text-theme-dim">Unpredicted</span>
         )}
