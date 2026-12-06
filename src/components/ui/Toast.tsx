@@ -31,7 +31,7 @@ export const Toast: React.FC<ToastProps> = React.memo(({
         }`}
       >
         <div
-          className={`w-11 h-11 rounded-full flex items-center justify-center ${
+          className={`w-11 h-11 rounded-2xl flex items-center justify-center ${
             type === 'success'
               ? 'bg-theme-primary text-theme-primary-text'
               : type === 'danger'

@@ -401,7 +401,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               <button
                 type="button"
                 onClick={handleClear}
-                className="absolute right-2 w-4 h-4 rounded-full text-theme-sub hover:text-theme-primary flex items-center justify-center cursor-pointer"
+                className="absolute right-2 w-4 h-4 rounded-md text-theme-sub hover:text-theme-primary flex items-center justify-center cursor-pointer"
                 title="Clear search"
                 aria-label="Clear search"
               >
@@ -564,7 +564,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             id="open-settings-modal-btn"
             type="button"
             onClick={onOpenSettings}
-            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle flex items-center justify-center text-theme-sub hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors cursor-pointer active:scale-95"
+            className="w-[1.875rem] h-[1.875rem] rounded-xl hover:bg-theme-subtle flex items-center justify-center text-theme-sub hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors cursor-pointer active:scale-95"
             title="Settings"
             aria-label="Settings"
           >

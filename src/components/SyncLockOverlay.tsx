@@ -29,7 +29,7 @@ export const SyncLockOverlay: React.FC<SyncLockOverlayProps> = ({
       className="relative w-full overflow-hidden panel-fade-enter z-30 my-1"
     >
       <div className="p-4 sm:p-5 flex flex-col items-center text-center max-w-lg mx-auto space-y-3">
-        <div className="w-8 h-8 rounded-full bg-theme-primary-subtle text-theme-primary flex items-center justify-center">
+        <div className="w-8 h-8 rounded-xl bg-theme-primary-subtle text-theme-primary flex items-center justify-center">
           {isPredictionJob ? (
             <Sparkles className="w-4 h-4 animate-pulse text-theme-primary" />
           ) : (

@@ -1482,13 +1482,13 @@ class FixturesWorkerService {
   }
 
   /**
-   * Computes high-confidence (>= 80.0% calibrated model probability) featured tips backed by real Melbet odds
+   * Computes high-confidence (>= 60.0% calibrated model probability) featured tips backed by real Melbet odds
    * across all competitions except simulation and well-known volatile leagues (no EV+ gate),
    * selects 1 uncorrelated best leg per fixture, builds 3 tiered accumulators (Low 1.8-3.5x, Medium 3.5-8.0x, Mega 8.0x+),
    * persists a pre-kickoff snapshot to SQLite, and provides thin-slate diagnostics without lowering quality thresholds.
    */
   public async getFeaturedHighConfidenceTips(forceRefresh = false): Promise<{ jsonPayload: string; etag: string }> {
-    const MIN_FEATURED_PROB = 0.80;
+    const MIN_FEATURED_PROB = 0.60;
     const MAX_FEATURED_PROB = 0.995;
     const MIN_MELBET_ODD = 1.30;
     const MAX_MELBET_ODD = 10.0;
@@ -1513,7 +1513,7 @@ class FixturesWorkerService {
           qualifiedFixtureCount: 0,
           maxAchievableCombinedOdds: 1.0,
           isThinSlate: true,
-          thinSlateMessage: 'Database is paused. Resume SQLite to evaluate 80%+ featured accumulators.',
+          thinSlateMessage: 'Database is paused. Resume SQLite to evaluate 60%+ featured accumulators.',
         } satisfies FeaturedSlateDiagnostics,
       } satisfies FeaturedTipsResponse);
       return { jsonPayload, etag: makeEtag(jsonPayload) };
@@ -1730,7 +1730,7 @@ class FixturesWorkerService {
       return { entries, totalUpcomingWithMelbetOdds };
     };
 
-    // Prioritize TODAY if it yields strict 80%+ candidates; otherwise find nearest upcoming matchday
+    // Prioritize TODAY if it yields strict 60%+ candidates; otherwise find nearest upcoming matchday
     const todayResolved = resolveDateFilter('TODAY');
     let batchDate = todayStr;
     let { entries: qualifyingEntries, totalUpcomingWithMelbetOdds } = collectStrictCandidates(todayResolved);
@@ -1800,7 +1800,7 @@ class FixturesWorkerService {
       };
     });
 
-    // Rank strictly by composite engine quality (80%+ prob + capped EV+ + conviction + league accuracy)
+    // Rank strictly by composite engine quality (60%+ prob + capped EV+ + conviction + league accuracy)
     tips.sort((a, b) => {
       const compDiff = (b.compositeScore ?? 0) - (a.compositeScore ?? 0);
       if (Math.abs(compDiff) > 0.01) return compDiff;
@@ -1809,7 +1809,7 @@ class FixturesWorkerService {
       return b.evEdge - a.evEdge;
     });
 
-    // Populate strict 80%+ combo options per qualifying fixture (no EV+ restriction)
+    // Populate strict 60%+ combo options per qualifying fixture (no EV+ restriction)
     const comboMarketsByFixture: Record<string, FeaturedTipComboOptionDTO[]> = {};
     for (const entry of qualifyingEntries) {
       const f = entry.record.slimFixture;
@@ -1974,8 +1974,8 @@ class FixturesWorkerService {
       if (!isMet) {
         const unavailableReason =
           tips.length === 0
-            ? `No upcoming non-volatile fixtures meet strict >= 80.0% model probability with Melbet odds.`
-            : `Available 80%+ leg odds cannot land inside ${spec.targetMinOdds.toFixed(2)}x–${spec.targetMaxOdds?.toFixed(2) ?? '8.00x+'} target range on current slate.`;
+            ? `No upcoming non-volatile fixtures meet strict >= 60.0% model probability with Melbet odds.`
+            : `Available 60%+ leg odds cannot land inside ${spec.targetMinOdds.toFixed(2)}x–${spec.targetMaxOdds?.toFixed(2) ?? '8.00x+'} target range on current slate.`;
 
         return {
           id: `${batchDate}_${spec.tier}`,
@@ -2052,16 +2052,16 @@ class FixturesWorkerService {
     if (tips.length === 0) {
       thinSlateMessage =
         totalUpcomingWithMelbetOdds > 0
-          ? `Thin slate: ${totalUpcomingWithMelbetOdds} Melbet-priced fixtures across non-volatile leagues scanned, 0 met strict 80.0%+ model probability. No tips padded.`
-          : 'No upcoming Melbet-priced fixtures in non-volatile leagues currently clear the strict 80.0%+ probability threshold.';
+          ? `Thin slate: ${totalUpcomingWithMelbetOdds} Melbet-priced fixtures across non-volatile leagues scanned, 0 met strict 60.0%+ model probability. No tips padded.`
+          : 'No upcoming Melbet-priced fixtures in non-volatile leagues currently clear the strict 60.0%+ probability threshold.';
     } else if (availableTiersCount === 0) {
-      thinSlateMessage = `Thin slate: ${tips.length} strict 80%+ fixture${tips.length === 1 ? '' : 's'} qualified, yielding ${maxAchievableCombinedOdds.toFixed(2)}x max combined odds (below 1.80x minimum).`;
+      thinSlateMessage = `Thin slate: ${tips.length} strict 60%+ fixture${tips.length === 1 ? '' : 's'} qualified, yielding ${maxAchievableCombinedOdds.toFixed(2)}x max combined odds (below 1.80x minimum).`;
     } else if (availableTiersCount < 3) {
       const missingLabels = accumulators
         .filter((a) => !a.available)
         .map((a) => a.tier)
         .join(', ');
-      thinSlateMessage = `Partial slate: ${tips.length} strict 80%+ fixtures qualified (max ${maxAchievableCombinedOdds.toFixed(2)}x). Unavailable tiers (${missingLabels}) withheld rather than lowering the 80% threshold.`;
+      thinSlateMessage = `Partial slate: ${tips.length} strict 60%+ fixtures qualified (max ${maxAchievableCombinedOdds.toFixed(2)}x). Unavailable tiers (${missingLabels}) withheld rather than lowering the 60% threshold.`;
     }
 
     const slateDiagnostics: FeaturedSlateDiagnostics = {

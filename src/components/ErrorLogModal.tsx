@@ -117,7 +117,7 @@ export const ErrorLogModal: React.FC<ErrorLogModalProps> = React.memo(({
               type="button"
               onClick={onRefresh}
               disabled={isLoading}
-              className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="w-[1.875rem] h-[1.875rem] rounded-xl hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               title="Refresh error logs"
               aria-label="Refresh error logs"
             >
@@ -127,7 +127,7 @@ export const ErrorLogModal: React.FC<ErrorLogModalProps> = React.memo(({
           <button
             type="button"
             onClick={handleCopyLogs}
-            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="w-[1.875rem] h-[1.875rem] rounded-xl hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             title="Copy error log"
             aria-label="Copy error log"
           >

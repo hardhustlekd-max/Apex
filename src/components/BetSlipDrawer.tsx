@@ -599,7 +599,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
                   boxSizing: 'border-box',
                   display: 'flex',
                   flexDirection: 'column',
-                  borderRadius: '18px',
+                  borderRadius: '12px',
                   border: '2px solid rgba(103, 248, 228, 0.8)',
                   background:
                     'linear-gradient(180deg, rgba(9, 32, 48, 0.9) 0%, rgba(6, 20, 34, 0.94) 55%, rgba(4, 13, 24, 0.98) 100%)',
@@ -666,7 +666,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
                           position: 'relative',
                           boxSizing: 'border-box',
                           height: `${rowHeightPx}px`,
-                          borderRadius: '12px',
+                          borderRadius: '8px',
                           border: '1px solid rgba(103, 248, 228, 0.36)',
                           background:
                             'linear-gradient(180deg, rgba(20, 56, 78, 0.9) 0%, rgba(9, 29, 44, 0.96) 58%, rgba(6, 19, 31, 0.98) 100%)',

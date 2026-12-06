@@ -337,7 +337,7 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
                         e.stopPropagation();
                         void handleDeleteBet(bet.id);
                       }}
-                      className="w-[1.75rem] h-[1.75rem] rounded-full text-theme-dim hover:text-theme-danger hover:bg-theme-subtle flex items-center justify-center transition-colors cursor-pointer"
+                      className="w-[1.75rem] h-[1.75rem] rounded-lg text-theme-dim hover:text-theme-danger hover:bg-theme-subtle flex items-center justify-center transition-colors cursor-pointer"
                       title="Delete bet slip"
                       aria-label="Delete bet slip"
                     >

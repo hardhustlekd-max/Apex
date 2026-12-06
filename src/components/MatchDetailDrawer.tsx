@@ -1078,7 +1078,7 @@ const MatchDetailDrawerContent: React.FC<{
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 -ml-1 rounded-full hover:bg-theme-subtle text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-8 h-8 -ml-1 rounded-xl hover:bg-theme-subtle text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 aria-label="Back to matches"
                 title="Back"
               >
@@ -1129,7 +1129,7 @@ const MatchDetailDrawerContent: React.FC<{
               onClick={() => void handleCopyText(`${fixture.homeTeam} vs ${fixture.awayTeam}`, 'MATCHUP')}
               title={`Copy "${fixture.homeTeam} vs ${fixture.awayTeam}"`}
               aria-label="Copy both team names"
-              className="w-7 h-7 rounded-full hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="w-7 h-7 rounded-lg hover:bg-theme-subtle text-theme-sub hover:text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             >
               {copiedKey === 'MATCHUP' ? (
                 <Check className="w-3.5 h-3.5 text-theme-success stroke-[2.25]" />
@@ -1153,7 +1153,7 @@ const MatchDetailDrawerContent: React.FC<{
                 onClick={() => void handleCopyText(fixture.homeTeam, 'HOME')}
                 title={`Copy ${fixture.homeTeam}`}
                 aria-label={`Copy ${fixture.homeTeam}`}
-                className="w-[1.125rem] h-[1.125rem] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1.125rem] h-[1.125rem] rounded-md text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 {copiedKey === 'HOME' ? (
                   <Check className="w-3 h-3 text-theme-success stroke-[2.25]" />
@@ -1213,7 +1213,7 @@ const MatchDetailDrawerContent: React.FC<{
                 onClick={() => void handleCopyText(fixture.awayTeam, 'AWAY')}
                 title={`Copy ${fixture.awayTeam}`}
                 aria-label={`Copy ${fixture.awayTeam}`}
-                className="w-[1.125rem] h-[1.125rem] rounded-full text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-[1.125rem] h-[1.125rem] rounded-md text-theme-dim hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
                 {copiedKey === 'AWAY' ? (
                   <Check className="w-3 h-3 text-theme-success stroke-[2.25]" />
@@ -1389,7 +1389,7 @@ const MatchDetailDrawerContent: React.FC<{
                             <button
                               type="button"
                               onClick={() => setActiveTab('PREDICTIONS')}
-                              className="text-xs font-medium text-theme-primary hover:underline cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded"
+                              className="text-xs font-medium text-theme-primary hover:underline cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-md"
                             >
                               All Markets
                             </button>
@@ -1833,7 +1833,7 @@ const MatchDetailDrawerContent: React.FC<{
                   <button
                     type="button"
                     onClick={() => setActiveTab('STANDINGS')}
-                    className="text-xs font-semibold text-theme-primary hover:underline cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded"
+                    className="text-xs font-semibold text-theme-primary hover:underline cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-md"
                   >
                     Full Table
                   </button>

@@ -53,7 +53,7 @@ export const FavoriteStarButton: React.FC<FavoriteStarButtonProps> = ({
       aria-pressed={isFavorite}
       aria-label={actionText}
       title={actionText}
-      className={`${sizeClasses} rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+      className={`${sizeClasses} rounded-lg inline-flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
         isFavorite
           ? 'text-theme-primary hover:bg-theme-primary-subtle'
           : 'text-theme-dim hover:text-theme-primary hover:bg-theme-subtle'

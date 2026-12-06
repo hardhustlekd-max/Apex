@@ -1646,7 +1646,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
           <button
             type="button"
             onClick={() => setImportError(null)}
-            className="w-[1.5rem] h-[1.5rem] inline-flex items-center justify-center rounded-full text-theme-danger hover:bg-rose-500/15 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="w-[1.5rem] h-[1.5rem] inline-flex items-center justify-center rounded-lg text-theme-danger hover:bg-rose-500/15 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             aria-label="Dismiss error"
           >
             <X className="w-3.5 h-3.5" />

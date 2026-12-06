@@ -371,7 +371,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-9 h-9 -ml-1.5 rounded-full hover:bg-theme-subtle text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                className="w-9 h-9 -ml-1.5 rounded-xl hover:bg-theme-subtle text-theme-main transition-colors cursor-pointer flex items-center justify-center shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 aria-label="Back"
                 title="Back"
               >
@@ -627,7 +627,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   checked={resetFullSyncData}
                   onChange={(e) => setResetFullSyncData(e.target.checked)}
                   disabled={!isLoadDataActive || isOperating}
-                  className="h-4 w-4 rounded border-theme accent-[var(--status-warning)] focus-visible:ring-2 focus-visible:ring-theme-accent shrink-0 cursor-pointer"
+                  className="h-4 w-4 rounded-sm border-theme accent-[var(--status-warning)] focus-visible:ring-2 focus-visible:ring-theme-accent shrink-0 cursor-pointer"
                 />
                 <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs font-semibold text-theme-main">
@@ -720,7 +720,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   checked={resetCalcData}
                   onChange={(e) => setResetCalcData(e.target.checked)}
                   disabled={!isSqliteActive || isOperating}
-                  className="h-4 w-4 rounded border-theme accent-[var(--status-warning)] focus-visible:ring-2 focus-visible:ring-theme-accent shrink-0 cursor-pointer"
+                  className="h-4 w-4 rounded-sm border-theme accent-[var(--status-warning)] focus-visible:ring-2 focus-visible:ring-theme-accent shrink-0 cursor-pointer"
                 />
                 <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs font-semibold text-theme-main">

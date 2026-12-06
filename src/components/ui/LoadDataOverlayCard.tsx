@@ -28,7 +28,7 @@ export const LoadDataOverlayCard: React.FC<LoadDataOverlayCardProps> = React.mem
     >
       <div className="bg-theme-glass border border-theme-accent shadow-theme-md rounded-3xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full font-sans popup-card-enter">
         <div
-          className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors duration-150 ${
+          className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-colors duration-150 ${
             isLoading
               ? 'bg-theme-primary text-theme-primary-text'
               : 'bg-theme-primary-subtle text-theme-primary border border-theme-accent'

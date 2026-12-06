@@ -21,7 +21,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = React.memo(({
       <button
         type="button"
         onClick={() => void install()}
-        className={`w-[1.875rem] h-[1.875rem] rounded-full bg-theme-primary-subtle text-theme-primary hover:bg-theme-primary hover:text-theme-primary-text flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors cursor-pointer active:scale-95 ${className}`}
+        className={`w-[1.875rem] h-[1.875rem] rounded-xl bg-theme-primary-subtle text-theme-primary hover:bg-theme-primary hover:text-theme-primary-text flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors cursor-pointer active:scale-95 ${className}`}
         title="Install App"
         aria-label="Install App"
       >

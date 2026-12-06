@@ -237,7 +237,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <SectionHeader
-            title="Featured 80%+ Tips Evaluation"
+            title="Featured 60%+ Tips Evaluation"
             icon={<Award className="w-4 h-4" />}
             size="md"
           />
@@ -261,7 +261,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <StatTile
-            label="Leg Accuracy (80% Target)"
+            label="Leg Accuracy (60% Target)"
             value={`${summary.legHitRate.toFixed(1)}%`}
             subValue={
               summary.settledLegs > 0
@@ -272,9 +272,9 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
             tone={
               summary.settledLegs === 0
                 ? 'default'
-                : summary.legHitRate >= 80
+                : summary.legHitRate >= 60
                 ? 'accent'
-                : summary.legHitRate >= 70
+                : summary.legHitRate >= 50
                 ? 'info'
                 : 'warning'
             }
@@ -444,7 +444,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
         <EmptyState
           icon={<Award className="w-5 h-5" />}
           title="No persisted featured tips or accumulators yet"
-          description="Open the Featured Tips tab when matches are priced by Melbet to snapshot 80%+ legs and Low, Medium, and Mega slips for automatic post-match grading."
+          description="Open the Featured Tips tab when matches are priced by Melbet to snapshot 60%+ legs and Low, Medium, and Mega slips for automatic post-match grading."
           minHeight="min-h-[11rem]"
         />
       ) : activeItemsCount === 0 ? (

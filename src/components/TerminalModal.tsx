@@ -240,7 +240,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = React.memo(({ isOpen,
             type="button"
             onClick={() => void fetchLogs(false)}
             disabled={isLoading}
-            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-theme-subtle hover:text-theme-primary text-theme-sub transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="w-[1.875rem] h-[1.875rem] rounded-xl hover:bg-theme-subtle hover:text-theme-primary text-theme-sub transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             title="Refresh"
             aria-label="Refresh logs"
           >
@@ -249,7 +249,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = React.memo(({ isOpen,
           <button
             type="button"
             onClick={handleClear}
-            className="w-[1.875rem] h-[1.875rem] rounded-full hover:bg-rose-500/15 hover:text-theme-danger text-theme-sub transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+            className="w-[1.875rem] h-[1.875rem] rounded-xl hover:bg-rose-500/15 hover:text-theme-danger text-theme-sub transition-colors duration-150 cursor-pointer flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             title="Clear Terminal"
             aria-label="Clear terminal logs"
           >
@@ -355,7 +355,7 @@ export const TerminalModal: React.FC<TerminalModalProps> = React.memo(({ isOpen,
             type="checkbox"
             checked={autoScroll}
             onChange={(e) => setAutoScroll(e.target.checked)}
-            className="rounded bg-theme-subtle accent-[var(--accent-default)] focus-visible:ring-2 focus-visible:ring-theme-accent w-3.5 h-3.5 cursor-pointer"
+            className="rounded-sm bg-theme-subtle accent-[var(--accent-default)] focus-visible:ring-2 focus-visible:ring-theme-accent w-3.5 h-3.5 cursor-pointer"
           />
           <span>Auto scroll</span>
         </label>

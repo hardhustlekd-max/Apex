@@ -45,12 +45,11 @@ export const Button: React.FC<ButtonProps> = ({
   className = '',
   ...props
 }) => {
-  const radiusCls =
-    pill || size === 'icon'
-      ? 'rounded-full'
-      : size === 'xs'
-      ? 'rounded-lg'
-      : 'rounded-xl';
+  const radiusCls = pill
+    ? 'rounded-full'
+    : size === 'xs'
+    ? 'rounded-lg'
+    : 'rounded-xl';
 
   return (
     <button

@@ -56,7 +56,7 @@ type FeaturedMarketCategory =
 
 type ComboSubFilter = 'ALL' | 'WIN_GOALS' | 'DC_GOALS' | 'BTTS_COMBOS';
 
-const STRICT_MIN_PROBABILITY = 0.80;
+const STRICT_MIN_PROBABILITY = 0.60;
 
 const MARKET_CATEGORY_META: Array<{ id: Exclude<FeaturedMarketCategory, 'ALL'>; label: string }> = [
   { id: '1X2', label: '1X2' },
@@ -267,7 +267,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
     }
 
     const tabs: SegmentedTabItem<FeaturedMarketCategory>[] = [
-      { id: 'ALL', label: 'All 80%+ Tips', count: tips.length },
+      { id: 'ALL', label: 'All 60%+ Tips', count: tips.length },
     ];
 
     for (const meta of MARKET_CATEGORY_META) {
@@ -360,7 +360,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
       <LoadingState
         variant="spinner"
         minHeight="min-h-[7.75rem]"
-        label="Analyzing 80%+ legs & accumulators..."
+        label="Analyzing 60%+ legs & accumulators..."
       />
     );
   }
@@ -370,17 +370,17 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
       <Card surface="default" padding="none" radius="2xl" className="overflow-hidden">
         <div className="min-h-[2.5rem] px-3.5 py-2 bg-theme-card-elevated flex items-center justify-between gap-2 flex-wrap">
           <SectionHeader
-            title="Featured 80%+ Accumulators"
+            title="Featured 60%+ Accumulators"
             icon={<Award className="w-4 h-4" />}
             size="md"
           />
           <span className="text-xs font-medium text-theme-sub">
-            ≥80.0% Model Prob · All Leagues Excl. Volatile · Melbet Odds
+            ≥60.0% Model Prob · All Leagues Excl. Volatile · Melbet Odds
           </span>
         </div>
         <div className="py-8 px-4 text-center space-y-1.5">
           <p className="text-sm font-medium text-theme-main">
-            No upcoming non-volatile fixtures currently clear the strict 80.0%+ model probability filter.
+            No upcoming non-volatile fixtures currently clear the strict 60.0%+ model probability filter.
           </p>
           <p className="text-xs text-theme-sub">
             Weak or coin-flip picks are never padded into accumulators. Sync upcoming odds or run predictions to scan new fixtures.
@@ -403,7 +403,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                 size="md"
               />
               <span className="text-xs text-theme-sub tabular-nums">
-                ≥80.0% Model Prob · All Non-Volatile Leagues
+                ≥60.0% Model Prob · All Non-Volatile Leagues
                 {batchDate ? ` · ${batchDate}` : ''}
               </span>
             </div>
@@ -515,7 +515,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                           Unavailable on this slate
                         </div>
                         <p className="text-2xs text-theme-sub leading-relaxed">
-                          {acc.unavailableReason || 'Insufficient 80%+ legs to hit target odds.'}
+                          {acc.unavailableReason || 'Insufficient 60%+ legs to hit target odds.'}
                         </p>
                       </div>
                     )}
@@ -620,7 +620,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
             <SectionHeader
               title={
                 activeTierFilter === 'ALL'
-                  ? 'Qualified 80%+ Featured Legs'
+                  ? 'Qualified 60%+ Featured Legs'
                   : `${TIER_SHORT_LABELS[activeTierFilter].title} Legs (${TIER_SHORT_LABELS[activeTierFilter].band})`
               }
               icon={<Award className="w-4 h-4" />}
@@ -682,7 +682,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
           {filteredTips.length === 0 ? (
             <div className="py-8 px-4 text-center space-y-2">
               <p className="text-sm text-theme-sub">
-                No strict 80%+ legs match the active filter combination.
+                No strict 60%+ legs match the active filter combination.
               </p>
               {(favoritesOnly || activeTierFilter !== 'ALL' || marketFilter !== 'ALL') && (
                 <button
@@ -854,7 +854,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                               ? 'bg-theme-primary/15 text-theme-primary'
                               : 'bg-theme-subtle text-theme-sub hover:text-theme-main hover:bg-theme-card-elevated'
                           }`}
-                          title="Expand 80%+ combo bet options"
+                          title="Expand 60%+ combo bet options"
                         >
                           <span>Combos{comboOptions.length > 0 ? ` (${comboOptions.length})` : ''}</span>
                         </button>
@@ -905,7 +905,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                     </div>
                   </div>
 
-                  {/* Expandable 80%+ Combo Bet Options Accordion */}
+                  {/* Expandable 60%+ Combo Bet Options Accordion */}
                   <div
                     id={accordionId}
                     data-open={isExpanded ? 'true' : 'false'}
@@ -916,7 +916,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                       <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2 text-xs">
                           <span className="font-semibold text-theme-main">
-                            80%+ Combo Options
+                            60%+ Combo Options
                           </span>
                           <span aria-hidden="true" className="text-theme-dim">·</span>
                           <span className="text-theme-sub tabular-nums">
@@ -959,11 +959,11 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
 
                       {isLoadingCombos ? (
                         <div className="py-5 px-4 text-center text-xs text-theme-sub">
-                          Loading 80%+ combos...
+                          Loading 60%+ combos...
                         </div>
                       ) : filteredComboOptions.length === 0 ? (
                         <div className="py-5 px-4 text-center text-xs text-theme-sub">
-                          No combo markets meet strict ≥80.0% probability for this match
+                          No combo markets meet strict ≥60.0% probability for this match
                         </div>
                       ) : (
                         <div className="px-3 pb-3 pt-1 grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-[22.5rem] overflow-y-auto overscroll-contain">
