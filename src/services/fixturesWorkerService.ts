@@ -107,6 +107,13 @@ export function extractMelbetOddsServer(
   return extractMelbetOddFromScraped(marketKey, marketOdds) ?? null;
 }
 
+const MIN_RECOMMENDED_ODD = 1.30;
+function satisfiesOddsStandard(marketKey: string, prob: number, marketOdds?: ScrapedMarketOdds): boolean {
+  const melbet = extractMelbetOddsServer(marketKey, marketOdds);
+  const effectiveOdds = melbet !== null && melbet > 1.0 ? melbet : (prob > 0 ? 1 / prob : 1.5);
+  return effectiveOdds >= MIN_RECOMMENDED_ODD;
+}
+
 function getFeaturedMarketCategory(key: MarketOption['key']): string {
   if (key === 'HOME_WIN' || key === 'DRAW' || key === 'AWAY_WIN') return '1X2';
   if (key.startsWith('DOUBLE_CHANCE_') || key.startsWith('DNB_')) return 'DOUBLE_CHANCE';
@@ -298,16 +305,16 @@ function computePrecomputedFields(
     probabilityFormatted: format1(authProb),
   };
 
-  // Resolve full markets list including Over/Under >=1.5 and all combo markets (never 0.5 goals)
-  const hasStoredCombos =
-    Array.isArray(f.markets) && f.markets.some((m) => m.key.startsWith('COMBO_'));
-  const hasStoredTotals =
-    Array.isArray(f.markets) && f.markets.some((m) => m.key === 'OVER_25');
   let resolvedMarkets: MarketOption[];
   let calcMostLikely = f.mostLikelyOutcome || pred.mostLikelyOutcome;
   if (calcMostLikely?.marketKey && isDisallowedMarketKey(calcMostLikely.marketKey)) {
     calcMostLikely = undefined;
   }
+
+  const hasStoredCombos =
+    Array.isArray(f.markets) && f.markets.some((m) => m.key.startsWith('COMBO_'));
+  const hasStoredTotals =
+    Array.isArray(f.markets) && f.markets.some((m) => m.key === 'OVER_25');
 
   if (hasStoredCombos && hasStoredTotals && f.markets) {
     resolvedMarkets = f.markets.filter((m) => !isDisallowedMarketKey(m.key) && m.key !== 'DOUBLE_CHANCE_12');
@@ -326,8 +333,14 @@ function computePrecomputedFields(
     }
   }
 
-  const marketCandidates = resolvedMarkets.filter((m) => !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key) && !isDisallowedMarketKey(m.key));
-  const bestMarket = (marketCandidates.length > 0 ? marketCandidates : resolvedMarkets)
+  const oddsRef = f.marketOdds || pred?.marketOdds;
+  if (calcMostLikely?.marketKey && (!satisfiesOddsStandard(calcMostLikely.marketKey, calcMostLikely.probability, oddsRef) || isDisallowedMarketKey(calcMostLikely.marketKey))) {
+    calcMostLikely = undefined;
+  }
+
+  const marketCandidates = resolvedMarkets.filter((m) => !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key) && !isDisallowedMarketKey(m.key) && satisfiesOddsStandard(m.key, m.probability, oddsRef));
+  const validMarkets = resolvedMarkets.filter((m) => !isDisallowedMarketKey(m.key) && satisfiesOddsStandard(m.key, m.probability, oddsRef));
+  const bestMarket = (marketCandidates.length > 0 ? marketCandidates : validMarkets)
     .slice()
     .sort((a, b) => b.probability - a.probability)[0];
 
@@ -362,7 +375,7 @@ function computePrecomputedFields(
   };
 
   const bestCombo = resolvedMarkets
-    .filter((m) => m.key.startsWith('COMBO_') || m.key === 'HOME_WIN_TO_NIL' || m.key === 'AWAY_WIN_TO_NIL')
+    .filter((m) => (m.key.startsWith('COMBO_') || m.key === 'HOME_WIN_TO_NIL' || m.key === 'AWAY_WIN_TO_NIL') && satisfiesOddsStandard(m.key, m.probability, oddsRef))
     .slice()
     .sort((a, b) => b.probability - a.probability)[0];
 
@@ -533,7 +546,8 @@ function buildGroupsForFixtures(fixtures: Fixture[]): LeagueGroupDTO[] {
 function resolveMarketPickForMarkets(
   markets: MarketOption[] | undefined,
   marketFilter: string,
-  popularMarkets?: string[]
+  popularMarkets?: string[],
+  marketOdds?: ScrapedMarketOdds
 ): Fixture['activeMarketPick'] | null | undefined {
   const { category, specificMarket } = parseUpcomingMarketFilter(marketFilter);
   if (category === 'ALL' && specificMarket === 'AUTO') {
@@ -544,10 +558,15 @@ function resolveMarketPickForMarkets(
     return null;
   }
 
+  const validMarkets = markets.filter(
+    (m) => !isDisallowedMarketKey(m.key) && satisfiesOddsStandard(m.key, m.probability, marketOdds)
+  );
+  const poolMarkets = validMarkets.length > 0 ? validMarkets : markets.filter((m) => !isDisallowedMarketKey(m.key));
+
   let matched: MarketOption | undefined;
 
   if (specificMarket !== 'AUTO') {
-    matched = markets.find((m) => normalizeMarketKey(m.key) === specificMarket);
+    matched = poolMarkets.find((m) => normalizeMarketKey(m.key) === specificMarket);
   } else if (category === 'POPULAR') {
     const cleanPopular = (
       Array.isArray(popularMarkets) && popularMarkets.length > 0
@@ -561,9 +580,9 @@ function resolveMarketPickForMarkets(
     const priorityPool =
       cleanPopular.length > 0 ? cleanPopular : [...DEFAULT_POPULAR_MARKET_KEYS];
 
-    const matchingMarkets = markets.filter((m) => {
+    const matchingMarkets = poolMarkets.filter((m) => {
       const normKey = normalizeMarketKey(m.key);
-      return !isDisallowedMarketKey(normKey) && priorityPool.includes(normKey);
+      return priorityPool.includes(normKey);
     });
 
     if (matchingMarkets.length > 0) {
@@ -580,22 +599,22 @@ function resolveMarketPickForMarkets(
           return rankA - rankB;
         })[0];
     } else {
-      const fallbackPool = markets.filter(
-        (m) => !isDisallowedMarketKey(m.key) && !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key)
+      const fallbackPool = poolMarkets.filter(
+        (m) => !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key)
       );
-      matched = (fallbackPool.length > 0 ? fallbackPool : markets)
+      matched = (fallbackPool.length > 0 ? fallbackPool : poolMarkets)
         .slice()
         .sort((a, b) => b.probability - a.probability)[0];
     }
   } else if (category === 'DOUBLE_CHANCE') {
-    const dcOnly = markets.filter((m) => m.key === 'DOUBLE_CHANCE_1X' || m.key === 'DOUBLE_CHANCE_X2');
+    const dcOnly = poolMarkets.filter((m) => m.key === 'DOUBLE_CHANCE_1X' || m.key === 'DOUBLE_CHANCE_X2');
     const pool =
       dcOnly.length > 0
         ? dcOnly
-        : markets.filter((m) => getHistoryMarketCategory(m.key) === 'DOUBLE_CHANCE' && m.key !== 'DOUBLE_CHANCE_12');
+        : poolMarkets.filter((m) => getHistoryMarketCategory(m.key) === 'DOUBLE_CHANCE' && m.key !== 'DOUBLE_CHANCE_12');
     matched = pool.slice().sort((a, b) => b.probability - a.probability)[0];
   } else {
-    const pool = markets.filter(
+    const pool = poolMarkets.filter(
       (m) =>
         getHistoryMarketCategory(m.key) === category &&
         !WORKER_TRIVIAL_EXTREME_KEYS.has(m.key)
@@ -603,7 +622,7 @@ function resolveMarketPickForMarkets(
     const resolvedPool =
       pool.length > 0
         ? pool
-        : markets.filter((m) => getHistoryMarketCategory(m.key) === category);
+        : poolMarkets.filter((m) => getHistoryMarketCategory(m.key) === category);
     matched = resolvedPool.slice().sort((a, b) => b.probability - a.probability)[0];
   }
 
