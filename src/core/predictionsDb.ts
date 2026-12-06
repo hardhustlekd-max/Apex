@@ -440,6 +440,7 @@ export class PredictionsDB {
     unstartedOnly?: boolean;
     state?: 'upcoming' | 'completed' | 'all';
     skipSort?: boolean;
+    limit?: number;
   }): Fixture[] {
     if (!isSqliteEnabled()) return [];
     try {
@@ -477,6 +478,13 @@ export class PredictionsDB {
 
       if (whereClauses.length > 0) {
         query += ' WHERE ' + whereClauses.join(' AND ');
+      }
+
+      if (filters?.limit && Number.isFinite(filters.limit) && filters.limit > 0) {
+        if (stateFilter === 'completed') {
+          query += ' ORDER BY match_date DESC, kick_off_time DESC';
+        }
+        query += ` LIMIT ${Math.floor(filters.limit)}`;
       }
 
       const rows = sqliteDb.prepare(query).all(...params) as any[];
@@ -823,7 +831,8 @@ export class PredictionsDB {
   }
 
   getHistoricalPredictions(filters?: { league?: string; limit?: number }): Fixture[] {
-    const list = this.getPredictions({ ...filters, state: 'completed', skipSort: true });
+    const fetchLimit = filters?.limit && filters.limit > 0 ? filters.limit * 2 : undefined;
+    const list = this.getPredictions({ ...filters, state: 'completed', skipSort: true, limit: fetchLimit });
     const sortedDesc = list.slice().sort((a, b) => {
       const da = normalizeDateStr(a.matchDate);
       const db = normalizeDateStr(b.matchDate);

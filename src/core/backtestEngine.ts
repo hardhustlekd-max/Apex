@@ -340,7 +340,7 @@ export function auditSettledPredictions(options?: {
 
   const settled = predictionsDb.getHistoricalPredictions({
     league: options?.league,
-    limit: options?.limit,
+    limit: options?.limit ?? 300,
   });
 
   const finished = settled.filter(

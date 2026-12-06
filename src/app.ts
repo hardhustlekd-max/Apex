@@ -10,6 +10,16 @@ import { betsRouter } from './routes/betsRouter.js';
 export function createApp(): Express {
   const app = express();
 
+  // Socket timeout guard to prevent hung connections behind reverse proxies
+  app.use((req, res, next) => {
+    req.setTimeout(55000, () => {
+      if (!res.headersSent) {
+        res.status(504).json({ success: false, error: 'Gateway timeout - server took too long to respond' });
+      }
+    });
+    next();
+  });
+
   app.use(compression());
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
@@ -41,6 +51,14 @@ export function createApp(): Express {
   app.use('/stats', statsRouter);
   app.use('/logs', logsRouter);
   app.use('/bets', betsRouter);
+
+  // Express global error handler
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('[App Server Error]', err);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+  });
 
   return app;
 }

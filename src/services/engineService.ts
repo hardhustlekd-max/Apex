@@ -90,30 +90,46 @@ export class EngineService {
     };
   }
 
-  private static async safeJsonFetch(url: string, options?: RequestInit): Promise<any> {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 75000);
-    try {
-      const fetchHeaders: Record<string, string> = {
-        'Accept': 'application/json',
-      };
-      if (options?.headers) {
-        if (options.headers instanceof Headers) {
-          options.headers.forEach((v, k) => { fetchHeaders[k] = v; });
-        } else if (Array.isArray(options.headers)) {
-          options.headers.forEach(([k, v]) => { fetchHeaders[k] = v; });
-        } else {
-          Object.assign(fetchHeaders, options.headers);
-        }
-      }
+  private static inFlightGetRequests = new Map<string, Promise<any>>();
+  private static inFlightBetsPromise: Promise<SlipBet[]> | null = null;
+  private static cachedBetsList: SlipBet[] | null = null;
+  private static cachedBetsTime = 0;
+  private static inFlightCalibrationPromise: Promise<any> | null = null;
+  private static cachedCalibrationData: any = null;
+  private static cachedCalibrationTime = 0;
 
-      const res = await fetch(url, {
-        cache: options?.cache ?? 'default',
-        ...options,
-        headers: fetchHeaders,
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
+  private static async safeJsonFetch(url: string, options?: RequestInit): Promise<any> {
+    const isGet = !options?.method || options.method.toUpperCase() === 'GET';
+    const canDeduplicate = isGet && options?.cache !== 'no-store';
+
+    if (canDeduplicate && this.inFlightGetRequests.has(url)) {
+      return this.inFlightGetRequests.get(url)!;
+    }
+
+    const fetchPromise = (async () => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 75000);
+      try {
+        const fetchHeaders: Record<string, string> = {
+          'Accept': 'application/json',
+        };
+        if (options?.headers) {
+          if (options.headers instanceof Headers) {
+            options.headers.forEach((v, k) => { fetchHeaders[k] = v; });
+          } else if (Array.isArray(options.headers)) {
+            options.headers.forEach(([k, v]) => { fetchHeaders[k] = v; });
+          } else {
+            Object.assign(fetchHeaders, options.headers);
+          }
+        }
+
+        const res = await fetch(url, {
+          cache: options?.cache ?? 'default',
+          ...options,
+          headers: fetchHeaders,
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
 
       const contentType = res.headers.get('content-type') || '';
 
@@ -191,7 +207,17 @@ export class EngineService {
       }
       return null;
     }
+  })();
+
+  if (canDeduplicate) {
+    this.inFlightGetRequests.set(url, fetchPromise);
+    fetchPromise.finally(() => {
+      this.inFlightGetRequests.delete(url);
+    });
   }
+
+  return fetchPromise;
+}
 
   public static buildQueryFixturesCacheKey(params?: {
     league?: string;
@@ -1502,21 +1528,40 @@ export class EngineService {
     });
   }
 
-  public static async getBets(): Promise<SlipBet[]> {
+  public static async getBets(force = false): Promise<SlipBet[]> {
     if (this.isClientLoadDataBlocked()) {
       return [];
     }
-    const serverData = await this.safeJsonFetch('/api/bets', { cache: 'no-store' });
-    if (serverData && serverData.success && Array.isArray(serverData.bets)) {
-      return serverData.bets;
+    const now = Date.now();
+    if (!force && this.cachedBetsList && (now - this.cachedBetsTime < 2500)) {
+      return this.cachedBetsList;
     }
-    return [];
+    if (this.inFlightBetsPromise) {
+      return this.inFlightBetsPromise;
+    }
+    this.inFlightBetsPromise = (async () => {
+      try {
+        const serverData = await this.safeJsonFetch('/api/bets', { cache: 'no-store' });
+        if (serverData && serverData.success && Array.isArray(serverData.bets)) {
+          this.cachedBetsList = serverData.bets;
+          this.cachedBetsTime = Date.now();
+          return serverData.bets;
+        }
+        return this.cachedBetsList || [];
+      } finally {
+        this.inFlightBetsPromise = null;
+      }
+    })();
+    return this.inFlightBetsPromise;
   }
 
   public static async saveBet(bet: SlipBet): Promise<{ success: boolean; error?: string }> {
     if (this.isClientLoadDataBlocked()) {
       return { success: false, error: 'Load Data is switched OFF. Turn on Load Data first.' };
     }
+    // Invalidate client bets cache
+    this.cachedBetsList = null;
+    this.cachedBetsTime = 0;
     const serverData = await this.safeJsonFetch('/api/bets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1532,6 +1577,9 @@ export class EngineService {
     if (this.isClientLoadDataBlocked()) {
       return false;
     }
+    // Invalidate client bets cache
+    this.cachedBetsList = null;
+    this.cachedBetsTime = 0;
     const res = await this.safeJsonFetch(`/api/bets/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
@@ -1620,7 +1668,7 @@ export class EngineService {
     return { success: false, teams: [] };
   }
 
-  public static async getCalibrationStats(): Promise<{
+  public static async getCalibrationStats(force = false): Promise<{
     success: boolean;
     sqliteBlocked?: boolean;
     calibration?: {
@@ -1642,6 +1690,8 @@ export class EngineService {
             eliteCount: number;
             eliteWon: number;
             eliteHitRate: number;
+            abstainedCount: number;
+            coverageRate: number;
           };
         };
         valueAndClv?: {
@@ -1686,11 +1736,27 @@ export class EngineService {
     if (this.isClientLoadDataBlocked()) {
       return { success: false, sqliteBlocked: true, calibration: null };
     }
-    const res = await this.safeJsonFetch('/api/stats/calibration');
-    if (res && res.success) {
-      return res;
+    const now = Date.now();
+    if (!force && this.cachedCalibrationData && (now - this.cachedCalibrationTime < 15000)) {
+      return this.cachedCalibrationData;
     }
-    return { success: false, sqliteBlocked: Boolean(res?.sqliteBlocked), calibration: null };
+    if (this.inFlightCalibrationPromise) {
+      return this.inFlightCalibrationPromise;
+    }
+    this.inFlightCalibrationPromise = (async () => {
+      try {
+        const res = await this.safeJsonFetch('/api/stats/calibration');
+        if (res && res.success) {
+          this.cachedCalibrationData = res;
+          this.cachedCalibrationTime = Date.now();
+          return res;
+        }
+        return this.cachedCalibrationData || { success: false, sqliteBlocked: Boolean(res?.sqliteBlocked), calibration: null };
+      } finally {
+        this.inFlightCalibrationPromise = null;
+      }
+    })();
+    return this.inFlightCalibrationPromise;
   }
 
   public static async recomputeLeagueRules(): Promise<{
@@ -1702,6 +1768,9 @@ export class EngineService {
     if (this.isClientLoadDataBlocked()) {
       return { success: false, sqliteBlocked: true, leagueRules: [] };
     }
+    // Invalidate cached calibration data
+    this.cachedCalibrationData = null;
+    this.cachedCalibrationTime = 0;
     const res = await this.safeJsonFetch('/api/stats/league-rules/recompute', { method: 'POST' });
     if (res && res.success) {
       return res;

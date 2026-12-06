@@ -7,6 +7,15 @@ import { db } from './src/core/db.js';
 import { predictionsDb } from './src/core/predictionsDb.js';
 import { ServerEngine } from './src/core/serverEngine.js';
 
+// Top-level crash guards: Prevent unhandled rejections or uncaught exceptions from abruptly terminating the container
+process.on('uncaughtException', (err) => {
+  console.error('[Fatal UncaughtException Guard]', err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Fatal UnhandledRejection Guard]', reason);
+});
+
 async function startServer() {
   const parsedPort = Number.parseInt(process.env.PORT ?? '', 10);
   const PORT = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
@@ -16,7 +25,10 @@ async function startServer() {
   if (restored.enabled) {
     await db.init().catch(() => {});
     await predictionsDb.init().catch(() => {});
-    ServerEngine.scheduleCalibrationBootstrapIfNeeded();
+    // Defer bootstrap calibration to prevent event loop blocking during server startup
+    setTimeout(() => {
+      ServerEngine.scheduleCalibrationBootstrapIfNeeded();
+    }, 4000);
     console.log(
       `[SQLite] Restored persisted Load Data state (sqlite=${restored.sqliteGate.enabled}, scraping=${restored.scrapingGate.enabled}).`
     );
@@ -71,6 +83,7 @@ async function startServer() {
   // Prevent 502 Bad Gateway races behind Railway / Envoy load balancers (60s proxy keep-alive)
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;
+  server.requestTimeout = 60000;
 }
 
 startServer().catch((err) => {
