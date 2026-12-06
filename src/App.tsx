@@ -153,6 +153,8 @@ export default function App() {
     EngineService.setClientLoadDataEnabled(isLoadDataEnabled, hasResolvedLoadDataGate);
   }, [isLoadDataEnabled, hasResolvedLoadDataGate]);
 
+
+
   const hasInitializedDateFilterRef = useRef<boolean>(false);
   const skipNextDateFilterFetchRef = useRef<boolean>(false);
   const fixturesCountRef = useRef<number>(0);
@@ -815,6 +817,19 @@ export default function App() {
       setIsLoadingLivePredictions(false);
     }
   }, [isLoadDataEnabled]);
+
+  const prevLoadDataEnabledRef = useRef<boolean>(isLoadDataEnabled);
+  useEffect(() => {
+    if (!prevLoadDataEnabledRef.current && isLoadDataEnabled) {
+      hasInitializedDateFilterRef.current = false;
+      void fetchSettingsAndProviders();
+      void fetchFixtures({ forceRefresh: true });
+      void fetchLiveScores();
+      void fetchLivePredictions();
+      setDataRefreshVersion((v) => v + 1);
+    }
+    prevLoadDataEnabledRef.current = isLoadDataEnabled;
+  }, [isLoadDataEnabled, fetchSettingsAndProviders, fetchFixtures, fetchLiveScores, fetchLivePredictions]);
 
   const reloadAllUiDataAfterProcess = useCallback(async (signal?: AbortSignal) => {
     await EngineService.clearClientStorage().catch(() => {});

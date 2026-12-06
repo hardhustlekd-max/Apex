@@ -591,7 +591,7 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
       : 'No historical predictions found';
 
   return (
-    <div className="space-y-2.5 font-sans flex-1 flex flex-col">
+    <div className="space-y-2.5 font-sans flex-1 flex flex-col pb-28 sm:pb-32">
       {/* 7-Day Selector Bar */}
       <div className="grid grid-cols-7 gap-1 items-center justify-items-center w-full">
         {calendarDays.map((cd) => {
