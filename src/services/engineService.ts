@@ -947,13 +947,17 @@ export class EngineService {
       const theme = localStorage.getItem('theme');
       const colorTheme = localStorage.getItem('app_color_theme');
       const favLeagues = localStorage.getItem('apex_favorite_leagues_v1');
+      const workspaceLocal = localStorage.getItem('apex_workspace_state_v1');
       localStorage.clear();
       if (theme) localStorage.setItem('theme', theme);
       if (colorTheme) localStorage.setItem('app_color_theme', colorTheme);
       if (favLeagues) localStorage.setItem('apex_favorite_leagues_v1', favLeagues);
+      if (workspaceLocal) localStorage.setItem('apex_workspace_state_v1', workspaceLocal);
     }
     if (typeof sessionStorage !== 'undefined') {
+      const workspaceSession = sessionStorage.getItem('apex_workspace_session_v1');
       sessionStorage.clear();
+      if (workspaceSession) sessionStorage.setItem('apex_workspace_session_v1', workspaceSession);
     }
 
     await ClientCache.clearAll().catch(() => {});
@@ -962,7 +966,7 @@ export class EngineService {
       try {
         const dbs = await indexedDB.databases();
         for (const dbInfo of dbs) {
-          if (dbInfo.name) {
+          if (dbInfo.name && !dbInfo.name.startsWith('workbox-')) {
             indexedDB.deleteDatabase(dbInfo.name);
           }
         }
@@ -974,7 +978,15 @@ export class EngineService {
     if (typeof window !== 'undefined' && 'caches' in window && typeof window.caches?.keys === 'function') {
       try {
         const keys = await window.caches.keys();
-        await Promise.all(keys.map((key) => window.caches.delete(key)));
+        await Promise.all(
+          keys
+            .filter(
+              (key) =>
+                !key.startsWith('workbox-') &&
+                !key.startsWith('google-fonts-')
+            )
+            .map((key) => window.caches.delete(key))
+        );
       } catch {
         // Ignore CacheStorage cleanup errors
       }

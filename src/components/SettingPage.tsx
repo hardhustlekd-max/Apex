@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   Settings,
@@ -25,6 +25,8 @@ import {
 import { KNOWN_VOLATILE_LEAGUES } from '../core/volatileLeagues.js';
 import { EngineService } from '../services/engineService.js';
 import { COLOR_THEMES, applyColorTheme, getActiveColorThemeId } from '../core/themeEngine.js';
+import { usePersistedState, useRestoredContainerScroll } from '../core/workspacePersistence.js';
+import { PWAInstallButton } from './PWAInstallButton.js';
 import {
   AppLogo,
   AppLogoVariant,
@@ -95,10 +97,12 @@ export const SettingPage: React.FC<SettingPageProps> = ({
   onTriggerSavedOverlay,
   onShowToast,
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('DATA');
+  const [activeTab, setActiveTab] = usePersistedState<SettingsTab>('settings.activeTab', 'DATA');
   const [activeThemeId, setActiveThemeId] = useState<string>(
     settings?.colorTheme || getActiveColorThemeId()
   );
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
+  useRestoredContainerScroll('settingsBody', bodyScrollRef, isOpen);
 
   useEffect(() => {
     if (settings?.colorTheme) {
@@ -114,9 +118,9 @@ export const SettingPage: React.FC<SettingPageProps> = ({
   };
 
   const [isConfirmingReset, setIsConfirmingReset] = useState(false);
-  const [resetFullSyncData, setResetFullSyncData] = useState<boolean>(false);
+  const [resetFullSyncData, setResetFullSyncData] = usePersistedState<boolean>('settings.resetFullSyncData', false);
   const [isConfirmingCalc, setIsConfirmingCalc] = useState(false);
-  const [resetCalcData, setResetCalcData] = useState<boolean>(false);
+  const [resetCalcData, setResetCalcData] = usePersistedState<boolean>('settings.resetCalcData', false);
   const [storageStatus, setStorageStatus] = useState<any>(null);
   const [scraperStatus, setScraperStatus] = useState<any>(null);
   const [localStats, setLocalStats] = useState<any>(stats);
@@ -124,7 +128,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
   const [isRefreshingMetrics, setIsRefreshingMetrics] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
 
-  const [exportSort, setExportSort] = useState<'default' | 'desc' | 'asc'>('default');
+  const [exportSort, setExportSort] = usePersistedState<'default' | 'desc' | 'asc'>('settings.exportSort', 'default');
   const [leagueVolatilities, setLeagueVolatilities] = useState<LeagueVolatilityRecord[]>([]);
   const [isLoadingVolatility, setIsLoadingVolatility] = useState<boolean>(false);
   const [isCalibratingVolatility, setIsCalibratingVolatility] = useState<boolean>(false);
@@ -133,9 +137,15 @@ export const SettingPage: React.FC<SettingPageProps> = ({
   const [excludeVolatileLeaguesLocal, setExcludeVolatileLeaguesLocal] = useState<boolean>(
     settings?.excludeVolatileLeagues !== false
   );
-  const [volatilitySearch, setVolatilitySearch] = useState<string>('');
-  const [volatilityTierFilter, setVolatilityTierFilter] = useState<'ALL' | 'HIGH' | 'STANDARD'>('ALL');
-  const [volatileLeaguesSearch, setVolatileLeaguesSearch] = useState<string>('');
+  const [volatilitySearch, setVolatilitySearch] = usePersistedState<string>('settings.volatilitySearch', '');
+  const [volatilityTierFilter, setVolatilityTierFilter] = usePersistedState<'ALL' | 'HIGH' | 'STANDARD'>(
+    'settings.volatilityTierFilter',
+    'ALL'
+  );
+  const [volatileLeaguesSearch, setVolatileLeaguesSearch] = usePersistedState<string>(
+    'settings.volatileLeaguesSearch',
+    ''
+  );
 
   useEffect(() => {
     if (settings?.excludeVolatileLeagues !== undefined) {
@@ -373,17 +383,20 @@ export const SettingPage: React.FC<SettingPageProps> = ({
               </h1>
             </div>
 
-            {onOpenTerminal && (
-              <Button
-                id="settings-open-terminal-btn"
-                variant="subtle"
-                size="sm"
-                onClick={onOpenTerminal}
-                title="Terminal Logs"
-              >
-                <span>Terminal</span>
-              </Button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <PWAInstallButton />
+              {onOpenTerminal && (
+                <Button
+                  id="settings-open-terminal-btn"
+                  variant="subtle"
+                  size="sm"
+                  onClick={onOpenTerminal}
+                  title="Terminal Logs"
+                >
+                  <span>Terminal</span>
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="pb-2.5">
@@ -405,7 +418,10 @@ export const SettingPage: React.FC<SettingPageProps> = ({
       </header>
 
       {/* Full-Page Scrollable Body */}
-      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div
+        ref={bodyScrollRef}
+        className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain"
+      >
         <div className="max-w-4xl mx-auto w-full p-3 sm:p-5 space-y-3">
         {activeTab === 'DATA' && (
           <div className="space-y-2.5">
@@ -611,7 +627,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   checked={resetFullSyncData}
                   onChange={(e) => setResetFullSyncData(e.target.checked)}
                   disabled={!isLoadDataActive || isOperating}
-                  className="h-4 w-4 rounded border-theme text-amber-600 focus:ring-amber-500 shrink-0 cursor-pointer"
+                  className="h-4 w-4 rounded border-theme accent-[var(--status-warning)] focus-visible:ring-2 focus-visible:ring-theme-accent shrink-0 cursor-pointer"
                 />
                 <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs font-semibold text-theme-main">
@@ -704,7 +720,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   checked={resetCalcData}
                   onChange={(e) => setResetCalcData(e.target.checked)}
                   disabled={!isSqliteActive || isOperating}
-                  className="h-4 w-4 rounded border-theme text-amber-600 focus:ring-amber-500 shrink-0 cursor-pointer"
+                  className="h-4 w-4 rounded border-theme accent-[var(--status-warning)] focus-visible:ring-2 focus-visible:ring-theme-accent shrink-0 cursor-pointer"
                 />
                 <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs font-semibold text-theme-main">
@@ -972,7 +988,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                           </tbody>
                         </table>
                       </div>
-                      <div className="px-3 py-1.5 bg-theme-card/60 text-2xs text-theme-dim flex items-center justify-between">
+                      <div className="px-3 py-1.5 bg-theme-subtle border-t border-theme-subdued text-2xs text-theme-dim flex items-center justify-between">
                         <span>Showing {filtered.length} of {leagueVolatilities.length} leagues in database</span>
                         <span>* Fallback (N &lt; 100)</span>
                       </div>
@@ -1028,28 +1044,28 @@ export const SettingPage: React.FC<SettingPageProps> = ({
             <Card surface="elevated" padding="sm" radius="2xl" className="sm:p-3.5 space-y-2">
               <SectionHeader title="Market Categories" size="sm" />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm font-normal text-theme-main">
-                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-sm bg-amber-400 shrink-0" />
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-sm bg-theme-warning shrink-0" />
                   <span>1X2 Match Outcomes</span>
                 </div>
-                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-sm bg-emerald-400 shrink-0" />
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-sm bg-theme-success shrink-0" />
                   <span>Goals Over/Under (1.5, 2.5, 3.5, 4.5)</span>
                 </div>
-                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-sm bg-indigo-400 shrink-0" />
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-sm bg-theme-primary shrink-0" />
                   <span>Both Teams to Score (BTTS)</span>
                 </div>
-                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-sm bg-sky-400 shrink-0" />
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-sm bg-[var(--status-info)] shrink-0" />
                   <span>Double Chance &amp; Draw No Bet</span>
                 </div>
-                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-sm bg-rose-400 shrink-0" />
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-sm bg-theme-danger shrink-0" />
                   <span>Combo Bet Markets (Result/DC/BTTS + Goals)</span>
                 </div>
-                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle/75 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-sm bg-violet-400 shrink-0" />
+                <div className="min-h-[1.75rem] px-2.5 py-1 rounded-lg bg-theme-subtle flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-sm bg-theme-model-pick shrink-0" />
                   <span>Team Goals, Win to Nil &amp; Specials</span>
                 </div>
               </div>
@@ -1075,7 +1091,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   className={`h-[2.125rem] px-3.5 rounded-xl flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'light'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
-                      : 'bg-theme-subtle/60 border border-theme-subdued text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
+                      : 'bg-theme-subtle border border-theme-subdued text-theme-sub font-medium hover:bg-theme-card-elevated hover:text-theme-main'
                   }`}
                 >
                   <span className="text-base">Light</span>
@@ -1087,7 +1103,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   className={`h-[2.125rem] px-3.5 rounded-xl flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     theme === 'dark'
                       ? 'bg-theme-primary text-theme-primary-text font-semibold'
-                      : 'bg-theme-subtle/60 border border-theme-subdued text-theme-sub font-medium hover:bg-theme-subtle hover:text-theme-main'
+                      : 'bg-theme-subtle border border-theme-subdued text-theme-sub font-medium hover:bg-theme-card-elevated hover:text-theme-main'
                   }`}
                 >
                   <span className="text-base">Dark</span>
@@ -1121,7 +1137,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                       className={`group relative rounded-xl overflow-hidden transition-colors duration-150 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                         isSelected
                           ? 'bg-theme-card glass-surface ring-2 ring-theme-accent'
-                          : 'bg-theme-card glass-surface border border-theme-subdued hover:bg-theme-subtle/50'
+                          : 'bg-theme-card glass-surface border border-theme-subdued hover:bg-theme-subtle'
                       }`}
                     >
                       {/* Theme Accent Gradient Strip Header */}
@@ -1216,7 +1232,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                       className={`rounded-xl p-2 space-y-1.5 transition-[background-color,box-shadow] duration-150 ${
                         isCurrentPalette
                           ? 'bg-theme-primary-subtle ring-2 ring-theme-accent'
-                          : 'bg-theme-subtle/60 border border-theme-subdued'
+                          : 'bg-theme-subtle border border-theme-subdued'
                       }`}
                     >
                       <div className="text-2xs font-semibold text-theme-main truncate text-center">
@@ -1229,7 +1245,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                             if (theme !== 'light') onToggleTheme();
                             handleSelectColorTheme(t.id);
                           }}
-                          className={`p-1.5 rounded-lg flex flex-col items-center gap-1 cursor-pointer transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          className={`p-1.5 rounded-lg border border-black/10 flex flex-col items-center gap-1 cursor-pointer transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                             isCurrentPalette && theme === 'light'
                               ? 'ring-2 ring-theme-accent'
                               : 'hover:ring-1 hover:ring-theme-accent'
@@ -1238,7 +1254,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                           title={`Apply ${t.name} in Light mode`}
                         >
                           <AppLogo variant={t.id as AppLogoVariant} mode="light" size={28} />
-                          <span className="text-[0.5625rem] font-bold uppercase tracking-wider text-slate-700">Light</span>
+                          <span className="text-[0.5625rem] font-bold uppercase tracking-wider text-[#0a1712]">Light</span>
                         </button>
                         <button
                           type="button"
@@ -1246,7 +1262,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                             if (theme !== 'dark') onToggleTheme();
                             handleSelectColorTheme(t.id);
                           }}
-                          className={`p-1.5 rounded-lg flex flex-col items-center gap-1 cursor-pointer transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                          className={`p-1.5 rounded-lg border border-white/15 flex flex-col items-center gap-1 cursor-pointer transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                             isCurrentPalette && theme === 'dark'
                               ? 'ring-2 ring-theme-accent'
                               : 'hover:ring-1 hover:ring-theme-accent'
@@ -1255,7 +1271,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                           title={`Apply ${t.name} in Dark mode`}
                         >
                           <AppLogo variant={t.id as AppLogoVariant} mode="dark" size={28} />
-                          <span className="text-[0.5625rem] font-bold uppercase tracking-wider text-slate-200">Dark</span>
+                          <span className="text-[0.5625rem] font-bold uppercase tracking-wider text-[#f7faf8]">Dark</span>
                         </button>
                       </div>
                     </div>

@@ -35,6 +35,15 @@ import type { SyncJobState } from './services/syncJobService.js';
 import { applyColorTheme, getActiveColorThemeId, setThemeMode, getSavedThemeMode } from './core/themeEngine.js';
 import { ClientCache } from './core/clientCache.js';
 import {
+  getRootWorkspaceState,
+  saveRootWorkspaceState,
+  getSavedWindowScrollY,
+  initWorkspaceLifecycleListeners,
+  useVisibilityPausedInterval,
+  useMediaQuery,
+} from './core/workspacePersistence.js';
+import { OfflineIndicator } from './components/OfflineIndicator.js';
+import {
   getPopularMarketKeys,
   recordMarketActivity,
   subscribeMarketActivity,
@@ -47,12 +56,17 @@ import {
 } from './core/favoriteLeagues.js';
 
 export default function App() {
+  const isDesktopViewport = useMediaQuery('(min-width: 1024px)');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = getSavedThemeMode();
     return saved === 'light' ? 'light' : 'dark';
   });
-  const [activeTab, setActiveTab] = useState<'FIXTURES' | 'ACCAS' | 'STANDINGS' | 'HISTORY' | 'BETS'>('FIXTURES');
-  const [betSelections, setBetSelections] = useState<BetSelection[]>([]);
+  const [activeTab, setActiveTab] = useState<'FIXTURES' | 'ACCAS' | 'STANDINGS' | 'HISTORY' | 'BETS'>(() =>
+    getRootWorkspaceState('activeTab', 'FIXTURES')
+  );
+  const [betSelections, setBetSelections] = useState<BetSelection[]>(() =>
+    getRootWorkspaceState('betSelections', [])
+  );
 
   const betSelectionsRef = useRef<BetSelection[]>(betSelections);
   betSelectionsRef.current = betSelections;
@@ -83,21 +97,39 @@ export default function App() {
     setBetSelections([]);
   }, []);
 
-  const [activeScope, setActiveScope] = useState<'UPCOMING' | 'LIVE' | 'HISTORY'>('UPCOMING');
+  const [activeScope, setActiveScope] = useState<'UPCOMING' | 'LIVE' | 'HISTORY'>(() =>
+    getRootWorkspaceState('activeScope', 'UPCOMING')
+  );
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [fixtureGroups, setFixtureGroups] = useState<LeagueGroupDTO[]>([]);
   const [totalDatabaseCount, setTotalDatabaseCount] = useState<number>(0);
   const [leaguesCatalog, setLeaguesCatalog] = useState<LeagueOptionDTO[]>([]);
   const [isLoadingFixtures, setIsLoadingFixtures] = useState<boolean>(true);
-  const [selectedLeague, setSelectedLeague] = useState<string>('ALL');
-  const [dateFilter, setDateFilter] = useState<string>('TODAY');
-  const [marketChoiceFilter, setMarketChoiceFilter] = useState<string>('MOST_LIKELY');
+  const [selectedLeague, setSelectedLeague] = useState<string>(() =>
+    getRootWorkspaceState('selectedLeague', 'ALL')
+  );
+  const [dateFilter, setDateFilter] = useState<string>(() =>
+    getRootWorkspaceState('dateFilter', 'TODAY')
+  );
+  const [marketChoiceFilter, setMarketChoiceFilter] = useState<string>(() =>
+    getRootWorkspaceState('marketChoiceFilter', 'MOST_LIKELY')
+  );
   const [popularMarkets, setPopularMarkets] = useState<string[]>(() => getPopularMarketKeys(3));
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
-  const [viewMode, setViewMode] = useState<'WIREFRAME' | 'CARDS'>('WIREFRAME');
-  const [isLeagueModalOpen, setIsLeagueModalOpen] = useState<boolean>(false);
-  const [sortBy, setSortBy] = useState<'DEFAULT' | 'PROB_DESC' | 'PROB_ASC' | 'HOME_DESC' | 'DRAW_DESC' | 'AWAY_DESC'>('DEFAULT');
+  const [searchQuery, setSearchQuery] = useState<string>(() =>
+    getRootWorkspaceState('searchQuery', '')
+  );
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>(() =>
+    getRootWorkspaceState('searchQuery', '')
+  );
+  const [viewMode, setViewMode] = useState<'WIREFRAME' | 'CARDS'>(() =>
+    getRootWorkspaceState('viewMode', 'WIREFRAME')
+  );
+  const [isLeagueModalOpen, setIsLeagueModalOpen] = useState<boolean>(() =>
+    getRootWorkspaceState('isLeagueModalOpen', false)
+  );
+  const [sortBy, setSortBy] = useState<'DEFAULT' | 'PROB_DESC' | 'PROB_ASC' | 'HOME_DESC' | 'DRAW_DESC' | 'AWAY_DESC'>(() =>
+    getRootWorkspaceState('sortBy', 'DEFAULT')
+  );
   const favorites = useFavoriteLeagues();
   const hasHydratedSettingsFavsRef = useRef<boolean>(false);
   const lastSyncedFavKeyRef = useRef<string>('');
@@ -114,11 +146,22 @@ export default function App() {
   const [liveGroups, setLiveGroups] = useState<LeagueGroupDTO[]>([]);
   const [isLoadingLivePredictions, setIsLoadingLivePredictions] = useState<boolean>(false);
 
-  // Modals & Detail
-  const [selectedDetailFixture, setSelectedDetailFixture] = useState<Fixture | null>(null);
-  const [isMobileDetailOpen, setIsMobileDetailOpen] = useState<boolean>(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
-  const [isTerminalOpen, setIsTerminalOpen] = useState<boolean>(false);
+  // Modals & Detail (restored synchronously from persisted snapshot)
+  const [selectedDetailFixture, setSelectedDetailFixture] = useState<Fixture | null>(() =>
+    getRootWorkspaceState('selectedDetailFixture', null)
+  );
+  const [isMobileDetailOpen, setIsMobileDetailOpen] = useState<boolean>(() =>
+    Boolean(
+      getRootWorkspaceState('isMobileDetailOpen', false) &&
+        getRootWorkspaceState('selectedDetailFixture', null)
+    )
+  );
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(() =>
+    getRootWorkspaceState('isSettingsOpen', false)
+  );
+  const [isTerminalOpen, setIsTerminalOpen] = useState<boolean>(() =>
+    getRootWorkspaceState('isTerminalOpen', false)
+  );
   const [errorLogs, setErrorLogs] = useState<TerminalLogEntry[]>([]);
   const [isErrorLogModalOpen, setIsErrorLogModalOpen] = useState<boolean>(false);
   const [isLoadingErrorLogs, setIsLoadingErrorLogs] = useState<boolean>(false);
@@ -155,7 +198,9 @@ export default function App() {
 
 
 
-  const hasInitializedDateFilterRef = useRef<boolean>(false);
+  const hasInitializedDateFilterRef = useRef<boolean>(
+    Boolean(getRootWorkspaceState('dateFilter', ''))
+  );
   const skipNextDateFilterFetchRef = useRef<boolean>(false);
   const fixturesCountRef = useRef<number>(0);
   fixturesCountRef.current = fixtures.length;
@@ -980,6 +1025,90 @@ export default function App() {
     fetchFixtures,
   ]);
 
+  // Persist active workspace state continuously and register mobile lifecycle listeners
+  useEffect(() => {
+    initWorkspaceLifecycleListeners();
+  }, []);
+
+  useEffect(() => {
+    saveRootWorkspaceState({
+      activeTab,
+      activeScope,
+      selectedLeague,
+      dateFilter,
+      marketChoiceFilter,
+      searchQuery,
+      viewMode,
+      sortBy,
+      isSettingsOpen,
+      isTerminalOpen,
+      isLeagueModalOpen,
+      isMobileDetailOpen,
+      betSelections,
+      selectedDetailFixture,
+    });
+  }, [
+    activeTab,
+    activeScope,
+    selectedLeague,
+    dateFilter,
+    marketChoiceFilter,
+    searchQuery,
+    viewMode,
+    sortBy,
+    isSettingsOpen,
+    isTerminalOpen,
+    isLeagueModalOpen,
+    isMobileDetailOpen,
+    betSelections,
+    selectedDetailFixture,
+  ]);
+
+  // Restore saved window scroll position once content height is ready after reload/discard
+  const initialScrollTargetRef = useRef<number>(getSavedWindowScrollY());
+  const hasRestoredWindowScrollRef = useRef<boolean>(initialScrollTargetRef.current <= 0);
+  useEffect(() => {
+    if (hasRestoredWindowScrollRef.current) return;
+    const targetY = initialScrollTargetRef.current;
+    if (targetY <= 0) {
+      hasRestoredWindowScrollRef.current = true;
+      return;
+    }
+
+    let cancelled = false;
+    const cancelOnUserScroll = () => {
+      hasRestoredWindowScrollRef.current = true;
+    };
+    window.addEventListener('wheel', cancelOnUserScroll, { passive: true, once: true });
+    window.addEventListener('touchstart', cancelOnUserScroll, { passive: true, once: true });
+
+    const attemptRestore = () => {
+      if (cancelled || hasRestoredWindowScrollRef.current) return;
+      const docHeight = document.documentElement?.scrollHeight ?? 0;
+      const winHeight = window.innerHeight || 0;
+      if (docHeight >= targetY + Math.min(200, winHeight * 0.25)) {
+        requestAnimationFrame(() => {
+          if (!cancelled && !hasRestoredWindowScrollRef.current) {
+            window.scrollTo({ top: targetY, behavior: 'auto' });
+            hasRestoredWindowScrollRef.current = true;
+          }
+        });
+      }
+    };
+
+    attemptRestore();
+    const fallbackTimeout = setTimeout(() => {
+      hasRestoredWindowScrollRef.current = true;
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(fallbackTimeout);
+      window.removeEventListener('wheel', cancelOnUserScroll);
+      window.removeEventListener('touchstart', cancelOnUserScroll);
+    };
+  }, [activeTab, activeScope, fixtures.length, liveFixtures.length, isLoadingFixtures]);
+
   // Query live matches only when LIVE scope AND Load Data are active and no full sync/calc is running
   useEffect(() => {
     if (activeScope !== 'LIVE' || !isDataInteractive) {
@@ -989,11 +1118,6 @@ export default function App() {
       return;
     }
     void fetchLivePredictions();
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void fetchLivePredictions();
-    }, 15000);
-    return () => clearInterval(interval);
   }, [
     activeScope,
     isDataInteractive,
@@ -1007,6 +1131,14 @@ export default function App() {
     fetchLivePredictions,
   ]);
 
+  useVisibilityPausedInterval(
+    () => {
+      void fetchLivePredictions();
+    },
+    15000,
+    activeScope === 'LIVE' && isDataInteractive
+  );
+
   // Poll live scores only while Load Data is ON, idle, and tab is visible
   useEffect(() => {
     if (!isDataInteractive) {
@@ -1015,12 +1147,15 @@ export default function App() {
       return;
     }
     void fetchLiveScores();
-    const liveInterval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void fetchLiveScores();
-    }, 15000);
-    return () => clearInterval(liveInterval);
   }, [isDataInteractive, fetchLiveScores]);
+
+  useVisibilityPausedInterval(
+    () => {
+      void fetchLiveScores();
+    },
+    15000,
+    isDataInteractive
+  );
 
   // Refresh leagues catalog only while Load Data is ON and idle
   useEffect(() => {
@@ -1046,11 +1181,6 @@ export default function App() {
     applyColorTheme(getActiveColorThemeId());
     void fetchSettingsAndProviders();
     void checkForNewErrorLogs(true);
-
-    const errInterval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void checkForNewErrorLogs(true);
-    }, 10000);
 
     const handleWindowError = (event: ErrorEvent) => {
       const details = {
@@ -1093,11 +1223,19 @@ export default function App() {
 
     return () => {
       upcomingAbortRef.current?.abort();
-      clearInterval(errInterval);
       window.removeEventListener('error', handleWindowError);
       window.removeEventListener('unhandledrejection', handleUnhandledRejection);
     };
   }, [fetchSettingsAndProviders, checkForNewErrorLogs, isIgnoredHmrWebSocketError]);
+
+  useVisibilityPausedInterval(
+    () => {
+      void checkForNewErrorLogs(true);
+    },
+    10000,
+    true,
+    { runOnVisible: false }
+  );
 
   // Attach to any in-flight background job once Load Data gate resolves ON
   useEffect(() => {
@@ -1384,6 +1522,9 @@ export default function App() {
         onSelectTeamSuggestion={handleSelectTeamSuggestion}
       />
 
+      {/* Offline Status Strip */}
+      <OfflineIndicator />
+
       {/* Main Workspace with Desktop Sidebar & Viewport */}
       <div className="flex-1 w-full flex min-w-0">
         {/* Desktop Sidebar (lg:flex, hidden on mobile) */}
@@ -1513,16 +1654,18 @@ export default function App() {
                     />
                   </div>
 
-                  {/* Detail Inspector Column (Desktop Only Live Preview) */}
-                  <div className="hidden lg:block lg:col-span-5 xl:col-span-5 sticky top-[3.25rem] h-[calc(100vh-3.875rem)] rounded-3xl bg-theme-glass border border-theme-subdued shadow-theme-md overflow-hidden">
-                    <MatchDetailView
-                      fixture={selectedDetailFixture}
-                      isPanel={true}
-                      onAddSelection={handleToggleSelection}
-                      selectedSelections={betSelections}
-                      isLoadDataEnabled={isDataInteractive}
-                    />
-                  </div>
+                  {/* Detail Inspector Column (Mounted Only on Desktop lg+ Viewports to Save Mobile RAM) */}
+                  {isDesktopViewport && (
+                    <div className="hidden lg:block lg:col-span-5 xl:col-span-5 sticky top-[3.25rem] h-[calc(100vh-3.875rem)] rounded-3xl bg-theme-glass border border-theme-subdued shadow-theme-md overflow-hidden">
+                      <MatchDetailView
+                        fixture={selectedDetailFixture}
+                        isPanel={true}
+                        onAddSelection={handleToggleSelection}
+                        selectedSelections={betSelections}
+                        isLoadDataEnabled={isDataInteractive}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1604,59 +1747,65 @@ export default function App() {
         />
       )}
 
-      {/* Terminal Logs Modal */}
-      <TerminalModal
-        isOpen={isTerminalOpen}
-        onClose={handleCloseTerminal}
-      />
+      {/* Terminal Logs Modal (Mounted Only When Open) */}
+      {isTerminalOpen && (
+        <TerminalModal
+          isOpen={isTerminalOpen}
+          onClose={handleCloseTerminal}
+        />
+      )}
 
       {/* Auto-Bound Error Log Modal (surfaces SQLite/database/runtime errors immediately) */}
-      <ErrorLogModal
-        isOpen={isErrorLogModalOpen}
-        onClose={handleDismissErrorLogModal}
-        errors={errorLogs}
-        isLoading={isLoadingErrorLogs}
-        onRefresh={handleRefreshErrorLogs}
-        onClearErrors={async () => {
-          await EngineService.clearTerminalLogs();
-          acknowledgedErrorIdsRef.current.clear();
-          lastErrorIdsSigRef.current = '';
-          setErrorLogs([]);
-          setIsErrorLogModalOpen(false);
-        }}
-        onOpenTerminal={() => {
-          handleDismissErrorLogModal();
-          setIsTerminalOpen(true);
-        }}
-      />
+      {isErrorLogModalOpen && (
+        <ErrorLogModal
+          isOpen={isErrorLogModalOpen}
+          onClose={handleDismissErrorLogModal}
+          errors={errorLogs}
+          isLoading={isLoadingErrorLogs}
+          onRefresh={handleRefreshErrorLogs}
+          onClearErrors={async () => {
+            await EngineService.clearTerminalLogs();
+            acknowledgedErrorIdsRef.current.clear();
+            lastErrorIdsSigRef.current = '';
+            setErrorLogs([]);
+            setIsErrorLogModalOpen(false);
+          }}
+          onOpenTerminal={() => {
+            handleDismissErrorLogModal();
+            setIsTerminalOpen(true);
+          }}
+        />
+      )}
 
-      {/* Settings Full Page */}
-      <SettingPage
-        isOpen={isSettingsOpen}
-        onClose={handleCloseSettings}
-        settings={settings}
-        providers={providers}
-        stats={stats}
-        onSaveSettings={handleSaveSettings}
-        onResetAndSync={handleResetAndSyncData}
-        isResettingAndSyncing={isProcessingActive || isSeeding}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        isSyncingData={isProcessingActive}
-        onCalculatePredictions={handleCalculatePredictions}
-        onOpenTerminal={() => {
-          setIsSettingsOpen(false);
-          setIsTerminalOpen(true);
-        }}
-        onRefreshMetrics={handleRefresh}
-        sqliteGate={sqliteGate}
-        scrapingGate={scrapingGate}
-        loadDataEnabled={isLoadDataEnabled}
-        isTogglingLoadData={isTogglingLoadData}
-        onToggleLoadData={handleToggleLoadData}
-        onTriggerSavedOverlay={triggerSavedOverlay}
-        onShowToast={showNotification}
-      />
+      {/* Settings Full Page (Mounted Only When Open; Tab & Form State Persisted) */}
+      {isSettingsOpen && (
+        <SettingPage
+          isOpen={isSettingsOpen}
+          onClose={handleCloseSettings}
+          settings={settings}
+          providers={providers}
+          stats={stats}
+          onSaveSettings={handleSaveSettings}
+          onResetAndSync={handleResetAndSyncData}
+          isResettingAndSyncing={isProcessingActive || isSeeding}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          isSyncingData={isProcessingActive}
+          onCalculatePredictions={handleCalculatePredictions}
+          onOpenTerminal={() => {
+            setIsSettingsOpen(false);
+            setIsTerminalOpen(true);
+          }}
+          onRefreshMetrics={handleRefresh}
+          sqliteGate={sqliteGate}
+          scrapingGate={scrapingGate}
+          loadDataEnabled={isLoadDataEnabled}
+          isTogglingLoadData={isTogglingLoadData}
+          onToggleLoadData={handleToggleLoadData}
+          onTriggerSavedOverlay={triggerSavedOverlay}
+          onShowToast={showNotification}
+        />
+      )}
 
       {/* Floating Bottom Navigation Dock (Mobile Only) */}
       <BottomNavDock

@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { BetSelection, SlipBet } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
+import { usePersistedState } from '../core/workspacePersistence.js';
 import { AppLogo, Button } from './ui/index.js';
 import { Ticket, Trash2, ChevronUp, ChevronDown } from 'lucide-react';
 import { toPng } from 'html-to-image';
@@ -20,10 +21,11 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
   onBetPlaced,
   showToast,
 }) => {
-  const [isExpanded, setIsExpanded] = useState<boolean>(true);
-  const [stake, setStake] = useState<string>('100');
+  const [isExpanded, setIsExpanded] = usePersistedState<boolean>('betslip.isExpanded', true);
+  const [stake, setStake] = usePersistedState<string>('betslip.stake', '100');
   const [isPlacing, setIsPlacing] = useState<boolean>(false);
   const [isGeneratingPoster, setIsGeneratingPoster] = useState<boolean>(false);
+  const [isPosterMounted, setIsPosterMounted] = useState<boolean>(false);
   const posterRef = useRef<HTMLDivElement>(null);
 
   if (selections.length === 0) return null;
@@ -168,13 +170,16 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
   };
 
   const handleDownloadPoster = async () => {
-    if (!posterRef.current || isGeneratingPoster) return;
+    if (isGeneratingPoster) return;
     setIsGeneratingPoster(true);
+    setIsPosterMounted(true);
     try {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await new Promise((r) => setTimeout(r, 120));
+      if (!posterRef.current) return;
       if (typeof document !== 'undefined' && 'fonts' in document && document.fonts?.ready) {
         await document.fonts.ready;
       }
-      await new Promise((r) => setTimeout(r, 120));
       const exportWidth = 540;
       const minPosterHeight = rowCount <= 4 ? 700 : rowCount <= 6 ? 780 : 860;
       const exportHeight = Math.max(minPosterHeight, posterRef.current.scrollHeight || minPosterHeight);
@@ -200,6 +205,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
       console.error('Failed to generate poster:', err);
       showToast('Failed to generate poster image', 'info');
     } finally {
+      setIsPosterMounted(false);
       setIsGeneratingPoster(false);
     }
   };
@@ -363,7 +369,8 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
         )}
       </aside>
 
-      {/* Hidden Compact Mobile-Share Stadium Floodlight Social Poster Template for PNG export */}
+      {/* Hidden Compact Mobile-Share Stadium Floodlight Social Poster Template (Mounted On-Demand Only) */}
+      {isPosterMounted && (
       <div className="fixed -left-[9999px] top-0 pointer-events-none select-none" aria-hidden="true">
         <div
           ref={posterRef}
@@ -1062,6 +1069,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
           </div>
         </div>
       </div>
+      )}
     </>
   );
 });

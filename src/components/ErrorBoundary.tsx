@@ -1,6 +1,7 @@
 import React, { ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button, Card } from './ui/index.js';
+import { clearWorkspacePersistence } from '../core/workspacePersistence.js';
 
 interface Props {
   children: ReactNode;
@@ -34,6 +35,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   private handleResetCache = () => {
     try {
+      clearWorkspacePersistence();
       localStorage.clear();
       sessionStorage.clear();
     } catch {

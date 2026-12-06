@@ -14,6 +14,7 @@ import { SimplifiedPredictionsWireframe } from './SimplifiedPredictionsWireframe
 import { LeagueSelectorModal } from './LeagueSelectorModal.js';
 import { FixturesFilterModal } from './FixturesFilterModal.js';
 import { EngineService } from '../services/engineService.js';
+import { usePersistedState, useVisibilityPausedInterval } from '../core/workspacePersistence.js';
 import {
   UPCOMING_MARKET_CATEGORIES,
   parseUpcomingMarketFilter,
@@ -134,13 +135,22 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
   const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
   const [fetchedLeaguesCatalog, setFetchedLeaguesCatalog] = useState<LeagueOptionDTO[]>([]);
   const [debouncedHistorySearch, setDebouncedHistorySearch] = useState<string>(searchQuery);
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [isFilterOpen, setIsFilterOpen] = usePersistedState<boolean>('fixtures.isFilterOpen', false);
   const cardsListTopRef = useRef<HTMLDivElement>(null);
-  const [expandedLeagues, setExpandedLeagues] = useState<Record<string, boolean>>({});
-  const [cardsPageSize, setCardsPageSize] = useState<number>(10);
-  const [cardsLeaguePages, setCardsLeaguePages] = useState<Record<string, number>>({});
-  const [cardsLeaguesPage, setCardsLeaguesPage] = useState<number>(1);
-  const [cardsLeaguesPageSize, setCardsLeaguesPageSize] = useState<number>(10);
+  const [expandedLeagues, setExpandedLeagues] = usePersistedState<Record<string, boolean>>(
+    'fixtures.expandedLeagues',
+    {}
+  );
+  const [cardsPageSize, setCardsPageSize] = usePersistedState<number>('fixtures.cardsPageSize', 10);
+  const [cardsLeaguePages, setCardsLeaguePages] = usePersistedState<Record<string, number>>(
+    'fixtures.cardsLeaguePages',
+    {}
+  );
+  const [cardsLeaguesPage, setCardsLeaguesPage] = usePersistedState<number>('fixtures.cardsLeaguesPage', 1);
+  const [cardsLeaguesPageSize, setCardsLeaguesPageSize] = usePersistedState<number>(
+    'fixtures.cardsLeaguesPageSize',
+    10
+  );
   const [popularMarkets, setPopularMarkets] = useState<PopularMarketEntry[]>(() => getTopPopularMarkets(3));
   const favorites = useFavoriteLeagues();
 
@@ -344,12 +354,15 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
   useEffect(() => {
     if (activeScope !== 'UPCOMING' || !isLoadDataEnabled) return;
     setUpcomingTimeBucket(Math.floor(Date.now() / 30_000));
-    const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      setUpcomingTimeBucket(Math.floor(Date.now() / 30_000));
-    }, 30_000);
-    return () => clearInterval(timer);
   }, [activeScope, isLoadDataEnabled]);
+
+  useVisibilityPausedInterval(
+    () => {
+      setUpcomingTimeBucket(Math.floor(Date.now() / 30_000));
+    },
+    30_000,
+    activeScope === 'UPCOMING' && isLoadDataEnabled
+  );
 
   const { liveScoresMap, liveTeamPairSet } = useMemo(() => {
     const map = new Map<string, LiveScore>();
@@ -505,10 +518,39 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
     [groupedByLeague]
   );
 
+  const prevResetDepsRef = useRef({
+    activeScope,
+    selectedLeague,
+    canonicalDateFilter,
+    marketChoiceFilter,
+    sortBy,
+    sig: cardsLeagueGroupsSignature,
+  });
   useEffect(() => {
-    setCardsLeaguesPage(1);
-    setCardsLeaguePages({});
-  }, [activeScope, selectedLeague, canonicalDateFilter, marketChoiceFilter, sortBy, cardsLeagueGroupsSignature]);
+    const prev = prevResetDepsRef.current;
+    const filterChanged =
+      prev.activeScope !== activeScope ||
+      prev.selectedLeague !== selectedLeague ||
+      prev.canonicalDateFilter !== canonicalDateFilter ||
+      prev.marketChoiceFilter !== marketChoiceFilter ||
+      prev.sortBy !== sortBy;
+    const populatedSigChanged =
+      prev.sig !== '' && cardsLeagueGroupsSignature !== '' && prev.sig !== cardsLeagueGroupsSignature;
+
+    prevResetDepsRef.current = {
+      activeScope,
+      selectedLeague,
+      canonicalDateFilter,
+      marketChoiceFilter,
+      sortBy,
+      sig: cardsLeagueGroupsSignature || prev.sig,
+    };
+
+    if (filterChanged || populatedSigChanged) {
+      setCardsLeaguesPage(1);
+      setCardsLeaguePages({});
+    }
+  }, [activeScope, selectedLeague, canonicalDateFilter, marketChoiceFilter, sortBy, cardsLeagueGroupsSignature, setCardsLeaguesPage, setCardsLeaguePages]);
 
   useEffect(() => {
     setExpandedLeagues((prev) => {
@@ -613,7 +655,7 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
               onClick={() => handleSelectDateFilter(cd.filterKey)}
               aria-pressed={isSelected || isInRange}
               title={cd.fullLabel}
-              className={`w-full max-w-[2.5rem] h-[2.375rem] flex flex-col items-center justify-center transition-[background-color,color,transform] duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-xl bg-transparent hover:bg-theme-card/50`}
+              className={`w-full max-w-[2.5rem] h-[2.375rem] flex flex-col items-center justify-center transition-[background-color,color,transform] duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-xl bg-transparent hover:bg-theme-subtle`}
             >
               <span
                 className={`text-base font-semibold tabular-nums leading-none tracking-[-0.01em] ${

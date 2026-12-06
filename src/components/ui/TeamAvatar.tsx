@@ -14,7 +14,14 @@ const SIZE_MAP = {
   lg: 'w-[2rem] h-[2rem] text-sm leading-none',
 };
 
-export const TeamAvatar: React.FC<TeamAvatarProps> = ({
+const PIXEL_SIZE_MAP = {
+  xs: 16,
+  sm: 20,
+  md: 24,
+  lg: 32,
+};
+
+export const TeamAvatar: React.FC<TeamAvatarProps> = React.memo(({
   src,
   name,
   size = 'sm',
@@ -39,14 +46,19 @@ export const TeamAvatar: React.FC<TeamAvatarProps> = ({
     );
   }
 
+  const px = PIXEL_SIZE_MAP[size];
+
   return (
     <img
       src={src}
       alt=""
+      width={px}
+      height={px}
       referrerPolicy="no-referrer"
       loading="lazy"
+      decoding="async"
       onError={() => setHasError(true)}
       className={`${SIZE_MAP[size]} object-contain shrink-0 rounded-full ${className}`}
     />
   );
-};
+});

@@ -619,21 +619,21 @@ export const TacticalAnalysis: React.FC<TacticalAnalysisProps> = React.memo(({
                       </div>
 
                       <div className="grid grid-cols-4 gap-1.5 text-center tabular-nums">
-                        <div className="rounded-lg bg-theme-subtle/60 py-1.5 px-1">
+                        <div className="rounded-lg bg-theme-subtle py-1.5 px-1">
                           <span className="text-2xs text-theme-sub block uppercase tracking-[0.06em]">GF/M</span>
                           <span className="text-xs font-semibold text-theme-main">{side.snap.gfPerGame.toFixed(2)}</span>
                         </div>
-                        <div className="rounded-lg bg-theme-subtle/60 py-1.5 px-1">
+                        <div className="rounded-lg bg-theme-subtle py-1.5 px-1">
                           <span className="text-2xs text-theme-sub block uppercase tracking-[0.06em]">GA/M</span>
                           <span className="text-xs font-semibold text-theme-main">{side.snap.gaPerGame.toFixed(2)}</span>
                         </div>
-                        <div className="rounded-lg bg-theme-subtle/60 py-1.5 px-1">
+                        <div className="rounded-lg bg-theme-subtle py-1.5 px-1">
                           <span className="text-2xs text-theme-sub block uppercase tracking-[0.06em]">GD/M</span>
                           <span className="text-xs font-semibold text-theme-main">
                             {side.snap.gdPerGame > 0 ? `+${side.snap.gdPerGame.toFixed(2)}` : side.snap.gdPerGame.toFixed(2)}
                           </span>
                         </div>
-                        <div className="rounded-lg bg-theme-subtle/60 py-1.5 px-1">
+                        <div className="rounded-lg bg-theme-subtle py-1.5 px-1">
                           <span className="text-2xs text-theme-sub block uppercase tracking-[0.06em]">
                             {side.xgDelta !== undefined ? 'xG Shift' : 'Att/Def'}
                           </span>

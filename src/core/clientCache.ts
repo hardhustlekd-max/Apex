@@ -10,6 +10,7 @@ import { LiveScore } from '../providers/types.js';
 const DB_NAME = 'football_engine_client_cache';
 const DB_VERSION = 3;
 const STORE_NAME = 'cache_store';
+const MAX_MEMORY_CACHE_ENTRIES = 6;
 
 export interface CacheEntry<T> {
   data: T;
@@ -17,15 +18,49 @@ export interface CacheEntry<T> {
   timestamp: number;
 }
 
-// In-memory fallback if IndexedDB is blocked or unsupported
+// Bounded LRU in-memory cache (dropped automatically when tab hides/freezes to minimize Android RAM footprint)
 const memoryCache = new Map<string, CacheEntry<any>>();
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+let memoryLifecycleAttached = false;
+
+function setBoundedMemoryEntry<T>(key: string, entry: CacheEntry<T>): void {
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (memoryCache.has(key)) {
+    memoryCache.delete(key);
+  }
+  memoryCache.set(key, entry);
+  while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    memoryCache.delete(oldestKey);
+  }
+}
+
+function attachMemoryLifecycleListeners(): void {
+  if (memoryLifecycleAttached || typeof document === 'undefined') return;
+  memoryLifecycleAttached = true;
+
+  const trim = () => {
+    memoryCache.clear();
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      trim();
+    }
+  });
+  document.addEventListener('freeze', trim);
+}
+
+attachMemoryLifecycleListeners();
 
 function openDatabase(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !window.indexedDB) {
     return Promise.resolve(null);
   }
+  if (dbPromise) return dbPromise;
 
-  return new Promise((resolve) => {
+  dbPromise = new Promise((resolve) => {
     try {
       const request = window.indexedDB.open(DB_NAME, DB_VERSION);
 
@@ -50,19 +85,38 @@ function openDatabase(): Promise<IDBDatabase | null> {
         }
       };
 
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        resolve(db);
+      };
       request.onerror = () => {
+        dbPromise = null;
         resolve(null);
       };
     } catch {
+      dbPromise = null;
       resolve(null);
     }
   });
+
+  return dbPromise;
 }
 
 async function getFromStore<T>(key: string): Promise<CacheEntry<T> | null> {
   const mem = memoryCache.get(key);
-  if (mem) return mem as CacheEntry<T>;
+  if (mem) {
+    // Refresh LRU recency
+    memoryCache.delete(key);
+    memoryCache.set(key, mem);
+    return mem as CacheEntry<T>;
+  }
 
   const db = await openDatabase();
   if (!db) return null;
@@ -76,7 +130,7 @@ async function getFromStore<T>(key: string): Promise<CacheEntry<T> | null> {
       req.onsuccess = () => {
         const result = req.result as CacheEntry<T> | undefined;
         if (result && result.data !== undefined) {
-          memoryCache.set(key, result);
+          setBoundedMemoryEntry(key, result);
           resolve(result);
         } else {
           resolve(null);
@@ -97,7 +151,7 @@ async function setToStore<T>(key: string, data: T, etag?: string): Promise<void>
     timestamp: Date.now(),
   };
 
-  memoryCache.set(key, entry);
+  setBoundedMemoryEntry(key, entry);
 
   const db = await openDatabase();
   if (!db) return;
@@ -116,6 +170,10 @@ async function setToStore<T>(key: string, data: T, etag?: string): Promise<void>
 }
 
 export class ClientCache {
+  public static trimMemoryCache(): void {
+    memoryCache.clear();
+  }
+
   public static async getEntry<T>(key: string): Promise<CacheEntry<T> | null> {
     try {
       return await getFromStore<T>(key);

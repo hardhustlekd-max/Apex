@@ -277,7 +277,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('DOUBLE_CHANCE_1X')
                             ? 'bg-theme-primary text-theme-primary-text'
-                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15'
                         }`}
                       >
                         1X · {dc1XPct.toFixed(0)}%
@@ -290,7 +290,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('DOUBLE_CHANCE_X2')
                             ? 'bg-theme-primary text-theme-primary-text'
-                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15'
                         }`}
                       >
                         X2 · {dcX2Pct.toFixed(0)}%
@@ -329,7 +329,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('OVER_25')
                             ? 'bg-theme-primary text-theme-primary-text'
-                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15'
                         }`}
                       >
                         Over 2.5 · {over25Pct.toFixed(0)}%
@@ -342,7 +342,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('UNDER_25')
                             ? 'bg-theme-primary text-theme-primary-text'
-                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15'
                         }`}
                       >
                         Under 2.5 · {under25Pct.toFixed(0)}%
@@ -381,7 +381,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('BTTS_YES')
                             ? 'bg-theme-primary text-theme-primary-text'
-                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15'
                         }`}
                       >
                         BTTS Yes · {bttsYesPct.toFixed(0)}%
@@ -394,7 +394,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`min-h-[2.25rem] px-2.5 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('BTTS_NO')
                             ? 'bg-theme-primary text-theme-primary-text'
-                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15'
                         }`}
                       >
                         BTTS No · {bttsNoPct.toFixed(0)}%
@@ -431,7 +431,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                     className={`w-full min-h-[2.25rem] px-2.5 py-1 rounded-lg flex items-center justify-between text-xs tabular-nums gap-2 cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                       isPickSelected
                         ? 'bg-theme-primary text-theme-primary-text'
-                        : 'bg-theme-subtle/70 text-theme-sub hover:bg-theme-primary/15'
+                        : 'bg-theme-subtle text-theme-sub hover:bg-theme-primary/15'
                     }`}
                   >
                     <span className={`font-semibold truncate ${isPickSelected ? 'text-theme-primary-text' : 'text-theme-main'}`}>
@@ -468,7 +468,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`flex-1 min-h-[2.25rem] px-2 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('HOME_WIN')
                             ? 'bg-theme-primary text-theme-primary-text'
-                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15'
                         }`}
                       >
                         1 · {homePct.toFixed(0)}%
@@ -481,7 +481,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`flex-1 min-h-[2.25rem] px-2 py-1 rounded-lg cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('DRAW')
                             ? 'bg-theme-primary text-theme-primary-text font-semibold'
-                            : 'bg-theme-subtle/70 text-theme-sub font-medium hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-sub font-medium hover:bg-theme-primary/15'
                         }`}
                       >
                         X · {drawPct.toFixed(0)}%
@@ -494,7 +494,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
                         className={`flex-1 min-h-[2.25rem] px-2 py-1 rounded-lg font-semibold cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                           isSel('AWAY_WIN')
                             ? 'bg-theme-primary text-theme-primary-text'
-                            : 'bg-theme-subtle/70 text-theme-main hover:bg-theme-primary/15'
+                            : 'bg-theme-subtle text-theme-main hover:bg-theme-primary/15'
                         }`}
                       >
                         2 · {awayPct.toFixed(0)}%
@@ -550,7 +550,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
               className={`min-h-[2.25rem] max-w-full flex items-center gap-1.5 min-w-0 truncate text-sm cursor-pointer touch-manipulation px-2.5 py-1 -mx-1 rounded-xl transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                 isPickSelected
                   ? 'bg-theme-primary text-theme-primary-text'
-                  : 'bg-theme-subtle/70 hover:bg-theme-primary/15'
+                  : 'bg-theme-subtle hover:bg-theme-primary/15'
               }`}
             >
               <span className={`font-normal shrink-0 ${isPickSelected ? 'text-theme-primary-text/85' : 'text-theme-sub'}`}>

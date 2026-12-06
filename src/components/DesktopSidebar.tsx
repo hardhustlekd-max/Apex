@@ -157,7 +157,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = React.memo(({
             <button
               type="button"
               onClick={onOpenLeagueModal}
-              className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs text-theme-sub hover:text-theme-main hover:bg-theme-subtle/70 transition-colors cursor-pointer flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+              className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs text-theme-sub hover:text-theme-main hover:bg-theme-subtle transition-colors cursor-pointer flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
             >
               <Star strokeWidth={1.9} className="w-3 h-3 text-theme-dim shrink-0" />
               <span className="truncate">Star leagues to pin</span>

@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Football Betting Tips (FREE): Today &amp; This Weekend</title>
     <meta name="description" content="Football Betting Tips (FREE): Today &amp; This Weekend - Implementation-ready, token-driven predictions, accumulators, and football analytics dashboard." />
     <meta property="og:title" content="Football Betting Tips (FREE): Today &amp; This Weekend" />
@@ -11,9 +13,15 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
 
+    <!-- PWA & Mobile App Shell Support -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ApexTips" />
+
     <!-- Decouple browser and OS theme enforcement via explicit color-scheme -->
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#060908" id="meta-theme-color" />
+    <meta name="theme-color" content="#060a08" id="meta-theme-color" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -45,9 +53,16 @@
             document.documentElement.classList.remove('dark');
           }
 
+          var metaMap = {
+            'opta-emerald': { dark: '#060a08', light: '#f3f6f4' },
+            'champions-crimson': { dark: '#07090e', light: '#f3f5f9' },
+            'ballon-gold': { dark: '#070907', light: '#f6f3ec' },
+            'volt-lime': { dark: '#070907', light: '#f2f5f0' }
+          };
+          var palette = metaMap[savedColorTheme] || metaMap['opta-emerald'];
           var metaTheme = document.getElementById('meta-theme-color');
           if (metaTheme) {
-            metaTheme.setAttribute('content', effectiveTheme === 'dark' ? '#060908' : '#f3f7f5');
+            metaTheme.setAttribute('content', effectiveTheme === 'dark' ? palette.dark : palette.light);
           }
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'dark');

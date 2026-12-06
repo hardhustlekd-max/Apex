@@ -45,7 +45,7 @@ const LeagueModalRow = React.memo<LeagueModalRowProps>(({
       className={`list-row-contain w-full min-h-[2.25rem] flex items-center justify-between gap-2 pr-2 transition-colors duration-150 ${
         isSelected
           ? 'bg-theme-primary-subtle'
-          : 'hover:bg-theme-subtle/70'
+          : 'hover:bg-theme-subtle'
       }`}
     >
       <button
@@ -69,7 +69,7 @@ const LeagueModalRow = React.memo<LeagueModalRowProps>(({
           ) : (
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                isSelected ? 'bg-theme-primary' : 'bg-theme-sub/60'
+                isSelected ? 'bg-theme-primary' : 'bg-theme-dim'
               }`}
             />
           )}
@@ -317,7 +317,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = React.mem
               className={`w-full min-h-[2.125rem] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:bg-theme-subtle ${
                 selectedLeague === 'ALL'
                   ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
-                  : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
+                  : 'hover:bg-theme-subtle font-medium text-theme-main'
               }`}
             >
               <div className="flex items-center gap-2">
@@ -335,7 +335,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = React.mem
                 className={`w-full min-h-[2.125rem] text-left flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:bg-theme-subtle ${
                   selectedLeague === 'TOP_WINNING'
                     ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
-                    : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
+                    : 'hover:bg-theme-subtle font-medium text-theme-main'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -363,7 +363,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = React.mem
                 className={`w-full min-h-[2.125rem] text-left flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:bg-theme-subtle ${
                   selectedLeague === 'EXCLUDE_LOSING'
                     ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
-                    : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
+                    : 'hover:bg-theme-subtle font-medium text-theme-main'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -389,7 +389,7 @@ export const LeagueSelectorModal: React.FC<LeagueSelectorModalProps> = React.mem
                 className={`w-full min-h-[2.125rem] text-left flex items-center justify-between px-3 py-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:bg-theme-subtle ${
                   selectedLeague === 'FAVORITES'
                     ? 'bg-theme-primary-subtle font-semibold text-theme-primary'
-                    : 'hover:bg-theme-subtle/70 font-medium text-theme-main'
+                    : 'hover:bg-theme-subtle font-medium text-theme-main'
                 }`}
               >
                 <div className="flex items-center gap-2">

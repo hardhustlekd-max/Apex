@@ -524,7 +524,7 @@ export const EloTrendChartCard: React.FC<EloTrendChartCardProps> = ({
                 className={`min-h-[1.75rem] rounded-lg text-2xs font-semibold tabular-nums whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   isActive
                     ? 'bg-theme-subtle text-theme-main'
-                    : 'text-theme-dim hover:text-theme-main hover:bg-theme-subtle/50'
+                    : 'text-theme-dim hover:text-theme-main hover:bg-theme-subtle'
                 }`}
               >
                 {slot === 5 ? 'Now' : lbl}

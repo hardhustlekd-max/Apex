@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { SlipBet } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
+import { usePersistedState, useVisibilityPausedInterval } from '../core/workspacePersistence.js';
 import { Card, SectionHeader, EmptyState, LoadingState, Badge, Button } from './ui/index.js';
 import {
   Ticket,
@@ -26,8 +27,12 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
   const [bets, setBets] = useState<SlipBet[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(isLoadDataEnabled);
   const [isLiveSyncing, setIsLiveSyncing] = useState<boolean>(false);
-  const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'WON' | 'LOST' | 'VOID'>('ALL');
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [filterStatus, setFilterStatus] = usePersistedState<'ALL' | 'PENDING' | 'WON' | 'LOST' | 'VOID'>(
+    'bets.filterStatus',
+    'ALL'
+  );
+  const [expandedIdsList, setExpandedIdsList] = usePersistedState<string[]>('bets.expandedIds', []);
+  const expandedIds = useMemo(() => new Set(expandedIdsList), [expandedIdsList]);
   const hasLoadedOnceRef = useRef<boolean>(false);
   const isFetchingRef = useRef<boolean>(false);
 
@@ -68,23 +73,16 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
     try {
       await EngineService.deleteBet(id);
       setBets((prev) => prev.filter((b) => b.id !== id));
-      setExpandedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
+      setExpandedIdsList((prev) => prev.filter((item) => item !== id));
     } catch (err) {
       console.error('Failed to delete bet:', err);
     }
   };
 
   const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    setExpandedIdsList((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
   const filteredBets = bets.filter((b) => (filterStatus === 'ALL' ? true : b.status === filterStatus));
@@ -92,21 +90,18 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
 
   const toggleAll = () => {
     if (allExpanded) {
-      setExpandedIds((prev) => {
-        const next = new Set(prev);
-        for (const b of filteredBets) next.delete(b.id);
-        return next;
-      });
+      const visibleIds = new Set(filteredBets.map((b) => b.id));
+      setExpandedIdsList((prev) => prev.filter((id) => !visibleIds.has(id)));
     } else {
-      setExpandedIds((prev) => {
+      setExpandedIdsList((prev) => {
         const next = new Set(prev);
         for (const b of filteredBets) next.add(b.id);
-        return next;
+        return Array.from(next);
       });
     }
   };
 
-  // Smooth silent background polling every 10s only while Load Data is ON
+  // Smooth silent background polling every 10s only while Load Data is ON and tab is visible
   useEffect(() => {
     if (!isLoadDataEnabled) {
       hasLoadedOnceRef.current = false;
@@ -117,24 +112,15 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
     }
 
     void loadBets(hasLoadedOnceRef.current);
-
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void loadBets(true);
-    }, 10000);
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void loadBets(true);
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
   }, [isLoadDataEnabled, loadBets, refreshKey]);
+
+  useVisibilityPausedInterval(
+    () => {
+      void loadBets(true);
+    },
+    10000,
+    isLoadDataEnabled
+  );
 
   const stats = {
     total: bets.length,
@@ -396,7 +382,7 @@ export const BetsView: React.FC<BetsViewProps> = React.memo(({
                                 ? 'bg-emerald-500/[0.05] hover:bg-emerald-500/[0.08]'
                                 : legStatus === 'LOST'
                                 ? 'bg-rose-500/[0.05] hover:bg-rose-500/[0.08]'
-                                : 'bg-theme-subtle/50 hover:bg-theme-subtle'
+                                : 'bg-theme-card hover:bg-theme-subtle'
                             }`}
                           >
                             <div className="min-w-0 flex-1">

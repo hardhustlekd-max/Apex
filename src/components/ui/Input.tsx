@@ -44,7 +44,7 @@ export const Input: React.FC<InputProps> = ({
         <button
           type="button"
           onClick={onClear}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-[1.25rem] h-[1.25rem] text-theme-sub hover:text-theme-main hover:bg-theme-card/70 rounded-lg cursor-pointer flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-[1.25rem] h-[1.25rem] text-theme-sub hover:text-theme-main hover:bg-theme-card rounded-lg cursor-pointer flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
           aria-label="Clear input"
         >
           <X className="w-3.5 h-3.5" />

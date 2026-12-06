@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useMemo, useEffect, useRef } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { BetSelection, Fixture, LeagueGroupDTO } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
+import { usePersistedState } from '../core/workspacePersistence.js';
 import {
   isLeagueFavorited,
   toggleFavoriteLeague,
@@ -244,7 +245,7 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
         isSelected
           ? 'bg-theme-primary-subtle'
           : isLive
-          ? 'bg-rose-50/30 dark:bg-rose-950/20 hover:bg-rose-50/60 dark:hover:bg-rose-950/40'
+          ? 'bg-rose-500/[0.06] hover:bg-rose-500/[0.10]'
           : 'bg-transparent hover:bg-theme-subtle'
       }`}
     >
@@ -402,7 +403,7 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
                       ? 'bg-theme-primary text-theme-primary-text font-bold'
                       : over25 >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold hover:bg-theme-primary/20'
-                      : 'bg-theme-subtle/60 text-theme-sub font-medium hover:bg-theme-primary/15'
+                      : 'bg-theme-subtle text-theme-sub font-medium hover:bg-theme-primary/15'
                   }`}
                 >
                   {over25.toFixed(0)}
@@ -429,7 +430,7 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
                       ? 'bg-theme-primary text-theme-primary-text font-bold'
                       : under25 >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold hover:bg-theme-primary/20'
-                      : 'bg-theme-subtle/60 text-theme-sub font-medium hover:bg-theme-primary/15'
+                      : 'bg-theme-subtle text-theme-sub font-medium hover:bg-theme-primary/15'
                   }`}
                 >
                   {under25.toFixed(0)}
@@ -459,7 +460,7 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
                       ? 'bg-theme-primary text-theme-primary-text font-bold'
                       : bttsYes >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold hover:bg-theme-primary/20'
-                      : 'bg-theme-subtle/60 text-theme-sub font-medium hover:bg-theme-primary/15'
+                      : 'bg-theme-subtle text-theme-sub font-medium hover:bg-theme-primary/15'
                   }`}
                 >
                   {bttsYes.toFixed(0)}
@@ -486,7 +487,7 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
                       ? 'bg-theme-primary text-theme-primary-text font-bold'
                       : bttsNo >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold hover:bg-theme-primary/20'
-                      : 'bg-theme-subtle/60 text-theme-sub font-medium hover:bg-theme-primary/15'
+                      : 'bg-theme-subtle text-theme-sub font-medium hover:bg-theme-primary/15'
                   }`}
                 >
                   {bttsNo.toFixed(0)}
@@ -517,8 +518,8 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
                       : homeProb >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold hover:bg-theme-primary/20'
                       : homeProb >= 35
-                      ? 'bg-theme-subtle/60 text-theme-main font-medium hover:bg-theme-primary/15'
-                      : 'bg-theme-subtle/60 text-theme-sub font-normal hover:bg-theme-primary/15'
+                      ? 'bg-theme-subtle text-theme-main font-medium hover:bg-theme-primary/15'
+                      : 'bg-theme-subtle text-theme-sub font-normal hover:bg-theme-primary/15'
                   }`}
                 >
                   {homeProb.toFixed(0)}
@@ -547,7 +548,7 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
                       ? 'bg-theme-primary text-theme-primary-text font-bold'
                       : drawProb >= 35
                       ? 'bg-amber-500/12 text-theme-warning font-semibold hover:bg-theme-primary/15'
-                      : 'bg-theme-subtle/60 text-theme-sub font-normal hover:bg-theme-primary/15'
+                      : 'bg-theme-subtle text-theme-sub font-normal hover:bg-theme-primary/15'
                   }`}
                 >
                   {drawProb.toFixed(0)}
@@ -575,8 +576,8 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
                       : awayProb >= 50
                       ? 'bg-theme-primary-subtle text-theme-primary font-semibold hover:bg-theme-primary/20'
                       : awayProb >= 35
-                      ? 'bg-theme-subtle/60 text-theme-main font-medium hover:bg-theme-primary/15'
-                      : 'bg-theme-subtle/60 text-theme-sub font-normal hover:bg-theme-primary/15'
+                      ? 'bg-theme-subtle text-theme-main font-medium hover:bg-theme-primary/15'
+                      : 'bg-theme-subtle text-theme-sub font-normal hover:bg-theme-primary/15'
                   }`}
                 >
                   {awayProb.toFixed(0)}
@@ -614,12 +615,21 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
   selectedSelections = [],
 }) => {
   const listTopRef = useRef<HTMLDivElement>(null);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(10);
-  const [leagueListPage, setLeagueListPage] = useState<number>(1);
-  const [leagueListPageSize, setLeagueListPageSize] = useState<number>(10);
-  const [expandedLeagues, setExpandedLeagues] = useState<Record<string, boolean>>({});
-  const [leaguePages, setLeaguePages] = useState<Record<string, number>>({});
+  const [currentPage, setCurrentPage] = usePersistedState<number>('wireframe.currentPage', 1);
+  const [pageSize, setPageSize] = usePersistedState<number>('wireframe.pageSize', 10);
+  const [leagueListPage, setLeagueListPage] = usePersistedState<number>('wireframe.leagueListPage', 1);
+  const [leagueListPageSize, setLeagueListPageSize] = usePersistedState<number>(
+    'wireframe.leagueListPageSize',
+    10
+  );
+  const [expandedLeagues, setExpandedLeagues] = usePersistedState<Record<string, boolean>>(
+    'wireframe.expandedLeagues',
+    {}
+  );
+  const [leaguePages, setLeaguePages] = usePersistedState<Record<string, number>>(
+    'wireframe.leaguePages',
+    {}
+  );
   const favorites = useFavoriteLeagues();
 
   // Server already deduplicates and sorts fixtures by active sortBy/marketFilter
@@ -705,11 +715,29 @@ export const SimplifiedPredictionsWireframe: React.FC<SimplifiedPredictionsWiref
     [groupedByLeague]
   );
 
+  const prevWireframeDepsRef = useRef({
+    marketFilter,
+    sortBy,
+    sig: leagueGroupsSignature,
+  });
   useEffect(() => {
-    setCurrentPage(1);
-    setLeagueListPage(1);
-    setLeaguePages({});
-  }, [marketFilter, sortBy, leagueGroupsSignature]);
+    const prev = prevWireframeDepsRef.current;
+    const filterChanged = prev.marketFilter !== marketFilter || prev.sortBy !== sortBy;
+    const populatedSigChanged =
+      prev.sig !== '' && leagueGroupsSignature !== '' && prev.sig !== leagueGroupsSignature;
+
+    prevWireframeDepsRef.current = {
+      marketFilter,
+      sortBy,
+      sig: leagueGroupsSignature || prev.sig,
+    };
+
+    if (filterChanged || populatedSigChanged) {
+      setCurrentPage(1);
+      setLeagueListPage(1);
+      setLeaguePages({});
+    }
+  }, [marketFilter, sortBy, leagueGroupsSignature, setCurrentPage, setLeagueListPage, setLeaguePages]);
 
   useEffect(() => {
     setExpandedLeagues((prev) => {

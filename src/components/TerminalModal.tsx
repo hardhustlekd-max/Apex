@@ -2,6 +2,11 @@ import React, { useState, useEffect, useMemo, useRef, useDeferredValue, useCallb
 import { Terminal, RefreshCw, Trash2, Search, AlertCircle, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import { TerminalLogEntry } from '../services/loggerService.js';
 import { EngineService } from '../services/engineService.js';
+import {
+  usePersistedState,
+  useRestoredContainerScroll,
+  useVisibilityPausedInterval,
+} from '../core/workspacePersistence.js';
 import { Badge, Button, Input, Modal, Select } from './ui/index.js';
 
 interface StackFrame {
@@ -133,13 +138,14 @@ interface TerminalModalProps {
 export const TerminalModal: React.FC<TerminalModalProps> = React.memo(({ isOpen, onClose }) => {
   const [logs, setLogs] = useState<TerminalLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [selectedLevel, setSelectedLevel] = useState<string>('ALL');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedCategory, setSelectedCategory] = usePersistedState<string>('terminal.selectedCategory', 'ALL');
+  const [selectedLevel, setSelectedLevel] = usePersistedState<string>('terminal.selectedLevel', 'ALL');
+  const [searchQuery, setSearchQuery] = usePersistedState<string>('terminal.searchQuery', '');
   const deferredSearch = useDeferredValue(searchQuery);
-  const [autoScroll, setAutoScroll] = useState<boolean>(true);
+  const [autoScroll, setAutoScroll] = usePersistedState<boolean>('terminal.autoScroll', true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const logsSigRef = useRef<string>('');
+  useRestoredContainerScroll('terminalBody', scrollRef, isOpen && !autoScroll);
 
   const fetchLogs = useCallback(async (silent = false) => {
     try {
@@ -161,12 +167,15 @@ export const TerminalModal: React.FC<TerminalModalProps> = React.memo(({ isOpen,
   useEffect(() => {
     if (!isOpen) return;
     void fetchLogs(false);
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void fetchLogs(true);
-    }, 3000);
-    return () => clearInterval(interval);
   }, [isOpen, fetchLogs]);
+
+  useVisibilityPausedInterval(
+    () => {
+      void fetchLogs(true);
+    },
+    3000,
+    isOpen
+  );
 
   useEffect(() => {
     if (isOpen && autoScroll && scrollRef.current) {

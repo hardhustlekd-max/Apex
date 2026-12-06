@@ -27,42 +27,42 @@ interface LogoPalette {
 export const LOGO_PALETTES: Record<AppLogoVariant, Record<ThemeMode, LogoPalette>> = {
   'opta-emerald': {
     dark: {
-      primary: '#ffffff',
+      primary: '#f7faf8',
       accent: '#00dc82',
     },
     light: {
-      primary: '#064e3b',
-      accent: '#059669',
+      primary: '#0a1712',
+      accent: '#046c4e',
     },
   },
   'champions-crimson': {
     dark: {
-      primary: '#ffffff',
-      accent: '#ff234b',
+      primary: '#f8fafc',
+      accent: '#ff4d6d',
     },
     light: {
-      primary: '#171f54',
-      accent: '#e11d48',
+      primary: '#0f172a',
+      accent: '#be123c',
     },
   },
   'ballon-gold': {
     dark: {
-      primary: '#ffffff',
+      primary: '#fafaf9',
       accent: '#facc15',
     },
     light: {
-      primary: '#29200a',
-      accent: '#d97706',
+      primary: '#15120b',
+      accent: '#9a4d09',
     },
   },
   'volt-lime': {
     dark: {
-      primary: '#ffffff',
+      primary: '#f9faf8',
       accent: '#ccff00',
     },
     light: {
-      primary: '#1a2e05',
-      accent: '#65a30d',
+      primary: '#13170e',
+      accent: '#3f6212',
     },
   },
 };

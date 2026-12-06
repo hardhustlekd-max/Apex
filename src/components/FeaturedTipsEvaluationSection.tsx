@@ -541,7 +541,7 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
                   </button>
 
                   {isExpanded && (
-                    <div className="bg-theme-subtle/40 border-t border-theme-subdued px-3.5 py-2.5 overflow-x-auto">
+                    <div className="bg-theme-subtle border-t border-theme-subdued px-3.5 py-2.5 overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs tabular-nums">
                         <thead className="text-2xs font-semibold uppercase tracking-wide text-theme-sub border-b border-theme-subdued">
                           <tr>

@@ -3,6 +3,7 @@ import { Trophy, Search } from 'lucide-react';
 import { LeagueStandingGroup, LeagueStandingTable, StandingsCatalogItem } from '../core/types.js';
 import { teamMatchScore } from '../core/feedParser.js';
 import { EngineService } from '../services/engineService.js';
+import { usePersistedState } from '../core/workspacePersistence.js';
 import {
   isLeagueFavorited,
   toggleFavoriteLeague,
@@ -95,10 +96,13 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
   const [catalog, setCatalog] = useState<StandingsCatalogItem[]>([]);
   const [syncedCount, setSyncedCount] = useState<number>(0);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(!compact && isLoadDataEnabled);
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = usePersistedState<string>('standings.searchQuery', '');
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
-  const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilter>('SYNCED');
+  const [selectedCountry, setSelectedCountry] = usePersistedState<string>('standings.selectedCountry', 'ALL');
+  const [availabilityFilter, setAvailabilityFilter] = usePersistedState<AvailabilityFilter>(
+    'standings.availabilityFilter',
+    'SYNCED'
+  );
 
   // Active table state
   const [fetchedStandingsData, setFetchedStandingsData] = useState<LeagueStandingTable | null>(null);
@@ -362,7 +366,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
               return (
                 <tr
                   key={`${group.name}-${row.rank}-${row.teamName}`}
-                  className={`h-[1.8125rem] transition-colors duration-150 hover:bg-theme-subtle/75 ${
+                  className={`h-[1.8125rem] transition-colors duration-150 hover:bg-theme-subtle ${
                     highlightRole === 'HOME'
                       ? 'bg-theme-primary-subtle text-theme-main font-semibold'
                       : highlightRole === 'AWAY'
@@ -636,7 +640,7 @@ export const LeagueStandings: React.FC<LeagueStandingsProps> = React.memo(({
                     className={`w-full px-2.5 py-2 flex items-center gap-1.5 transition-colors ${
                       isSelected
                         ? 'bg-theme-primary-subtle'
-                        : 'hover:bg-theme-subtle/75'
+                        : 'hover:bg-theme-subtle'
                     }`}
                   >
                     <FavoriteStarButton

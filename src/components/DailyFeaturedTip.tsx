@@ -18,6 +18,7 @@ import {
 } from '../core/types.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
 import { EngineService } from '../services/engineService.js';
+import { usePersistedState } from '../core/workspacePersistence.js';
 import {
   isLeagueFavorited,
   toggleFavoriteLeague,
@@ -114,12 +115,21 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
   const [batchDate, setBatchDate] = useState<string>('');
   const [comboMarketsByFixture, setComboMarketsByFixture] = useState<Record<string, FeaturedTipComboOptionDTO[]>>({});
   const [loadingCombosForFixture, setLoadingCombosForFixture] = useState<Record<string, boolean>>({});
-  const [expandedTipKeys, setExpandedTipKeys] = useState<Record<string, boolean>>({});
-  const [comboSubFilters, setComboSubFilters] = useState<Record<string, ComboSubFilter>>({});
+  const [expandedTipKeys, setExpandedTipKeys] = usePersistedState<Record<string, boolean>>(
+    'featured.expandedTipKeys',
+    {}
+  );
+  const [comboSubFilters, setComboSubFilters] = usePersistedState<Record<string, ComboSubFilter>>(
+    'featured.comboSubFilters',
+    {}
+  );
   const [isLoading, setIsLoading] = useState<boolean>(isLoadDataEnabled);
-  const [marketFilter, setMarketFilter] = useState<FeaturedMarketCategory>('ALL');
-  const [activeTierFilter, setActiveTierFilter] = useState<'ALL' | AccumulatorTier>('ALL');
-  const [favoritesOnly, setFavoritesOnly] = useState<boolean>(false);
+  const [marketFilter, setMarketFilter] = usePersistedState<FeaturedMarketCategory>('featured.marketFilter', 'ALL');
+  const [activeTierFilter, setActiveTierFilter] = usePersistedState<'ALL' | AccumulatorTier>(
+    'featured.activeTierFilter',
+    'ALL'
+  );
+  const [favoritesOnly, setFavoritesOnly] = usePersistedState<boolean>('featured.favoritesOnly', false);
   const favorites = useFavoriteLeagues();
   const hasLoadedRef = useRef<boolean>(false);
 
@@ -430,7 +440,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                   key={acc.id}
                   className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-colors duration-150 ${
                     !acc.available
-                      ? 'bg-theme-subtle/40 border-theme-subdued opacity-80'
+                      ? 'bg-theme-subtle border-theme-subdued'
                       : isTierFiltering
                       ? 'bg-theme-card-elevated border-theme-primary'
                       : 'bg-theme-card border-theme-subdued hover:bg-theme-card-elevated'
@@ -900,7 +910,7 @@ export const DailyFeaturedTip: React.FC<DailyFeaturedTipProps> = React.memo(({
                     id={accordionId}
                     data-open={isExpanded ? 'true' : 'false'}
                     aria-hidden={!isExpanded}
-                    className="accordion-grid bg-theme-subtle/40"
+                    className="accordion-grid bg-theme-subtle"
                   >
                     <div className="accordion-inner">
                       <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 flex-wrap">

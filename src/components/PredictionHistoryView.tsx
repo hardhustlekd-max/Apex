@@ -1,6 +1,7 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Fixture, LeagueRuleProfile, LeagueRuleTier, MarketOption, ScrapedMarketOdds } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
+import { usePersistedState } from '../core/workspacePersistence.js';
 import {
   CheckCircle2,
   XCircle,
@@ -620,7 +621,7 @@ const HistoryMatchRow: React.FC<HistoryMatchRowProps> = React.memo(({
                   className={`px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between gap-2 ${
                     isSelectedPick
                       ? 'bg-theme-card ring-1 ring-theme-accent'
-                      : 'bg-theme-card/85'
+                      : 'bg-theme-card border border-theme-subdued'
                   }`}
                 >
                   <div className="min-w-0 flex items-center gap-1.5">
@@ -718,34 +719,49 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   const [isSyncingHistory, setIsSyncingHistory] = useState<boolean>(false);
 
   // Redesigned Top Filter States (All Markets + Combos + League + Search + Date + Prob + Outcome + Sort)
-  const [marketCategory, setMarketCategory] = useState<HistoryMarketCategory>('ALL');
-  const [specificMarket, setSpecificMarket] = useState<string>('AUTO');
-  const [selectedLeague, setSelectedLeague] = useState<string>('ALL');
+  const [marketCategory, setMarketCategory] = usePersistedState<HistoryMarketCategory>(
+    'history.marketCategory',
+    'ALL'
+  );
+  const [specificMarket, setSpecificMarket] = usePersistedState<string>('history.specificMarket', 'AUTO');
+  const [selectedLeague, setSelectedLeague] = usePersistedState<string>('history.selectedLeague', 'ALL');
   const favorites = useFavoriteLeagues();
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [dateFilter, setDateFilter] = useState<string>('ALL');
-  const [probFilter, setProbFilter] = useState<string>('ALL');
-  const [outcomeFilter, setOutcomeFilter] = useState<EvaluationOutcomeFilter>('ALL');
-  const [sortMode, setSortMode] = useState<HistorySortMode>('DATE_DESC');
-  const [isFiltersExpanded, setIsFiltersExpanded] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = usePersistedState<string>('history.searchQuery', '');
+  const [dateFilter, setDateFilter] = usePersistedState<string>('history.dateFilter', 'ALL');
+  const [probFilter, setProbFilter] = usePersistedState<string>('history.probFilter', 'ALL');
+  const [outcomeFilter, setOutcomeFilter] = usePersistedState<EvaluationOutcomeFilter>(
+    'history.outcomeFilter',
+    'ALL'
+  );
+  const [sortMode, setSortMode] = usePersistedState<HistorySortMode>('history.sortMode', 'DATE_DESC');
+  const [isFiltersExpanded, setIsFiltersExpanded] = usePersistedState<boolean>(
+    'history.isFiltersExpanded',
+    false
+  );
 
   // Bottom Pagination & Expanded Match Audit States
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(25);
-  const [expandedRowKeys, setExpandedRowKeys] = useState<Record<string, boolean>>({});
+  const [currentPage, setCurrentPage] = usePersistedState<number>('history.currentPage', 1);
+  const [pageSize, setPageSize] = usePersistedState<number>('history.pageSize', 25);
+  const [expandedRowKeys, setExpandedRowKeys] = usePersistedState<Record<string, boolean>>(
+    'history.expandedRowKeys',
+    {}
+  );
 
   // Import & Evaluation States
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importedEvaluation, setImportedEvaluation] = useState<ImportedEvaluationData | null>(null);
-  const [evalSection, setEvalSection] = useState<'ALL_MATCHES' | 'FEATURED_TIPS'>('ALL_MATCHES');
+  const [evalSection, setEvalSection] = usePersistedState<'ALL_MATCHES' | 'FEATURED_TIPS'>(
+    'history.evalSection',
+    'ALL_MATCHES'
+  );
 
   // Export Menu States
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [exportScope, setExportScope] = useState<'filtered' | 'all'>('filtered');
+  const [exportScope, setExportScope] = usePersistedState<'filtered' | 'all'>('history.exportScope', 'filtered');
   const [calibrationTelemetry, setCalibrationTelemetry] = useState<{
     settledCount: number;
     overallHitRate: number;
@@ -775,12 +791,18 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
     baselineEce: number;
     ruleEce: number;
   } | null>(null);
-  const [showLeagueRulesPanel, setShowLeagueRulesPanel] = useState<boolean>(false);
-  const [leagueRuleSearch, setLeagueRuleSearch] = useState<string>('');
-  const [leagueRuleTierFilter, setLeagueRuleTierFilter] = useState<'ALL' | LeagueRuleTier>('ALL');
-  const [leagueRuleSortBy, setLeagueRuleSortBy] = useState<
+  const [showLeagueRulesPanel, setShowLeagueRulesPanel] = usePersistedState<boolean>(
+    'history.showLeagueRulesPanel',
+    false
+  );
+  const [leagueRuleSearch, setLeagueRuleSearch] = usePersistedState<string>('history.leagueRuleSearch', '');
+  const [leagueRuleTierFilter, setLeagueRuleTierFilter] = usePersistedState<'ALL' | LeagueRuleTier>(
+    'history.leagueRuleTierFilter',
+    'ALL'
+  );
+  const [leagueRuleSortBy, setLeagueRuleSortBy] = usePersistedState<
     'SAMPLES_DESC' | 'HIT_DESC' | 'PENALTY_DESC' | 'GOAL_SCALE_ASC' | 'LEAGUE_ASC'
-  >('SAMPLES_DESC');
+  >('history.leagueRuleSortBy', 'SAMPLES_DESC');
   const [isRecomputingRules, setIsRecomputingRules] = useState<boolean>(false);
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const deferredLeagueRuleSearch = useDeferredValue(leagueRuleSearch);
@@ -936,8 +958,13 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
     }
   };
 
-  // Reset pagination to page 1 when filters, sort, or mode change
+  // Reset pagination to page 1 only when user actively changes filters/sort/mode (preserve restored page on mount)
+  const hasMountedHistoryFilterRef = useRef<boolean>(false);
   useEffect(() => {
+    if (!hasMountedHistoryFilterRef.current) {
+      hasMountedHistoryFilterRef.current = true;
+      return;
+    }
     setCurrentPage(1);
   }, [
     marketCategory,
@@ -950,6 +977,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
     sortMode,
     importedEvaluation,
     pageSize,
+    setCurrentPage,
   ]);
 
   const handleSyncHistoryScraper = async () => {
@@ -1852,7 +1880,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
           className={`w-full min-h-[2.5rem] flex items-center justify-between gap-2 px-3 sm:px-3.5 py-2 select-none transition-colors ${
             isFiltersExpanded
               ? 'bg-theme-card-elevated border-b border-theme-subdued'
-              : 'bg-transparent hover:bg-theme-subtle/40'
+              : 'bg-transparent hover:bg-theme-subtle'
           }`}
         >
           <button
@@ -2632,7 +2660,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
                             return (
                               <tr
                                 key={`${rule.league_id}__${rule.league_name}`}
-                                className="hover:bg-theme-subtle/50 transition-colors"
+                                className="hover:bg-theme-subtle transition-colors"
                                 title={rule.rule_notes?.join(' · ') || badge.title}
                               >
                                 <td className="py-2 px-3 min-w-[10rem]">

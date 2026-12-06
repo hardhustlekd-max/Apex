@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { Settings, Search, X, CornerDownLeft, Loader2 } from 'lucide-react';
 import { AppLogo, TeamAvatar } from './ui/index.js';
+import { PWAInstallButton } from './PWAInstallButton.js';
 import { Fixture, TeamSuggestionDTO, cleanFixtureId } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import { EngineService } from '../services/engineService.js';
@@ -538,7 +539,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
               {/* Subtle Keyboard Hint Footer (Desktop) */}
               {suggestions.length > 0 && (
-                <div className="hidden sm:flex items-center justify-between px-3 py-1.5 border-t border-theme-subdued bg-theme-subtle/70 text-2xs text-theme-dim">
+                <div className="hidden sm:flex items-center justify-between px-3 py-1.5 border-t border-theme-subdued bg-theme-subtle text-2xs text-theme-dim">
                   <span>↑↓ Navigate · ↵ Select team · Esc Close</span>
                   <button
                     type="button"
@@ -553,11 +554,12 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           )}
         </div>
 
-        {/* Zone 3: Primary Action (Settings) */}
+        {/* Zone 3: Primary Action (PWA Install & Settings) */}
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="text-xs font-medium text-theme-sub hidden md:inline truncate max-w-[7.5rem]">
             {TAB_TITLES[activeTab]}
           </span>
+          <PWAInstallButton compact />
           <button
             id="open-settings-modal-btn"
             type="button"

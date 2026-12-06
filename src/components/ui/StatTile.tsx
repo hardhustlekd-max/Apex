@@ -32,7 +32,7 @@ const ICON_TONE_MAP = {
 const SURFACE_MAP = {
   card: 'bg-theme-card glass-surface border border-theme-subdued',
   elevated: 'bg-theme-card-elevated glass-surface border border-theme-subdued',
-  subtle: 'bg-theme-subtle/70 border border-theme-subdued',
+  subtle: 'bg-theme-subtle border border-theme-subdued',
   flat: 'bg-transparent',
 };
 
