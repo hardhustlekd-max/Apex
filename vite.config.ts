@@ -108,10 +108,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
-          navigateFallback: 'index.html',
-          navigateFallbackAllowlist: [/^\/$/],
+          enabled: false,
         },
       }),
     ],
@@ -119,9 +116,11 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
-      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+      dedupe: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
     },
     optimizeDeps: {
+      entries: ['index.html', 'src/main.tsx', 'src/App.tsx'],
+      holdUntilCrawlEnd: true,
       include: [
         'react',
         'react-dom',
@@ -133,6 +132,7 @@ export default defineConfig(() => {
         'html-to-image',
         'better-auth/client',
         'better-auth/client/plugins',
+        'workbox-window',
       ],
     },
     build: {

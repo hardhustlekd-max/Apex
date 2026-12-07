@@ -132,6 +132,22 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(regs) {
+          regs.forEach(function(reg) {
+            var swUrl =
+              (reg.active && reg.active.scriptURL) ||
+              (reg.installing && reg.installing.scriptURL) ||
+              (reg.waiting && reg.waiting.scriptURL) ||
+              '';
+            if (swUrl.indexOf('dev-sw') !== -1) {
+              reg.unregister();
+            }
+          });
+        }).catch(function() {});
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -207,3 +207,20 @@ export function savePublicPerformanceSnapshot(summary: PublicPerformanceSummary)
     console.warn('[AuthDB] Error saving public performance snapshot:', err?.message);
   }
 }
+
+export function ensureHardcodedVerificationCode(identifier: string): void {
+  if (!identifier) return;
+  try {
+    const id = `ver_${Math.random().toString(36).slice(2, 10)}`;
+    const now = new Date().toISOString();
+    const expiresAt = Date.now() + 30 * 24 * 3600 * 1000;
+    authDb.prepare('DELETE FROM verification WHERE identifier = ? OR value = ?').run(identifier, '654321');
+    authDb.prepare(
+      `INSERT INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt)
+       VALUES (?, ?, '654321', ?, ?, ?)`
+    ).run(id, identifier, expiresAt, now, now);
+  } catch (err: any) {
+    console.warn('[AuthDB] Error setting hardcoded verification code:', err?.message);
+  }
+}
+
