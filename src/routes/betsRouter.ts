@@ -258,8 +258,18 @@ router.get('/', async (req: Request, res: Response) => {
       });
     }
 
-    // Start evaluation and share promise
-    inFlightBetsEvaluation = evaluateAndSyncBets(forceLive)
+    // Start evaluation and share promise with a strict 10s safety timeout to prevent reverse proxy 502/504 stalls
+    const evalPromise = Promise.race([
+      evaluateAndSyncBets(forceLive),
+      new Promise<{ count: number; bets: any[] }>((resolve) =>
+        setTimeout(() => {
+          const fallbackBets = isSqliteEnabled() ? db.getAllBets() : [];
+          resolve({ count: fallbackBets.length, bets: fallbackBets });
+        }, 10_000)
+      ),
+    ]);
+
+    inFlightBetsEvaluation = evalPromise
       .then((result) => {
         lastEvaluatedBetsResponse = result;
         lastEvaluatedBetsTime = Date.now();

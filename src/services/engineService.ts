@@ -107,107 +107,137 @@ export class EngineService {
     }
 
     const fetchPromise = (async () => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 75000);
-      try {
-        const fetchHeaders: Record<string, string> = {
-          'Accept': 'application/json',
-        };
-        if (options?.headers) {
-          if (options.headers instanceof Headers) {
-            options.headers.forEach((v, k) => { fetchHeaders[k] = v; });
-          } else if (Array.isArray(options.headers)) {
-            options.headers.forEach(([k, v]) => { fetchHeaders[k] = v; });
-          } else {
-            Object.assign(fetchHeaders, options.headers);
+      const maxRetries = isGet ? 2 : 0;
+      let attempt = 0;
+
+      while (attempt <= maxRetries) {
+        attempt++;
+        const controller = new AbortController();
+        const timeoutMs = isGet ? 25000 : 75000;
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+        try {
+          const fetchHeaders: Record<string, string> = {
+            'Accept': 'application/json',
+          };
+          if (options?.headers) {
+            if (options.headers instanceof Headers) {
+              options.headers.forEach((v, k) => { fetchHeaders[k] = v; });
+            } else if (Array.isArray(options.headers)) {
+              options.headers.forEach(([k, v]) => { fetchHeaders[k] = v; });
+            } else {
+              Object.assign(fetchHeaders, options.headers);
+            }
           }
-        }
 
-        const res = await fetch(url, {
-          cache: options?.cache ?? 'default',
-          ...options,
-          headers: fetchHeaders,
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-
-      const contentType = res.headers.get('content-type') || '';
-
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        const isHtml = contentType.includes('text/html') || errText.trim().startsWith('<');
-        let parsedErrorJson: any = null;
-        if (!isHtml && contentType.includes('application/json') && errText) {
-          try {
-            parsedErrorJson = JSON.parse(errText);
-          } catch {}
-        }
-        const isExpectedGateBlock =
-          res.status === 409 && Boolean(parsedErrorJson?.sqliteBlocked || parsedErrorJson?.scrapingBlocked);
-        if (!isExpectedGateBlock) {
-          loggerService.addLog({
-            level: res.status >= 500 ? 'ERROR' : 'WARN',
-            category: 'DATA_FETCH',
-            source: 'EngineService',
-            message: `Data fetch HTTP ${res.status} on ${url}`,
-            details: {
-              url,
-              status: res.status,
-              statusText: res.statusText,
-              response: isHtml ? errText.slice(0, 150) : errText,
-            },
+          const res = await fetch(url, {
+            cache: options?.cache ?? 'default',
+            ...options,
+            headers: fetchHeaders,
+            signal: controller.signal,
           });
+          clearTimeout(timeoutId);
+
+          const contentType = res.headers.get('content-type') || '';
+
+          // If upstream proxy returns transient 502/503/504 while server is starting/restarting, retry
+          const isProxyTransient = res.status === 502 || res.status === 503 || res.status === 504;
+          if (isProxyTransient && attempt <= maxRetries && isGet) {
+            await new Promise((resolve) => setTimeout(resolve, attempt * 600));
+            continue;
+          }
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            const isHtml = contentType.includes('text/html') || errText.trim().startsWith('<');
+            let parsedErrorJson: any = null;
+            if (!isHtml && contentType.includes('application/json') && errText) {
+              try {
+                parsedErrorJson = JSON.parse(errText);
+              } catch {}
+            }
+            const isExpectedGateBlock =
+              res.status === 409 && Boolean(parsedErrorJson?.sqliteBlocked || parsedErrorJson?.scrapingBlocked);
+
+            // Avoid logging errors when polling the logs endpoint itself to prevent recursive log flooding
+            const isLogsQuery = url.includes('/api/logs');
+            const isGatewayError =
+              isProxyTransient ||
+              errText.includes('Application failed to respond') ||
+              errText.includes('Bad Gateway');
+
+            if (!isExpectedGateBlock && !isLogsQuery) {
+              loggerService.addLog({
+                level: isGatewayError ? 'WARN' : (res.status >= 500 ? 'ERROR' : 'WARN'),
+                category: 'DATA_FETCH',
+                source: 'EngineService',
+                message: isGatewayError
+                  ? `Server temporarily reconnecting (${res.status} on ${url})`
+                  : `Data fetch HTTP ${res.status} on ${url}`,
+                details: {
+                  url,
+                  status: res.status,
+                  statusText: res.statusText,
+                  response: isHtml ? errText.slice(0, 150) : errText,
+                },
+              });
+            }
+            if (parsedErrorJson && typeof parsedErrorJson === 'object') {
+              return { ...parsedErrorJson, success: false, httpStatus: res.status };
+            }
+            return null;
+          }
+
+          const text = await res.text();
+          if (!text || text.trim() === '') {
+            return null;
+          }
+
+          if (contentType.includes('text/html') || text.trim().startsWith('<')) {
+            if (attempt <= maxRetries && isGet) {
+              await new Promise((resolve) => setTimeout(resolve, 500));
+              continue;
+            }
+            return null;
+          }
+
+          try {
+            return JSON.parse(text);
+          } catch (jsonErr: any) {
+            loggerService.addLog({
+              level: 'WARN',
+              category: 'DATA_FETCH',
+              source: 'EngineService',
+              message: `JSON parse notice on ${url}: ${jsonErr.message}`,
+              details: { url, error: jsonErr.message, snippet: text.slice(0, 200) },
+            });
+            return null;
+          }
+        } catch (err: any) {
+          clearTimeout(timeoutId);
+          const errObj = err instanceof Error ? err : new Error(String(err));
+          const isAbort = errObj.name === 'AbortError' || errObj.message.toLowerCase().includes('abort');
+
+          // Transient network hiccup during server restart: retry
+          if (!isAbort && attempt <= maxRetries && isGet) {
+            await new Promise((resolve) => setTimeout(resolve, attempt * 600));
+            continue;
+          }
+
+          if (!isAbort && !url.includes('/api/logs')) {
+            loggerService.addLog({
+              level: 'WARN',
+              category: 'DATA_FETCH',
+              source: 'EngineService',
+              message: `Network fetch note on ${url}: ${errObj.message}`,
+              details: { url, error: errObj.message },
+            });
+          }
+          return null;
         }
-        if (parsedErrorJson && typeof parsedErrorJson === 'object') {
-          return { ...parsedErrorJson, success: false, httpStatus: res.status };
-        }
-        return null;
-      }
-
-      const text = await res.text();
-      if (!text || text.trim() === '') {
-        return null;
-      }
-
-      if (contentType.includes('text/html') || text.trim().startsWith('<')) {
-        loggerService.addLog({
-          level: 'WARN',
-          category: 'DATA_FETCH',
-          source: 'EngineService',
-          message: `Server returned HTML response on ${url} (server booting or route fallback)`,
-          details: { url, snippet: text.slice(0, 150) },
-        });
-        return null;
-      }
-
-      try {
-        return JSON.parse(text);
-      } catch (jsonErr: any) {
-        loggerService.addLog({
-          level: 'ERROR',
-          category: 'DATA_FETCH',
-          source: 'EngineService',
-          message: `JSON parse error on ${url}: ${jsonErr.message}`,
-          details: { url, error: jsonErr.message, snippet: text.slice(0, 200) },
-        });
-        return null;
-      }
-    } catch (err: any) {
-      clearTimeout(timeoutId);
-      const errObj = err instanceof Error ? err : new Error(String(err));
-      const isAbort = errObj.name === 'AbortError' || errObj.message.toLowerCase().includes('abort');
-      if (!isAbort) {
-        loggerService.addLog({
-          level: 'WARN',
-          category: 'DATA_FETCH',
-          source: 'EngineService',
-          message: `Network fetch retry/fallback on ${url}: ${errObj.message}`,
-          details: { url, error: errObj.message },
-        });
       }
       return null;
-    }
-  })();
+    })();
 
   if (canDeduplicate) {
     this.inFlightGetRequests.set(url, fetchPromise);

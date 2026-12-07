@@ -291,7 +291,13 @@ export default function App() {
       combined.includes('/@vite/client') ||
       combined.includes('websocket closed without opened') ||
       combined.includes('failed to connect to websocket') ||
-      (combined.includes('websocket') && combined.includes('vite'))
+      (combined.includes('websocket') && combined.includes('vite')) ||
+      combined.includes('application failed to respond') ||
+      combined.includes('bad gateway') ||
+      combined.includes('data fetch http 502') ||
+      combined.includes('data fetch http 503') ||
+      combined.includes('data fetch http 504') ||
+      combined.includes('server temporarily reconnecting')
     );
   }, []);
 

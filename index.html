@@ -30,22 +30,129 @@
       crossorigin="anonymous"
     />
 
-    <!-- Filter harmless Vite HMR WebSocket connection notices when HMR is disabled in cloud iframe environment -->
+    <!-- Neutralize Vite HMR WebSocket connection errors in cloud dev iframe where HMR is disabled -->
     <script>
       (function() {
+        if (typeof window === 'undefined') return;
+
+        function isHmrError(msg, src) {
+          var str = (String(msg || '') + ' ' + String(src || '')).toLowerCase();
+          return (
+            str.indexOf('websocket closed without opened') !== -1 ||
+            str.indexOf('vite:ws') !== -1 ||
+            str.indexOf('vite-hmr') !== -1 ||
+            str.indexOf('/@vite/client') !== -1 ||
+            (str.indexOf('[vite]') !== -1 && str.indexOf('websocket') !== -1)
+          );
+        }
+
+        // 1. Intercept uncaught window errors & promise rejections during early capture phase
+        window.addEventListener('error', function(event) {
+          var msg = (event && (event.message || (event.error && event.error.message))) || '';
+          var src = (event && (event.filename || (event.error && event.error.stack))) || '';
+          if (isHmrError(msg, src)) {
+            if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+            if (event.preventDefault) event.preventDefault();
+            return true;
+          }
+        }, true);
+
+        window.addEventListener('unhandledrejection', function(event) {
+          var reason = event && event.reason;
+          var msg = (reason && (reason.message || String(reason))) || '';
+          var src = (reason && reason.stack) || '';
+          if (isHmrError(msg, src)) {
+            if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+            if (event.preventDefault) event.preventDefault();
+            return true;
+          }
+        }, true);
+
+        // 2. Filter harmless Vite HMR WebSocket connection notices from console.error/warn
         var origConsoleError = console.error;
         console.error = function() {
           var args = Array.prototype.slice.call(arguments);
-          var first = args[0] ? String(args[0]) : '';
-          var full = args.map(function(a) { return String(a || ''); }).join(' ');
-          if (
-            (first.indexOf('[vite]') !== -1 || full.indexOf('[vite]') !== -1) &&
-            (full.indexOf('WebSocket') !== -1 || full.indexOf('websocket') !== -1)
-          ) {
-            return;
-          }
+          var full = args.map(function(a) { return String((a && a.message) || a || ''); }).join(' ');
+          if (isHmrError(full, '')) return;
           return origConsoleError.apply(console, arguments);
         };
+
+        var origConsoleWarn = console.warn;
+        console.warn = function() {
+          var args = Array.prototype.slice.call(arguments);
+          var full = args.map(function(a) { return String((a && a.message) || a || ''); }).join(' ');
+          if (isHmrError(full, '')) return;
+          return origConsoleWarn.apply(console, arguments);
+        };
+
+        // 3. Stub WebSocket when requested by Vite HMR client to prevent connection failures
+        var OrigWebSocket = window.WebSocket;
+        if (!OrigWebSocket) return;
+
+        function FakeHmrWebSocket(url, protocols) {
+          var isHmr = false;
+          try {
+            if (protocols === 'vite-hmr' || (Array.isArray(protocols) && protocols.indexOf('vite-hmr') !== -1)) {
+              isHmr = true;
+            }
+            var strUrl = String(url || '');
+            if (strUrl.indexOf('token=') !== -1 && (strUrl.indexOf('ws://') === 0 || strUrl.indexOf('wss://') === 0)) {
+              isHmr = true;
+            }
+          } catch (e) {}
+
+          if (!isHmr) {
+            return new OrigWebSocket(url, protocols);
+          }
+
+          var self = this;
+          var listeners = {};
+          self.url = String(url);
+          self.protocol = 'vite-hmr';
+          self.readyState = 1; // OPEN
+          self.binaryType = 'blob';
+          self.bufferedAmount = 0;
+          self.extensions = '';
+
+          self.addEventListener = function(type, listener) {
+            if (!listeners[type]) listeners[type] = [];
+            listeners[type].push(listener);
+            if (type === 'open') {
+              setTimeout(function() {
+                try {
+                  listener({ type: 'open', target: self });
+                } catch (e) {}
+              }, 0);
+            }
+          };
+
+          self.removeEventListener = function(type, listener) {
+            if (!listeners[type]) return;
+            var idx = listeners[type].indexOf(listener);
+            if (idx !== -1) listeners[type].splice(idx, 1);
+          };
+
+          self.send = function() {};
+          self.close = function() {
+            self.readyState = 3; // CLOSED
+          };
+
+          setTimeout(function() {
+            if (typeof self.onopen === 'function') {
+              try {
+                self.onopen({ type: 'open', target: self });
+              } catch (e) {}
+            }
+          }, 0);
+        }
+
+        FakeHmrWebSocket.prototype = OrigWebSocket.prototype;
+        FakeHmrWebSocket.CONNECTING = 0;
+        FakeHmrWebSocket.OPEN = 1;
+        FakeHmrWebSocket.CLOSING = 2;
+        FakeHmrWebSocket.CLOSED = 3;
+
+        window.WebSocket = FakeHmrWebSocket;
       })();
     </script>
 

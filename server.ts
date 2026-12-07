@@ -23,23 +23,38 @@ async function startServer() {
   const parsedPort = Number.parseInt(process.env.PORT ?? '', 10);
   const PORT = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
 
-  // Restore persisted Load Data & scraping gate state only if previously switched on manually
-  const restored = restoreLoadDataGateIfPersisted();
-  if (restored.enabled) {
-    await db.init().catch(() => {});
-    await predictionsDb.init().catch(() => {});
-    // Defer bootstrap calibration to prevent event loop blocking during server startup
-    setTimeout(() => {
-      ServerEngine.scheduleCalibrationBootstrapIfNeeded();
-    }, 4000);
-    console.log(
-      `[SQLite] Restored persisted Load Data state (sqlite=${restored.sqliteGate.enabled}, scraping=${restored.scrapingGate.enabled}).`
-    );
-  } else {
-    const gate = getSqliteGateState();
-    console.log(
-      `[SQLite] Startup initialization blocked (enabled=${gate.enabled}, dbExists=${gate.dbExists}). Waiting for manual switch.`
-    );
+  // Bind and listen on PORT immediately so reverse proxies (Cloud Run, Railway, Envoy)
+  // receive immediate TCP connections rather than ECONNREFUSED 502 Bad Gateway while subsystems initialize
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Football Prediction Engine server running on http://0.0.0.0:${PORT}`);
+  });
+
+  // Prevent 502 Bad Gateway races behind Railway / Envoy load balancers (60s proxy keep-alive)
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.requestTimeout = 60000;
+
+  // Asynchronously restore persisted Load Data & scraping gate state without delaying port listening
+  try {
+    const restored = restoreLoadDataGateIfPersisted();
+    if (restored.enabled) {
+      await db.init().catch(() => {});
+      await predictionsDb.init().catch(() => {});
+      // Defer bootstrap calibration to prevent event loop blocking during server startup
+      setTimeout(() => {
+        ServerEngine.scheduleCalibrationBootstrapIfNeeded();
+      }, 4000);
+      console.log(
+        `[SQLite] Restored persisted Load Data state (sqlite=${restored.sqliteGate.enabled}, scraping=${restored.scrapingGate.enabled}).`
+      );
+    } else {
+      const gate = getSqliteGateState();
+      console.log(
+        `[SQLite] Startup initialization blocked (enabled=${gate.enabled}, dbExists=${gate.dbExists}). Waiting for manual switch.`
+      );
+    }
+  } catch (err: any) {
+    console.warn('[Server] Gate restore notice:', err?.message || err);
   }
 
   const distPath = path.join(process.cwd(), 'dist');
@@ -82,15 +97,6 @@ async function startServer() {
       res.sendFile(distIndexPath);
     });
   }
-
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Football Prediction Engine server running on http://0.0.0.0:${PORT}`);
-  });
-
-  // Prevent 502 Bad Gateway races behind Railway / Envoy load balancers (60s proxy keep-alive)
-  server.keepAliveTimeout = 65000;
-  server.headersTimeout = 66000;
-  server.requestTimeout = 60000;
 }
 
 startServer().catch((err) => {

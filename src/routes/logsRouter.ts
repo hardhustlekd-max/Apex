@@ -34,7 +34,11 @@ logsRouter.post('/', (req, res) => {
     if (
       combined.includes('/@vite/client') ||
       combined.includes('websocket closed without opened') ||
-      combined.includes('failed to connect to websocket')
+      combined.includes('failed to connect to websocket') ||
+      combined.includes('application failed to respond') ||
+      combined.includes('data fetch http 502') ||
+      combined.includes('data fetch http 503') ||
+      combined.includes('data fetch http 504')
     ) {
       return res.json({ success: true, ignored: true });
     }
