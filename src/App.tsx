@@ -14,6 +14,9 @@ import { BottomNavDock } from './components/BottomNavDock.js';
 import { SyncLockOverlay } from './components/SyncLockOverlay.js';
 import { BetsView } from './components/BetsView.js';
 import { BetSlipDrawer } from './components/BetSlipDrawer.js';
+import { PublicLandingPage } from './components/PublicLandingPage.js';
+import { AccountManagementModal } from './components/AccountManagementModal.js';
+import { clearInMemoryAuthToken, useAuthSession } from './lib/authClient.js';
 import { LoadDataOverlayCard, SavedOverlayToast, Toast } from './components/ui/index.js';
 import {
   Fixture,
@@ -56,7 +59,14 @@ import {
 } from './core/favoriteLeagues.js';
 
 export default function App() {
+  const { data: sessionData, isPending: isAuthPending, refetch: refetchSession } = useAuthSession();
+  const authUser = sessionData?.user || null;
+  const currentSessionId = sessionData?.session?.id || null;
+  const isAuthenticated = Boolean(authUser);
+  const isAdmin = String((authUser as { role?: string | null } | null)?.role || 'user').toLowerCase() === 'admin';
+
   const isDesktopViewport = useMediaQuery('(min-width: 1024px)');
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = getSavedThemeMode();
     return saved === 'light' ? 'light' : 'dark';
@@ -180,6 +190,7 @@ export default function App() {
   const [uiReloadEpoch, setUiReloadEpoch] = useState<number>(0);
   const hasCheckedResumeJobRef = useRef<boolean>(false);
   const skipNextAutoFixturesFetchRef = useRef<boolean>(false);
+  const loadDataGateEpochRef = useRef<number>(0);
 
   const isLoadDataEnabled = Boolean(hasResolvedLoadDataGate && sqliteGate?.enabled && scrapingGate?.enabled);
   const isLoadDataBlocked = Boolean(
@@ -302,6 +313,7 @@ export default function App() {
   }, []);
 
   const checkForNewErrorLogs = useCallback(async (silent = false) => {
+    if (!isAuthenticated || !isAdmin) return;
     try {
       if (!silent) {
         setIsLoadingErrorLogs(true);
@@ -325,7 +337,7 @@ export default function App() {
         setIsLoadingErrorLogs(false);
       }
     }
-  }, [isIgnoredHmrWebSocketError]);
+  }, [isAuthenticated, isAdmin, isIgnoredHmrWebSocketError]);
 
   const handleDismissErrorLogModal = useCallback(() => {
     for (const err of errorLogs) {
@@ -669,11 +681,11 @@ export default function App() {
   const fetchFixtures = useCallback(async (options?: { forceRefresh?: boolean }) => {
     upcomingAbortRef.current?.abort();
 
-    if (!isLoadDataEnabled) {
+    if (!isAuthenticated || !isLoadDataEnabled) {
       setFixtures([]);
       setFixtureGroups([]);
       setTotalDatabaseCount(0);
-      if (hasResolvedLoadDataGate) {
+      if (hasResolvedLoadDataGate || !isAuthenticated) {
         setIsLoadingFixtures(false);
       }
       return;
@@ -681,6 +693,7 @@ export default function App() {
 
     const controller = new AbortController();
     upcomingAbortRef.current = controller;
+    const gateEpoch = loadDataGateEpochRef.current;
 
     const params = latestQueryParamsRef.current;
     const isInitialAuto = !hasInitializedDateFilterRef.current;
@@ -700,7 +713,7 @@ export default function App() {
 
       if (!options?.forceRefresh && isLoadDataEnabled) {
         const cached = await ClientCache.getCachedQueryResponse(cacheKey);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || gateEpoch !== loadDataGateEpochRef.current) return;
         if (cached?.data && !cached.data.sqliteBlocked && Array.isArray(cached.data.fixtures)) {
           setFixtures(cached.data.fixtures);
           setFixtureGroups(cached.data.groups || []);
@@ -725,7 +738,7 @@ export default function App() {
         { forceRefresh: options?.forceRefresh, signal: controller.signal }
       );
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || gateEpoch !== loadDataGateEpochRef.current) return;
 
       if (res?.sqliteGate) {
         setSqliteGate(res.sqliteGate);
@@ -763,17 +776,35 @@ export default function App() {
         setIsLoadingFixtures(false);
       }
     }
-  }, [isLoadDataEnabled, hasResolvedLoadDataGate, showNotification]);
+  }, [isAuthenticated, isLoadDataEnabled, hasResolvedLoadDataGate, showNotification]);
 
   const fetchSettingsAndProviders = useCallback(async () => {
+    if (!isAuthenticated) return;
+    const gateEpoch = loadDataGateEpochRef.current;
     try {
-      const [storageData, pData] = await Promise.all([
+      const [storageData, pData, accountPrefs] = await Promise.all([
         EngineService.getStorageStatus(),
         EngineService.getProviders(),
+        EngineService.getAccountPreferences(),
       ]);
 
-      const nextSqliteGate = storageData?.sqliteGate || null;
-      const nextScrapingGate = storageData?.scrapingGate || null;
+      if (gateEpoch !== loadDataGateEpochRef.current) {
+        return;
+      }
+
+      setProviders(pData);
+
+      if (accountPrefs?.colorTheme) {
+        applyColorTheme(accountPrefs.colorTheme);
+      }
+
+      if (!storageData) {
+        setHasResolvedLoadDataGate(true);
+        return;
+      }
+
+      const nextSqliteGate = storageData.sqliteGate || null;
+      const nextScrapingGate = storageData.scrapingGate || null;
       if (nextSqliteGate) {
         setSqliteGate(nextSqliteGate);
       }
@@ -782,10 +813,9 @@ export default function App() {
       }
 
       const gateEnabled = Boolean(
-        storageData?.loadDataEnabled ?? (nextSqliteGate?.enabled && nextScrapingGate?.enabled)
+        storageData.loadDataEnabled ?? (nextSqliteGate?.enabled && nextScrapingGate?.enabled)
       );
       EngineService.setClientLoadDataEnabled(gateEnabled, true);
-      setProviders(pData);
 
       if (!gateEnabled) {
         setSettings((prev) => prev || {
@@ -794,7 +824,15 @@ export default function App() {
           homeAdvantageFactor: 1.12,
           formDecayRate: 0.85,
           autoSyncDaily: true,
+          colorTheme: accountPrefs?.colorTheme as EngineSettings['colorTheme'],
         });
+        if (Array.isArray(accountPrefs?.favoriteLeagues)) {
+          lastSyncedFavKeyRef.current = accountPrefs.favoriteLeagues
+            .map((f) => `${f.code}|${f.name}|${f.country || ''}`)
+            .join(';');
+          syncFavoriteLeaguesFromSettings(accountPrefs.favoriteLeagues);
+          hasHydratedSettingsFavsRef.current = true;
+        }
         setStats({ totalMatches: 0, totalTeams: 0, leagues: [], upcomingCount: 0, predictionsCount: 0 });
         setHasResolvedLoadDataGate(true);
         return;
@@ -805,8 +843,20 @@ export default function App() {
         EngineService.getStats(),
       ]);
 
-      setSettings(sData);
-      const serverFavs = Array.isArray(sData?.favoriteLeagues) ? sData.favoriteLeagues : [];
+      if (gateEpoch !== loadDataGateEpochRef.current) {
+        return;
+      }
+
+      const mergedSettings = accountPrefs?.colorTheme
+        ? { ...sData, colorTheme: accountPrefs.colorTheme as EngineSettings['colorTheme'] }
+        : sData;
+      setSettings(mergedSettings);
+      const serverFavs =
+        accountPrefs?.favoriteLeagues && accountPrefs.favoriteLeagues.length > 0
+          ? accountPrefs.favoriteLeagues
+          : Array.isArray(sData?.favoriteLeagues)
+          ? sData.favoriteLeagues
+          : [];
       lastSyncedFavKeyRef.current = serverFavs
         .map((f) => `${f.code}|${f.name}|${f.country || ''}`)
         .join(';');
@@ -821,10 +871,10 @@ export default function App() {
       console.error('Failed to fetch settings/providers/stats:', e);
       setHasResolvedLoadDataGate(true);
     }
-  }, []);
+  }, [isAuthenticated]);
 
   const fetchLiveScores = useCallback(async () => {
-    if (!isLoadDataEnabled) return;
+    if (!isAuthenticated || !isLoadDataEnabled) return;
     try {
       const scores = await EngineService.getLiveScores();
       if (!scores || !Array.isArray(scores)) return;
@@ -838,10 +888,10 @@ export default function App() {
     } catch (e) {
       console.error('Failed to fetch live scores:', e);
     }
-  }, [isLoadDataEnabled]);
+  }, [isAuthenticated, isLoadDataEnabled]);
 
   const fetchLivePredictions = useCallback(async () => {
-    if (!isLoadDataEnabled) {
+    if (!isAuthenticated || !isLoadDataEnabled) {
       setLiveFixtures([]);
       setLiveGroups([]);
       setIsLoadingLivePredictions(false);
@@ -867,7 +917,7 @@ export default function App() {
     } finally {
       setIsLoadingLivePredictions(false);
     }
-  }, [isLoadDataEnabled]);
+  }, [isAuthenticated, isLoadDataEnabled]);
 
   const prevLoadDataEnabledRef = useRef<boolean>(isLoadDataEnabled);
   useEffect(() => {
@@ -963,9 +1013,9 @@ export default function App() {
       ? favorites.map((f) => `${f.code}|${f.name}`).join(';')
       : '';
 
-  // Silently persist favorite league changes to EngineSettings in SQLite (only while Load Data is ON and idle)
+  // Silently persist favorite league changes to per-user preferences (and EngineSettings for admins)
   useEffect(() => {
-    if (!hasHydratedSettingsFavsRef.current || !isDataInteractive) return;
+    if (!isAuthenticated || !hasHydratedSettingsFavsRef.current) return;
     const currentKey = favorites
       .map((f) => `${f.code}|${f.name}|${f.country || ''}`)
       .join(';');
@@ -974,31 +1024,39 @@ export default function App() {
     let cancelled = false;
     const prevKey = lastSyncedFavKeyRef.current;
     lastSyncedFavKeyRef.current = currentKey;
-    EngineService.updateSettings({ favoriteLeagues: favorites })
-      .then((updated) => {
-        if (!cancelled && updated) {
-          setSettings(updated);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          lastSyncedFavKeyRef.current = prevKey;
-        }
-      });
+
+    const tasks: Array<Promise<unknown>> = [
+      EngineService.saveAccountPreferences({ favoriteLeagues: favorites }),
+    ];
+    if (isAdmin && isDataInteractive) {
+      tasks.push(
+        EngineService.updateSettings({ favoriteLeagues: favorites }).then((updated) => {
+          if (!cancelled && updated) {
+            setSettings(updated);
+          }
+        })
+      );
+    }
+
+    Promise.all(tasks).catch(() => {
+      if (!cancelled) {
+        lastSyncedFavKeyRef.current = prevKey;
+      }
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [favorites, isDataInteractive]);
+  }, [favorites, isAuthenticated, isAdmin, isDataInteractive]);
 
-  // Execute server-side fixtures query on mount (once Load Data gate resolves ON) and when filter parameters change
+  // Execute server-side fixtures query on mount (once authenticated & Load Data gate resolves ON)
   useEffect(() => {
-    if (!isLoadDataEnabled) {
+    if (!isAuthenticated || !isLoadDataEnabled) {
       upcomingAbortRef.current?.abort();
       setFixtures([]);
       setFixtureGroups([]);
       setTotalDatabaseCount(0);
-      if (hasResolvedLoadDataGate) {
+      if (hasResolvedLoadDataGate || !isAuthenticated) {
         setIsLoadingFixtures(false);
       }
       return;
@@ -1017,6 +1075,7 @@ export default function App() {
     }
     void fetchFixtures();
   }, [
+    isAuthenticated,
     isLoadDataEnabled,
     isProcessingActive,
     hasResolvedLoadDataGate,
@@ -1037,6 +1096,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     saveRootWorkspaceState({
       activeTab,
       activeScope,
@@ -1054,6 +1114,7 @@ export default function App() {
       selectedDetailFixture,
     });
   }, [
+    isAuthenticated,
     activeTab,
     activeScope,
     selectedLeague,
@@ -1115,9 +1176,9 @@ export default function App() {
     };
   }, [activeTab, activeScope, fixtures.length, liveFixtures.length, isLoadingFixtures]);
 
-  // Query live matches only when LIVE scope AND Load Data are active and no full sync/calc is running
+  // Query live matches only when authenticated, LIVE scope AND Load Data are active
   useEffect(() => {
-    if (activeScope !== 'LIVE' || !isDataInteractive) {
+    if (!isAuthenticated || activeScope !== 'LIVE' || !isDataInteractive) {
       setLiveFixtures([]);
       setLiveGroups([]);
       setIsLoadingLivePredictions(false);
@@ -1125,6 +1186,7 @@ export default function App() {
     }
     void fetchLivePredictions();
   }, [
+    isAuthenticated,
     activeScope,
     isDataInteractive,
     selectedLeague,
@@ -1142,31 +1204,31 @@ export default function App() {
       void fetchLivePredictions();
     },
     15000,
-    activeScope === 'LIVE' && isDataInteractive
+    isAuthenticated && activeScope === 'LIVE' && isDataInteractive
   );
 
-  // Poll live scores only while Load Data is ON, idle, and tab is visible
+  // Poll live scores only while authenticated, Load Data is ON, idle, and tab is visible
   useEffect(() => {
-    if (!isDataInteractive) {
+    if (!isAuthenticated || !isDataInteractive) {
       lastLiveScoresSigRef.current = '';
       setLiveScores((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     void fetchLiveScores();
-  }, [isDataInteractive, fetchLiveScores]);
+  }, [isAuthenticated, isDataInteractive, fetchLiveScores]);
 
   useVisibilityPausedInterval(
     () => {
       void fetchLiveScores();
     },
     15000,
-    isDataInteractive
+    isAuthenticated && isDataInteractive
   );
 
-  // Refresh leagues catalog only while Load Data is ON and idle
+  // Refresh leagues catalog only while authenticated, Load Data is ON and idle
   useEffect(() => {
-    if (!isDataInteractive) {
-      if (!isLoadDataEnabled) {
+    if (!isAuthenticated || !isDataInteractive) {
+      if (!isLoadDataEnabled || !isAuthenticated) {
         setLeaguesCatalog([]);
       }
       return;
@@ -1180,13 +1242,34 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isDataInteractive, isLoadDataEnabled, dataRefreshVersion]);
+  }, [isAuthenticated, isDataInteractive, isLoadDataEnabled, dataRefreshVersion]);
 
-  // One-time mount initialization (settings/gate status, error logs; ZERO DB/scraping calls when Load Data is OFF)
+  // Clear workspace state immediately whenever user is signed out
+  useEffect(() => {
+    if (isAuthPending) return;
+    if (!isAuthenticated) {
+      clearAllUiData();
+      setIsSettingsOpen(false);
+      setIsTerminalOpen(false);
+      setIsAccountModalOpen(false);
+      setIsErrorLogModalOpen(false);
+      setErrorLogs([]);
+      setHasResolvedLoadDataGate(false);
+      hasHydratedSettingsFavsRef.current = false;
+      hasCheckedResumeJobRef.current = false;
+      void ClientCache.clearDynamicData();
+    }
+  }, [isAuthPending, isAuthenticated, clearAllUiData]);
+
+  // Mount & auth-gated initialization
   useEffect(() => {
     applyColorTheme(getActiveColorThemeId());
-    void fetchSettingsAndProviders();
-    void checkForNewErrorLogs(true);
+    if (isAuthenticated) {
+      void fetchSettingsAndProviders();
+      if (isAdmin) {
+        void checkForNewErrorLogs(true);
+      }
+    }
 
     const handleWindowError = (event: ErrorEvent) => {
       const details = {
@@ -1199,13 +1282,15 @@ export default function App() {
         event.preventDefault();
         return;
       }
-      void EngineService.recordTerminalLog({
-        level: 'ERROR',
-        category: 'ENGINE',
-        source: 'BrowserWindow',
-        message: event.message || 'Unhandled browser runtime error',
-        details,
-      }).then(() => checkForNewErrorLogs());
+      if (isAuthenticated && isAdmin) {
+        void EngineService.recordTerminalLog({
+          level: 'ERROR',
+          category: 'ENGINE',
+          source: 'BrowserWindow',
+          message: event.message || 'Unhandled browser runtime error',
+          details,
+        }).then(() => checkForNewErrorLogs());
+      }
     };
 
     const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
@@ -1216,13 +1301,15 @@ export default function App() {
         event.preventDefault();
         return;
       }
-      void EngineService.recordTerminalLog({
-        level: 'ERROR',
-        category: 'ENGINE',
-        source: 'BrowserPromise',
-        message: msg,
-        details,
-      }).then(() => checkForNewErrorLogs());
+      if (isAuthenticated && isAdmin) {
+        void EngineService.recordTerminalLog({
+          level: 'ERROR',
+          category: 'ENGINE',
+          source: 'BrowserPromise',
+          message: msg,
+          details,
+        }).then(() => checkForNewErrorLogs());
+      }
     };
 
     window.addEventListener('error', handleWindowError);
@@ -1233,20 +1320,20 @@ export default function App() {
       window.removeEventListener('error', handleWindowError);
       window.removeEventListener('unhandledrejection', handleUnhandledRejection);
     };
-  }, [fetchSettingsAndProviders, checkForNewErrorLogs, isIgnoredHmrWebSocketError]);
+  }, [isAuthenticated, isAdmin, fetchSettingsAndProviders, checkForNewErrorLogs, isIgnoredHmrWebSocketError]);
 
   useVisibilityPausedInterval(
     () => {
       void checkForNewErrorLogs(true);
     },
     10000,
-    true,
+    isAuthenticated && isAdmin,
     { runOnVisible: false }
   );
 
-  // Attach to any in-flight background job once Load Data gate resolves ON
+  // Attach to any in-flight background job once authenticated Admin & Load Data gate resolves ON
   useEffect(() => {
-    if (!hasResolvedLoadDataGate || !isLoadDataEnabled || hasCheckedResumeJobRef.current) return;
+    if (!isAuthenticated || !isAdmin || !hasResolvedLoadDataGate || !isLoadDataEnabled || hasCheckedResumeJobRef.current) return;
     hasCheckedResumeJobRef.current = true;
 
     const resumeController = new AbortController();
@@ -1306,7 +1393,21 @@ export default function App() {
     newSettings: Partial<EngineSettings>,
     options?: { skipOverlay?: boolean }
   ) => {
+    if (newSettings.colorTheme) {
+      await EngineService.saveAccountPreferences({ colorTheme: newSettings.colorTheme }).catch(() => false);
+      setSettings((prev) => (prev ? { ...prev, colorTheme: newSettings.colorTheme } : prev));
+    }
+    if (!isAdmin) {
+      if (!options?.skipOverlay) {
+        triggerSavedOverlay('Preferences Saved');
+      }
+      return;
+    }
     if (!isLoadDataEnabled) {
+      if (newSettings.colorTheme && !options?.skipOverlay) {
+        triggerSavedOverlay('Preferences Saved');
+        return;
+      }
       showNotification('Turn on Load Data before modifying database settings.', 'info');
       return;
     }
@@ -1342,9 +1443,10 @@ export default function App() {
   const handleToggleLoadData = async (enabled: boolean) => {
     if (isTogglingLoadData) return;
     setIsTogglingLoadData(true);
+    loadDataGateEpochRef.current += 1;
+    upcomingAbortRef.current?.abort();
     try {
       if (!enabled) {
-        upcomingAbortRef.current?.abort();
         syncAbortControllerRef.current?.abort();
         EngineService.setClientLoadDataEnabled(false, true);
       }
@@ -1495,6 +1597,64 @@ export default function App() {
   const handleOpenLeagueModal = useCallback(() => setIsLeagueModalOpen(true), []);
   const handleRefreshErrorLogs = useCallback(() => void checkForNewErrorLogs(false), [checkForNewErrorLogs]);
   const handleCloseMobileDetail = useCallback(() => setIsMobileDetailOpen(false), []);
+  const handleOpenAccount = useCallback(() => setIsAccountModalOpen(true), []);
+  const handleCloseAccount = useCallback(() => setIsAccountModalOpen(false), []);
+
+  const handleSignedOutOrDeleted = useCallback(async () => {
+    setIsAccountModalOpen(false);
+    setIsSettingsOpen(false);
+    setIsTerminalOpen(false);
+    setIsErrorLogModalOpen(false);
+    clearInMemoryAuthToken();
+    clearAllUiData();
+    setHasResolvedLoadDataGate(false);
+    hasHydratedSettingsFavsRef.current = false;
+    hasCheckedResumeJobRef.current = false;
+    await ClientCache.clearDynamicData().catch(() => {});
+    await refetchSession();
+  }, [clearAllUiData, refetchSession]);
+
+  if (isAuthPending) {
+    return (
+      <div className="min-h-screen bg-transparent text-theme-main flex items-center justify-center font-sans">
+        <div className="flex items-center gap-2.5 text-sm text-theme-sub">
+          <div className="w-4 h-4 rounded-full border-2 border-theme-primary border-t-transparent animate-spin" />
+          <span>Verifying session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || !authUser) {
+    return (
+      <div className="min-h-screen bg-transparent text-theme-main flex flex-col font-sans transition-colors">
+        <Toast
+          message={notification?.message ?? null}
+          type={notification?.type ?? 'info'}
+          onDismiss={() => {
+            if (notificationTimerRef.current) {
+              clearTimeout(notificationTimerRef.current);
+              notificationTimerRef.current = null;
+            }
+            setNotification(null);
+          }}
+        />
+        <SavedOverlayToast
+          isOpen={Boolean(savedOverlayMessage)}
+          message={savedOverlayMessage ?? 'Settings Saved'}
+          onDismiss={() => setSavedOverlayMessage(null)}
+        />
+        <PublicLandingPage
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onAuthenticated={async () => {
+            await refetchSession();
+          }}
+          onShowToast={showNotification}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-transparent text-theme-main flex flex-col font-sans transition-colors">
@@ -1520,6 +1680,8 @@ export default function App() {
       <Header
         activeTab={activeTab}
         onOpenSettings={handleOpenSettings}
+        authUser={authUser}
+        onOpenAccount={handleOpenAccount}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         fixtures={fixtures}
@@ -1541,7 +1703,7 @@ export default function App() {
           onSelectTab={setActiveTab}
           selectedLeague={selectedLeague}
           onSelectLeague={setSelectedLeague}
-          onOpenTerminal={handleOpenTerminal}
+          onOpenTerminal={isAdmin ? handleOpenTerminal : undefined}
           onOpenLeagueModal={handleOpenLeagueModal}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -1608,10 +1770,12 @@ export default function App() {
                   !isSettingsOpen &&
                   !isTerminalOpen &&
                   !isErrorLogModalOpen &&
+                  !isAccountModalOpen &&
                   !isProcessingActive
                 }
                 isLoading={isTogglingLoadData}
                 disabled={isTogglingLoadData || isProcessingActive}
+                canEnable={isAdmin}
                 title={
                   sqliteGate?.blockedReason === 'MISSING_DB_ON_PREVIEW'
                     ? 'Load Data Off — No Local DB'
@@ -1799,10 +1963,14 @@ export default function App() {
           onToggleTheme={toggleTheme}
           isSyncingData={isProcessingActive}
           onCalculatePredictions={handleCalculatePredictions}
-          onOpenTerminal={() => {
-            setIsSettingsOpen(false);
-            setIsTerminalOpen(true);
-          }}
+          onOpenTerminal={
+            isAdmin
+              ? () => {
+                  setIsSettingsOpen(false);
+                  setIsTerminalOpen(true);
+                }
+              : undefined
+          }
           onRefreshMetrics={handleRefresh}
           sqliteGate={sqliteGate}
           scrapingGate={scrapingGate}
@@ -1810,6 +1978,27 @@ export default function App() {
           isTogglingLoadData={isTogglingLoadData}
           onToggleLoadData={handleToggleLoadData}
           onTriggerSavedOverlay={triggerSavedOverlay}
+          onShowToast={showNotification}
+          authUser={authUser}
+          onOpenAccount={() => {
+            setIsSettingsOpen(false);
+            setIsAccountModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* Account Management & Admin User Panel Modal */}
+      {isAccountModalOpen && (
+        <AccountManagementModal
+          isOpen={isAccountModalOpen}
+          onClose={handleCloseAccount}
+          user={authUser}
+          currentSessionId={currentSessionId}
+          onSessionUpdated={async () => {
+            await refetchSession();
+          }}
+          onSignedOut={handleSignedOutOrDeleted}
+          onAccountDeleted={handleSignedOutOrDeleted}
           onShowToast={showNotification}
         />
       )}

@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Search,
   ShieldAlert,
+  User as UserIcon,
 } from 'lucide-react';
 import {
   EngineSettings,
@@ -73,6 +74,13 @@ interface SettingPageProps {
   onToggleLoadData?: (enabled: boolean) => Promise<void> | void;
   onTriggerSavedOverlay?: (message?: string) => void;
   onShowToast?: (message: string, type?: 'success' | 'info' | 'danger') => void;
+  authUser?: {
+    id: string;
+    name: string;
+    email: string;
+    role?: string | null;
+  } | null;
+  onOpenAccount?: () => void;
 }
 
 export const SettingPage: React.FC<SettingPageProps> = ({
@@ -96,7 +104,10 @@ export const SettingPage: React.FC<SettingPageProps> = ({
   onToggleLoadData,
   onTriggerSavedOverlay,
   onShowToast,
+  authUser,
+  onOpenAccount,
 }) => {
+  const isAdmin = String(authUser?.role || '').toLowerCase() === 'admin';
   const [activeTab, setActiveTab] = usePersistedState<SettingsTab>('settings.activeTab', 'DATA');
   const [activeThemeId, setActiveThemeId] = useState<string>(
     settings?.colorTheme || getActiveColorThemeId()
@@ -179,7 +190,9 @@ export const SettingPage: React.FC<SettingPageProps> = ({
     setIsCheckingStorage(true);
     try {
       const data = await EngineService.getStorageStatus();
-      setStorageStatus(data);
+      if (data) {
+        setStorageStatus(data);
+      }
     } catch (err) {
       console.error('Error checking database storage status:', err);
     } finally {
@@ -190,7 +203,9 @@ export const SettingPage: React.FC<SettingPageProps> = ({
   const fetchScraperStatus = async () => {
     try {
       const data = await EngineService.getScraperStatus();
-      setScraperStatus(data);
+      if (data) {
+        setScraperStatus(data);
+      }
     } catch (err) {
       console.error('Error checking Scraper status:', err);
     }
@@ -266,13 +281,13 @@ export const SettingPage: React.FC<SettingPageProps> = ({
   };
 
   const isLoadDataTogglingNow = Boolean(isTogglingLoadData || internalTogglingLoadData);
-  const effectiveGate: SqliteGateState | null = storageStatus?.sqliteGate || sqliteGate || null;
+  const effectiveGate: SqliteGateState | null = sqliteGate || storageStatus?.sqliteGate || null;
   const effectiveScrapingGate: ScrapingGateState | null =
-    storageStatus?.scrapingGate || scraperStatus?.scrapingGate || scrapingGate || null;
+    scrapingGate || storageStatus?.scrapingGate || scraperStatus?.scrapingGate || null;
   const isSqliteActive = effectiveGate ? effectiveGate.enabled : storageStatus?.storageEngine?.enabled !== false;
   const isScrapingActive = effectiveScrapingGate ? effectiveScrapingGate.enabled : false;
   const isLoadDataActive =
-    typeof loadDataEnabled === 'boolean' && storageStatus == null
+    typeof loadDataEnabled === 'boolean'
       ? loadDataEnabled
       : Boolean(isSqliteActive && isScrapingActive);
   const isOperating = Boolean(isResettingAndSyncing || isSyncingData || isLoadDataTogglingNow);
@@ -301,6 +316,9 @@ export const SettingPage: React.FC<SettingPageProps> = ({
       setLeagueVolatilities([]);
       return;
     }
+    if (isLoadDataTogglingNow) {
+      return;
+    }
     if (isOpen && (activeTab === 'DATA' || activeTab === 'PREDICTIONS')) {
       void fetchStorageStatus();
       void fetchScraperStatus();
@@ -313,7 +331,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
         setLeagueVolatilities([]);
       }
     }
-  }, [isOpen, activeTab, isOperating, isResettingAndSyncing, isSyncingData, isLoadDataActive]);
+  }, [isOpen, activeTab, isLoadDataTogglingNow, isResettingAndSyncing, isSyncingData, isLoadDataActive]);
 
   if (!isOpen || !settings) return null;
 
@@ -385,7 +403,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
 
             <div className="flex items-center gap-1.5 shrink-0">
               <PWAInstallButton />
-              {onOpenTerminal && (
+              {isAdmin && onOpenTerminal && (
                 <Button
                   id="settings-open-terminal-btn"
                   variant="subtle"
@@ -425,6 +443,37 @@ export const SettingPage: React.FC<SettingPageProps> = ({
         <div className="max-w-4xl mx-auto w-full p-3 sm:p-5 space-y-3">
         {activeTab === 'DATA' && (
           <div className="space-y-2.5">
+            {authUser && (
+              <Card surface="elevated" padding="sm" radius="2xl" className="sm:p-3.5">
+                <div className="flex items-center justify-between gap-2.5 flex-wrap">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-theme-primary-subtle text-theme-primary flex items-center justify-center shrink-0">
+                      <UserIcon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-semibold text-theme-main truncate">{authUser.name}</span>
+                        <Badge variant={isAdmin ? 'accent' : 'default'} size="xs">
+                          {isAdmin ? 'ADMIN' : 'USER'}
+                        </Badge>
+                      </div>
+                      <div className="text-xs text-theme-sub truncate">{authUser.email}</div>
+                    </div>
+                  </div>
+                  {onOpenAccount && (
+                    <Button
+                      id="settings-manage-account-btn"
+                      variant="secondary"
+                      size="sm"
+                      onClick={onOpenAccount}
+                    >
+                      <span>Manage Account</span>
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            )}
+
             {/* Unified Load Data Switch (SQLite DB + Live Scraping) */}
             <Card surface="elevated" padding="sm" radius="2xl" className="sm:p-3.5">
               <div className="flex items-center justify-between gap-2.5 flex-wrap">
@@ -440,24 +489,28 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                     {effectiveGate?.dbExists ? 'Local DB present' : 'No local DB'}
                   </div>
                 </div>
-                <Button
-                  id="manual-load-data-toggle-btn"
-                  variant={isLoadDataActive ? 'secondary' : 'primary'}
-                  size="sm"
-                  onClick={() => void handleManualLoadDataToggle(!isLoadDataActive)}
-                  disabled={isLoadDataTogglingNow || Boolean(isResettingAndSyncing || isSyncingData)}
-                  title={isLoadDataActive ? 'Switch Load Data OFF' : 'Switch Load Data ON'}
-                >
-                  <span>
-                    {isLoadDataTogglingNow
-                      ? isLoadDataActive
-                        ? 'Switching Off...'
-                        : 'Switching On...'
-                      : isLoadDataActive
-                      ? 'Load Data OFF'
-                      : 'Load Data ON'}
-                  </span>
-                </Button>
+                {isAdmin ? (
+                  <Button
+                    id="manual-load-data-toggle-btn"
+                    variant={isLoadDataActive ? 'secondary' : 'primary'}
+                    size="sm"
+                    onClick={() => void handleManualLoadDataToggle(!isLoadDataActive)}
+                    disabled={isLoadDataTogglingNow || Boolean(isResettingAndSyncing || isSyncingData)}
+                    title={isLoadDataActive ? 'Switch Load Data OFF' : 'Switch Load Data ON'}
+                  >
+                    <span>
+                      {isLoadDataTogglingNow
+                        ? isLoadDataActive
+                          ? 'Switching Off...'
+                          : 'Switching On...'
+                        : isLoadDataActive
+                        ? 'Load Data OFF'
+                        : 'Load Data ON'}
+                    </span>
+                  </Button>
+                ) : (
+                  <span className="text-xs text-theme-dim font-medium">Admin controlled</span>
+                )}
               </div>
             </Card>
 
@@ -594,7 +647,8 @@ export const SettingPage: React.FC<SettingPageProps> = ({
               </div>
             </Card>
 
-            {/* Full Data Sync Card (no nested card) */}
+            {/* Full Data Sync Card (Admin Only) */}
+            {isAdmin && (
             <Card surface="elevated" padding="sm" radius="2xl" className="sm:p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <SectionHeader
@@ -683,12 +737,14 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                 </div>
               )}
             </Card>
+            )}
           </div>
         )}
 
         {activeTab === 'PREDICTIONS' && (
           <div className="space-y-3">
-            {/* Action Card: Calculate Predictions */}
+            {/* Action Card: Calculate Predictions (Admin Only) */}
+            {isAdmin && (
             <Card surface="elevated" padding="sm" radius="2xl" className="sm:p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <SectionHeader
@@ -778,6 +834,7 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                 </div>
               )}
             </Card>
+            )}
 
             {/* Dedicated Card: Volatile Competitions & High Parity Exclusions */}
             <Card surface="elevated" padding="none" radius="2xl" className="overflow-hidden">
@@ -791,15 +848,17 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   <Badge variant={excludeVolatileLeaguesLocal ? 'accent' : 'warning'} size="xs">
                     {excludeVolatileLeaguesLocal ? 'EXCLUSIONS ACTIVE' : 'EXCLUSIONS OFF'}
                   </Badge>
-                  <Button
-                    id="toggle-exclude-volatile-btn"
-                    variant={excludeVolatileLeaguesLocal ? 'secondary' : 'primary'}
-                    size="xs"
-                    onClick={() => handleToggleExcludeVolatile(!excludeVolatileLeaguesLocal)}
-                    title="Toggle whether high-volatility/parity leagues are excluded from default feeds and predictions"
-                  >
-                    <span>{excludeVolatileLeaguesLocal ? 'Turn Off Filter' : 'Exclude Volatile Leagues'}</span>
-                  </Button>
+                  {isAdmin && (
+                    <Button
+                      id="toggle-exclude-volatile-btn"
+                      variant={excludeVolatileLeaguesLocal ? 'secondary' : 'primary'}
+                      size="xs"
+                      onClick={() => handleToggleExcludeVolatile(!excludeVolatileLeaguesLocal)}
+                      title="Toggle whether high-volatility/parity leagues are excluded from default feeds and predictions"
+                    >
+                      <span>{excludeVolatileLeaguesLocal ? 'Turn Off Filter' : 'Exclude Volatile Leagues'}</span>
+                    </Button>
+                  )}
                 </div>
               </div>
 
@@ -862,15 +921,17 @@ export const SettingPage: React.FC<SettingPageProps> = ({
                   size="sm"
                   icon={<TrendingUp className="w-3.5 h-3.5" />}
                 />
-                <Button
-                  id="calibrate-volatility-btn"
-                  variant="secondary"
-                  size="xs"
-                  onClick={() => void handleCalibrateVolatility()}
-                  disabled={!isLoadDataActive || isCalibratingVolatility || isOperating}
-                >
-                  <span>{isCalibratingVolatility ? 'Calibrating...' : 'Calibrate V_L'}</span>
-                </Button>
+                {isAdmin && (
+                  <Button
+                    id="calibrate-volatility-btn"
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => void handleCalibrateVolatility()}
+                    disabled={!isLoadDataActive || isCalibratingVolatility || isOperating}
+                  >
+                    <span>{isCalibratingVolatility ? 'Calibrating...' : 'Calibrate V_L'}</span>
+                  </Button>
+                )}
               </div>
 
               <div className="px-3.5 py-2 text-xs text-theme-sub space-y-2">
@@ -1291,9 +1352,11 @@ export const SettingPage: React.FC<SettingPageProps> = ({
           <Button variant="subtle" size="sm" onClick={onClose}>
             Close
           </Button>
-          <Button id="save-settings-btn" variant="primary" size="sm" onClick={handleSave}>
-            Save Settings
-          </Button>
+          {(isAdmin || activeTab === 'UI') && (
+            <Button id="save-settings-btn" variant="primary" size="sm" onClick={handleSave}>
+              Save Settings
+            </Button>
+          )}
         </div>
       </footer>
     </div>

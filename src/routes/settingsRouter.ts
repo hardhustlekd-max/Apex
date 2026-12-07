@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { AuthenticatedRequest, requireAdmin, requireAuth } from '../core/auth.js';
+import { saveUserPreferences } from '../core/authDb.js';
 import { db } from '../core/db.js';
 import { predictionsDb } from '../core/predictionsDb.js';
 import { DEFAULT_ENGINE_SETTINGS, EngineSettings } from '../core/types.js';
@@ -20,8 +22,10 @@ import { fixturesWorkerService } from '../services/fixturesWorkerService.js';
 import { loggerService } from '../services/loggerService.js';
 import { ServerEngine } from '../core/serverEngine.js';
 import { computeLeagueVolatilities } from '../core/leagueVolatility.js';
+import { invalidatePublicPerformanceCache } from '../services/publicMetricsService.js';
 
 export const settingsRouter = Router();
+settingsRouter.use(requireAuth);
 
 settingsRouter.get('/', (req, res) => {
   try {
@@ -45,6 +49,8 @@ settingsRouter.get('/', (req, res) => {
 });
 
 const getStorageStatusHandler = (_req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
   const stats = getSqliteDbStats();
   const gate = getSqliteGateState();
   const scrapingGate = getScrapingGateState();
@@ -93,6 +99,8 @@ const getStorageStatusHandler = (_req: any, res: any) => {
 settingsRouter.get('/storage-status', getStorageStatusHandler);
 
 const toggleLoadDataHandler = async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
   try {
     const requestedEnabled = Boolean(req.body?.enabled);
 
@@ -109,6 +117,7 @@ const toggleLoadDataHandler = async (req: any, res: any) => {
 
       const merged = getLoadDataGateState();
       const stats = getSqliteDbStats();
+      invalidatePublicPerformanceCache();
 
       loggerService.addLog({
         level: 'SUCCESS',
@@ -139,6 +148,7 @@ const toggleLoadDataHandler = async (req: any, res: any) => {
       }
 
       const merged = disableLoadDataManually();
+      invalidatePublicPerformanceCache();
       predictionsDb.stopAutoReconciliationScheduler();
       fixturesWorkerService.invalidate();
       flashscoreScraperService.clearCaches();
@@ -168,11 +178,13 @@ const toggleLoadDataHandler = async (req: any, res: any) => {
   }
 };
 
-settingsRouter.post('/load-data-toggle', toggleLoadDataHandler);
-settingsRouter.post('/sqlite-toggle', toggleLoadDataHandler);
-settingsRouter.post('/scraping-toggle', toggleLoadDataHandler);
+settingsRouter.post('/load-data-toggle', requireAdmin, toggleLoadDataHandler);
+settingsRouter.post('/sqlite-toggle', requireAdmin, toggleLoadDataHandler);
+settingsRouter.post('/scraping-toggle', requireAdmin, toggleLoadDataHandler);
 
 settingsRouter.get('/scraper-status', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
   try {
     const circuitStatus = scraperCircuitBreaker ? scraperCircuitBreaker.getStatus() : { state: 'CLOSED', failureCount: 0 };
     const rawFeedsCount = isSqliteEnabled() ? db.getRawFeedsCount() : 0;
@@ -201,26 +213,50 @@ settingsRouter.get('/scraper-status', (req, res) => {
   }
 });
 
-settingsRouter.put('/', (req, res) => {
+settingsRouter.put('/', (req: AuthenticatedRequest, res) => {
   try {
-    if (!isSqliteEnabled()) {
-      return res.status(409).json({
-        success: false,
-        sqliteBlocked: true,
-        sqliteGate: getSqliteGateState(),
-        error: 'Load Data is switched off. Enable Load Data before updating settings.',
+    const updated: Partial<EngineSettings> = req.body || {};
+    const isAdmin = String(req.authUser?.role || 'user').toLowerCase() === 'admin';
+
+    // Always persist personal preferences per user in authDb
+    if (updated.colorTheme !== undefined || updated.favoriteLeagues !== undefined) {
+      saveUserPreferences(req.authUser!.id, {
+        colorTheme: typeof updated.colorTheme === 'string' ? updated.colorTheme : undefined,
+        favoriteLeagues: Array.isArray(updated.favoriteLeagues) ? updated.favoriteLeagues : undefined,
       });
     }
-    const updated: Partial<EngineSettings> = req.body;
-    const current = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
 
+    const updatedKeys = Object.keys(updated).filter((k) => k !== 'colorTheme' && k !== 'favoriteLeagues');
+    if (updatedKeys.length > 0 && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        adminRequired: true,
+        error: 'Only administrators can modify global engine parameters.',
+      });
+    }
+
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: true,
+        sqliteBlocked: true,
+        settings: {
+          ...DEFAULT_ENGINE_SETTINGS,
+          ...updated,
+        },
+        message: 'Personal preferences saved.',
+      });
+    }
+
+    const current = db.getSettings() || DEFAULT_ENGINE_SETTINGS;
     const newSettings: EngineSettings = {
       ...current,
       ...updated,
     };
 
-    db.saveSettings(newSettings);
-    fixturesWorkerService.invalidate();
+    if (isAdmin) {
+      db.saveSettings(newSettings);
+      fixturesWorkerService.invalidate();
+    }
 
     res.json({
       success: true,
@@ -232,7 +268,7 @@ settingsRouter.put('/', (req, res) => {
   }
 });
 
-settingsRouter.post('/update-predictions', async (req, res) => {
+settingsRouter.post('/update-predictions', requireAdmin, async (req, res) => {
   try {
     if (!isSqliteEnabled()) {
       return res.status(409).json({
@@ -243,6 +279,7 @@ settingsRouter.post('/update-predictions', async (req, res) => {
     }
     const resetData = Boolean(req.body?.resetData);
     const job = syncJobService.startPredictionJob({ resetData });
+    invalidatePublicPerformanceCache();
     res.status(202).json({
       success: true,
       jobId: job.id,
@@ -280,7 +317,7 @@ settingsRouter.get('/volatility', async (_req, res) => {
   }
 });
 
-settingsRouter.post('/volatility/calibrate', async (_req, res) => {
+settingsRouter.post('/volatility/calibrate', requireAdmin, async (_req, res) => {
   try {
     if (!isSqliteEnabled()) {
       return res.status(409).json({

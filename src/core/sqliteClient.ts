@@ -44,7 +44,9 @@ function persistLoadDataGateFile(enabled: boolean, scrapingEnabled: boolean): vo
       JSON.stringify({ enabled, scrapingEnabled, updatedAt: new Date().toISOString() }),
       'utf-8'
     );
-  } catch {}
+  } catch (err: any) {
+    console.warn('[SQLite] Failed to persist Load Data gate state:', err?.message || err);
+  }
 }
 
 function readPersistedLoadDataGateFile(): { enabled: boolean; scrapingEnabled: boolean } | null {
@@ -173,7 +175,16 @@ export function disableLoadDataManually(): LoadDataGateState {
 }
 
 export function restoreLoadDataGateIfPersisted(): LoadDataGateState {
-  // Load data is strictly off by default on app startup
+  const persisted = readPersistedLoadDataGateFile();
+  if (persisted?.enabled) {
+    sqliteManualEnabled = true;
+    setScrapingGateEnabled(persisted.scrapingEnabled !== false);
+    initSqliteSchema();
+    notifyDbMutation();
+  } else {
+    sqliteManualEnabled = false;
+    setScrapingGateEnabled(false);
+  }
   return getLoadDataGateState();
 }
 
@@ -752,6 +763,7 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
     -- BET SLIPS & BET BUILDER TABLE
     CREATE TABLE IF NOT EXISTS bets (
       id TEXT PRIMARY KEY,
+      user_id TEXT,
       stake REAL NOT NULL,
       total_odds REAL NOT NULL,
       potential_win REAL NOT NULL,
@@ -1038,6 +1050,15 @@ export function initSqliteSchema(): void {
       }
     } catch {}
 
+    // Ensure bets table has user_id column and index for multi-user ownership
+    try {
+      const betCols = db.prepare("PRAGMA table_info(bets)").all() as any[];
+      if (!betCols.some((c) => c.name === 'user_id')) {
+        db.exec("ALTER TABLE bets ADD COLUMN user_id TEXT;");
+      }
+      db.exec("CREATE INDEX IF NOT EXISTS idx_bets_user ON bets(user_id, placed_at DESC);");
+    } catch {}
+
     // Ensure default engine_settings row exists in app_settings
     try {
       db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('engine_settings', ?)").run(
@@ -1271,6 +1292,7 @@ export async function replaceSqliteDbFromFile(
     sqliteManualEnabled = true;
     enableScrapingManually();
     initSqliteSchema();
+    persistLoadDataGateFile(true, true);
 
     // Remove temporary pre-restore copy after verified init
     if (movedOldDb && fs.existsSync(backupPrevPath)) {

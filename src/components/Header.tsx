@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
-import { Settings, Search, X, CornerDownLeft, Loader2 } from 'lucide-react';
+import { Settings, Search, X, CornerDownLeft, Loader2, User as UserIcon } from 'lucide-react';
 import { AppLogo, TeamAvatar } from './ui/index.js';
 import { PWAInstallButton } from './PWAInstallButton.js';
 import { Fixture, TeamSuggestionDTO, cleanFixtureId } from '../core/types.js';
@@ -9,6 +9,12 @@ import { EngineService } from '../services/engineService.js';
 interface HeaderProps {
   activeTab: 'FIXTURES' | 'ACCAS' | 'STANDINGS' | 'HISTORY' | 'BETS';
   onOpenSettings: () => void;
+  authUser?: {
+    name: string;
+    email: string;
+    role?: string | null;
+  } | null;
+  onOpenAccount?: () => void;
   searchQuery?: string;
   setSearchQuery?: (s: string) => void;
   fixtures?: Fixture[];
@@ -60,6 +66,8 @@ function computeLocalTeamRank(teamNameLower: string, queryLower: string): number
 export const Header: React.FC<HeaderProps> = React.memo(({
   activeTab,
   onOpenSettings,
+  authUser,
+  onOpenAccount,
   searchQuery = '',
   setSearchQuery,
   fixtures = [],
@@ -367,9 +375,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       <div className="w-full max-w-7xl h-full mx-auto px-3 sm:px-4 flex items-center justify-between gap-2">
         {/* Zone 1: Brand Title */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">
-          <AppLogo size={28} title="Apex Live Score" />
+          <AppLogo size={28} title="Apex predictions" />
           <span className="font-bold text-base tracking-[-0.015em] text-theme-main whitespace-nowrap truncate hidden sm:inline">
-            Apex Live Score
+            Apex predictions
           </span>
         </div>
 
@@ -554,12 +562,27 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           )}
         </div>
 
-        {/* Zone 3: Primary Action (PWA Install & Settings) */}
+        {/* Zone 3: Primary Action (PWA Install, Account & Settings) */}
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="text-xs font-medium text-theme-sub hidden md:inline truncate max-w-[7.5rem]">
             {TAB_TITLES[activeTab]}
           </span>
           <PWAInstallButton compact />
+          {authUser && onOpenAccount && (
+            <button
+              id="open-account-modal-btn"
+              type="button"
+              onClick={onOpenAccount}
+              className="h-[1.875rem] px-2 rounded-xl bg-theme-subtle hover:bg-theme-card-elevated border border-theme-subdued flex items-center gap-1.5 text-theme-main hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors cursor-pointer active:scale-95 max-w-[8.5rem]"
+              title={`Account (${authUser.email})`}
+              aria-label="Manage account"
+            >
+              <UserIcon className="w-3.5 h-3.5 text-theme-primary shrink-0" />
+              <span className="text-xs font-medium truncate hidden sm:inline">
+                {authUser.name}
+              </span>
+            </button>
+          )}
           <button
             id="open-settings-modal-btn"
             type="button"

@@ -1,10 +1,11 @@
 import { Router } from 'express';
+import { requireAdmin, requireAuth } from '../core/auth.js';
 import { loggerService, LogCategory, LogLevel } from '../services/loggerService.js';
 
 export const logsRouter = Router();
 
 // GET /api/logs
-logsRouter.get('/', (req, res) => {
+logsRouter.get('/', requireAdmin, (req, res) => {
   try {
     const category = req.query.category as LogCategory | undefined;
     const level = req.query.level as LogLevel | undefined;
@@ -23,7 +24,7 @@ logsRouter.get('/', (req, res) => {
 });
 
 // POST /api/logs
-logsRouter.post('/', (req, res) => {
+logsRouter.post('/', requireAuth, (req, res) => {
   try {
     const { level, category, source, message, details } = req.body;
     if (!message || !source) {
@@ -58,7 +59,7 @@ logsRouter.post('/', (req, res) => {
 });
 
 // POST /api/logs/clear
-logsRouter.post('/clear', (_req, res) => {
+logsRouter.post('/clear', requireAdmin, (_req, res) => {
   try {
     loggerService.clearLogs();
     res.json({ success: true, message: 'Logs cleared successfully' });

@@ -2742,11 +2742,12 @@ export class FootballDB {
     try {
       const stmt = sqliteDb.prepare(`
         INSERT OR REPLACE INTO bets (
-          id, stake, total_odds, potential_win, currency, status, selections_json, placed_at, evaluated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          id, user_id, stake, total_odds, potential_win, currency, status, selections_json, placed_at, evaluated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       stmt.run(
         bet.id,
+        bet.userId || null,
         bet.stake,
         bet.totalOdds,
         bet.potentialWin,
@@ -2762,17 +2763,20 @@ export class FootballDB {
     }
   }
 
-  getAllBets(): SlipBet[] {
+  getAllBets(userId?: string): SlipBet[] {
     if (!isSqliteEnabled()) return [];
     try {
-      const rows = sqliteDb.prepare("SELECT * FROM bets ORDER BY placed_at DESC").all() as any[];
+      const rows = (userId
+        ? sqliteDb.prepare("SELECT * FROM bets WHERE user_id = ? ORDER BY placed_at DESC").all(userId)
+        : sqliteDb.prepare("SELECT * FROM bets ORDER BY placed_at DESC").all()) as any[];
       return rows.map((r) => ({
         id: String(r.id),
+        userId: r.user_id ? String(r.user_id) : undefined,
         stake: Number(r.stake),
         totalOdds: Number(r.total_odds),
         potentialWin: Number(r.potential_win),
         currency: (r.currency || 'Birr') as 'Birr',
-        status: (r.status || 'PENDING') as 'PENDING' | 'WON' | 'LOST',
+        status: (r.status || 'PENDING') as 'PENDING' | 'WON' | 'LOST' | 'VOID',
         selections: safeJsonParse<BetSelection[]>(r.selections_json, []),
         placedAt: String(r.placed_at),
         evaluatedAt: r.evaluated_at ? String(r.evaluated_at) : undefined,
@@ -2783,13 +2787,20 @@ export class FootballDB {
     }
   }
 
-  deleteBet(id: string): void {
-    if (!isSqliteEnabled()) return;
+  deleteBet(id: string, userId?: string): boolean {
+    if (!isSqliteEnabled()) return false;
     try {
-      sqliteDb.prepare("DELETE FROM bets WHERE id = ?").run(id);
-      notifyDbMutation();
+      const info = userId
+        ? sqliteDb.prepare("DELETE FROM bets WHERE id = ? AND user_id = ?").run(id, userId)
+        : sqliteDb.prepare("DELETE FROM bets WHERE id = ?").run(id);
+      if (info.changes > 0) {
+        notifyDbMutation();
+        return true;
+      }
+      return false;
     } catch (err: any) {
       console.error('[FootballDB] Error deleting bet:', err?.message);
+      return false;
     }
   }
 

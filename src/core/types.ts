@@ -1030,6 +1030,7 @@ export interface BetSelection {
 
 export interface SlipBet {
   id: string;
+  userId?: string;
   stake: number;
   totalOdds: number;
   potentialWin: number;
@@ -1038,6 +1039,54 @@ export interface SlipBet {
   selections: BetSelection[];
   placedAt: string;
   evaluatedAt?: string;
+}
+
+export interface PublicMarketAccuracy {
+  key: string;
+  label: string;
+  evaluated: number;
+  won: number;
+  lost: number;
+  winPct: number;
+}
+
+export interface PublicSettledVerdict {
+  id: string;
+  matchDate: string;
+  leagueName: string;
+  homeTeam: string;
+  awayTeam: string;
+  score: { home: number; away: number };
+  pickLabel: string;
+  outcome: 'WON' | 'LOST';
+}
+
+export interface PublicPerformanceSummary {
+  updatedAt: string;
+  sourceState: 'LIVE' | 'SNAPSHOT' | 'EMPTY';
+  totalEvaluated: number;
+  wonCount: number;
+  lostCount: number;
+  voidCount: number;
+  winPct: number;
+  lossPct: number;
+  oneX2AccuracyPct: number;
+  oneX2Evaluated: number;
+  featuredTips: {
+    settledLegs: number;
+    wonLegs: number;
+    lostLegs: number;
+    hitRatePct: number;
+    avgOdds: number;
+    flatRoiPct: number;
+  };
+  coverage: {
+    historicalMatches: number;
+    leaguesCovered: number;
+    calibratedLeagues: number;
+  };
+  markets: PublicMarketAccuracy[];
+  recentVerdicts: PublicSettledVerdict[];
 }
 
 export interface TeamSuggestionMatchDTO {

@@ -1,14 +1,19 @@
 import express, { Express } from 'express';
 import compression from 'compression';
+import { toNodeHandler } from 'better-auth/node';
+import { auth, ensureAuthSchemaReady } from './core/auth.js';
 import { fixturesRouter } from './routes/fixturesRouter.js';
 import { settingsRouter } from './routes/settingsRouter.js';
 import { providersRouter } from './routes/providersRouter.js';
 import { statsRouter } from './routes/statsRouter.js';
 import { logsRouter } from './routes/logsRouter.js';
 import { betsRouter } from './routes/betsRouter.js';
+import { publicRouter } from './routes/publicRouter.js';
+import { accountRouter } from './routes/accountRouter.js';
 
 export function createApp(): Express {
   const app = express();
+  app.set('trust proxy', 1);
 
   // Socket timeout guard to prevent hung connections behind reverse proxies
   app.use((req, res, next) => {
@@ -21,6 +26,20 @@ export function createApp(): Express {
   });
 
   app.use(compression());
+
+  // Mount Better Auth handler BEFORE express.json/urlencoded so streams are not pre-consumed
+  const authHandler = toNodeHandler(auth);
+  const handleAuthRequest = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    try {
+      await ensureAuthSchemaReady();
+      return await authHandler(req, res);
+    } catch (err) {
+      return next(err);
+    }
+  };
+  app.all('/api/auth/*', handleAuthRequest);
+  app.all('/auth/*', handleAuthRequest);
+
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -35,6 +54,12 @@ export function createApp(): Express {
 
   app.get('/api/health', healthHandler);
   app.get('/health', healthHandler);
+
+  // Mount public & account routers
+  app.use('/api/public', publicRouter);
+  app.use('/public', publicRouter);
+  app.use('/api/account', accountRouter);
+  app.use('/account', accountRouter);
 
   // Mount active API routers under /api/...
   app.use('/api/fixtures', fixturesRouter);

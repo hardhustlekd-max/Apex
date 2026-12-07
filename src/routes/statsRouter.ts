@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireAdmin, requireAuth } from '../core/auth.js';
 import { db } from '../core/db.js';
 import { predictionsDb } from '../core/predictionsDb.js';
 import { getSqliteDbStats, getSqliteGateState, isSqliteEnabled } from '../core/sqliteClient.js';
@@ -10,6 +11,7 @@ import {
 import { ServerEngine } from '../core/serverEngine.js';
 
 export const statsRouter = Router();
+statsRouter.use(requireAuth);
 
 // In-memory cache and in-flight promise to prevent concurrent event-loop freezes on calibration
 let cachedCalibration: any = null;
@@ -205,7 +207,7 @@ statsRouter.get('/league-rules', async (_req, res) => {
   }
 });
 
-statsRouter.post('/league-rules/recompute', async (_req, res) => {
+statsRouter.post('/league-rules/recompute', requireAdmin, async (_req, res) => {
   try {
     if (!isSqliteEnabled()) {
       return res.json({

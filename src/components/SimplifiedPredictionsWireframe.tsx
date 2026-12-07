@@ -341,7 +341,7 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
         >
           {pick && hasPred ? (
             isSkipPick ? (
-              <span className="min-w-[2.5rem] px-2 h-[1.5rem] inline-flex items-center justify-center rounded-md text-2xs leading-none font-semibold bg-theme-subtle text-theme-dim whitespace-nowrap">
+              <span className="w-full h-[2.25rem] px-1.5 inline-flex items-center justify-center rounded-lg text-xs leading-none font-semibold bg-theme-subtle text-theme-dim whitespace-nowrap">
                 SKIP
               </span>
             ) : canBet ? (
@@ -350,35 +350,33 @@ const FixtureRow: React.FC<FixtureRowProps> = React.memo(({
                 aria-pressed={isPickSelected}
                 onClick={(e) => handleAddBet(e, pickKey, pick.label, pick.probabilityPercent / 100)}
                 title={`Tap to ${isPickSelected ? 'remove' : 'add'} ${pick.label} to Bet Builder`}
-                className={`min-h-[2.25rem] w-full px-1 py-1 flex items-center justify-center gap-1 tabular-nums rounded-xl cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                className={`w-full h-[2.25rem] min-h-[2.25rem] px-1.5 flex items-center justify-center gap-1 tabular-nums rounded-lg text-sm whitespace-nowrap cursor-pointer touch-manipulation transition-colors duration-150 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                   isPickSelected
-                    ? 'bg-theme-primary text-theme-primary-text'
-                    : 'hover:bg-theme-primary/12'
+                    ? 'bg-theme-primary text-theme-primary-text font-bold'
+                    : 'bg-theme-subtle hover:bg-theme-primary/15'
                 }`}
               >
                 <span
-                  className={`min-w-[2rem] max-w-[3.75rem] sm:max-w-[4.25rem] truncate px-1.5 h-[1.375rem] flex items-center justify-center rounded-md text-2xs leading-none font-bold whitespace-nowrap shrink-0 tabular-nums ${
-                    isPickSelected
-                      ? 'bg-white/20 text-theme-primary-text'
-                      : 'bg-theme-model-pick text-theme-model-pick-text'
+                  className={`truncate text-xs leading-none font-bold tabular-nums ${
+                    isPickSelected ? 'text-theme-primary-text' : 'text-theme-model-pick'
                   }`}
                 >
                   {pick.shortLabel || pick.type || '1'}
                 </span>
                 <span
-                  className={`hidden sm:inline-block w-[1.625rem] text-right text-xs font-semibold tabular-nums ${
-                    isPickSelected ? 'text-theme-primary-text' : 'text-theme-main'
+                  className={`hidden sm:inline-block shrink-0 text-xs font-semibold tabular-nums ${
+                    isPickSelected ? 'text-theme-primary-text/90' : 'text-theme-main'
                   }`}
                 >
                   {pick.probabilityPercent.toFixed(0)}%
                 </span>
               </button>
             ) : (
-              <div className="flex items-center justify-center gap-1 tabular-nums">
-                <span className="min-w-[2rem] max-w-[3.75rem] sm:max-w-[4.625rem] truncate px-1.5 h-[1.3125rem] flex items-center justify-center rounded-md text-2xs leading-none font-bold whitespace-nowrap shrink-0 tabular-nums bg-theme-model-pick text-theme-model-pick-text">
+              <div className="w-full h-[2.25rem] px-1.5 flex items-center justify-center gap-1 rounded-lg bg-theme-subtle tabular-nums">
+                <span className="truncate text-xs leading-none font-bold text-theme-model-pick tabular-nums">
                   {pick.shortLabel || pick.type || '1'}
                 </span>
-                <span className="hidden sm:inline-block w-[1.5625rem] text-right text-xs font-semibold text-theme-main tabular-nums">
+                <span className="hidden sm:inline-block shrink-0 text-xs font-semibold text-theme-main tabular-nums">
                   {pick.probabilityPercent.toFixed(0)}%
                 </span>
               </div>

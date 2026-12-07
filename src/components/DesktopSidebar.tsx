@@ -13,7 +13,7 @@ interface DesktopSidebarProps {
   onSelectTab: (tab: 'FIXTURES' | 'ACCAS' | 'STANDINGS' | 'HISTORY' | 'BETS') => void;
   selectedLeague: string;
   onSelectLeague: (league: string) => void;
-  onOpenTerminal: () => void;
+  onOpenTerminal?: () => void;
   onOpenLeagueModal: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -354,15 +354,17 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = React.memo(({
             <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenTerminal}
-            className="h-[2rem] w-[2rem] rounded-xl bg-theme-subtle text-theme-main hover:bg-theme-card hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors duration-150 cursor-pointer flex items-center justify-center shrink-0"
-            title="System Terminal & Logs"
-            aria-label="Open Terminal Logs"
-          >
-            <Terminal className="w-4 h-4" />
-          </button>
+          {onOpenTerminal && (
+            <button
+              type="button"
+              onClick={onOpenTerminal}
+              className="h-[2rem] w-[2rem] rounded-xl bg-theme-subtle text-theme-main hover:bg-theme-card hover:text-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent transition-colors duration-150 cursor-pointer flex items-center justify-center shrink-0"
+              title="System Terminal & Logs"
+              aria-label="Open Terminal Logs"
+            >
+              <Terminal className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </aside>

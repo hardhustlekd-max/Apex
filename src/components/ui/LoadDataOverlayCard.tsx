@@ -6,6 +6,7 @@ export interface LoadDataOverlayCardProps {
   isOpen: boolean;
   isLoading?: boolean;
   disabled?: boolean;
+  canEnable?: boolean;
   title?: string;
   onEnableLoadData: () => void;
 }
@@ -14,6 +15,7 @@ export const LoadDataOverlayCard: React.FC<LoadDataOverlayCardProps> = React.mem
   isOpen,
   isLoading = false,
   disabled = false,
+  canEnable = true,
   title = 'Load Data Switched Off',
   onEnableLoadData,
 }) => {
@@ -46,16 +48,22 @@ export const LoadDataOverlayCard: React.FC<LoadDataOverlayCardProps> = React.mem
         </span>
 
         {!isLoading && (
-          <Button
-            id="banner-load-data-toggle-btn"
-            variant="primary"
-            size="sm"
-            onClick={onEnableLoadData}
-            disabled={disabled}
-            className="mt-0.5"
-          >
-            <span>Load Data ON</span>
-          </Button>
+          canEnable ? (
+            <Button
+              id="banner-load-data-toggle-btn"
+              variant="primary"
+              size="sm"
+              onClick={onEnableLoadData}
+              disabled={disabled}
+              className="mt-0.5"
+            >
+              <span>Load Data ON</span>
+            </Button>
+          ) : (
+            <span className="text-xs text-theme-sub">
+              An administrator can enable data loading in Settings.
+            </span>
+          )
         )}
       </div>
     </div>

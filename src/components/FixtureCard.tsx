@@ -547,7 +547,7 @@ export const FixtureCard: React.FC<FixtureCardProps> = React.memo(({
               aria-pressed={isPickSelected}
               onClick={(e) => handleAddBet(e, pickKey, pick.label, pick.probabilityPercent / 100)}
               title="Tap to add prediction pick to Bet Builder"
-              className={`min-h-[2.25rem] max-w-full flex items-center gap-1.5 min-w-0 truncate text-sm cursor-pointer touch-manipulation px-2.5 py-1 -mx-1 rounded-xl transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+              className={`h-[2.25rem] min-h-[2.25rem] max-w-full flex items-center gap-1.5 min-w-0 truncate text-xs cursor-pointer touch-manipulation px-2.5 py-1 -mx-1 rounded-lg transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                 isPickSelected
                   ? 'bg-theme-primary text-theme-primary-text'
                   : 'bg-theme-subtle hover:bg-theme-primary/15'

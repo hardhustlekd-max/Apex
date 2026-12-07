@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
+import { AuthenticatedRequest, requireAuth } from '../core/auth.js';
 import { db } from '../core/db.js';
 import { getSqliteGateState, isSqliteEnabled } from '../core/sqliteClient.js';
 import { isScrapingEnabled } from '../core/scrapingGate.js';
@@ -7,6 +8,7 @@ import { fixturesWorkerService } from '../services/fixturesWorkerService.js';
 import { flashscoreScraperService } from '../services/flashscoreScraperService.js';
 
 const router = Router();
+router.use(requireAuth);
 
 // Cooldown map so direct dc_1_<id> Flashscore probes aren't spammed on every poll
 const directProbeCooldown = new Map<string, number>();
@@ -221,7 +223,8 @@ async function evaluateAndSyncBets(forceLive: boolean): Promise<{ count: number;
   return { count: bets.length, bets };
 }
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.authUser!.id;
   try {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     if (!isSqliteEnabled()) {
@@ -237,24 +240,26 @@ router.get('/', async (req: Request, res: Response) => {
     const forceLive = req.query.live === '1' || req.query.force === '1';
     const now = Date.now();
 
-    // Fast path: Return cached evaluation if recent and not forced
+    // Fast path: Return cached evaluation filtered to the current user
     if (!forceLive && lastEvaluatedBetsResponse && (now - lastEvaluatedBetsTime < BETS_CACHE_TTL_MS)) {
+      const userBets = lastEvaluatedBetsResponse.bets.filter((b) => b.userId === userId);
       return res.json({
         success: true,
         cached: true,
-        count: lastEvaluatedBetsResponse.count,
-        bets: lastEvaluatedBetsResponse.bets,
+        count: userBets.length,
+        bets: userBets,
       });
     }
 
     // Coalesce concurrent requests into a single in-flight evaluation
     if (inFlightBetsEvaluation) {
       const coalesced = await inFlightBetsEvaluation;
+      const userBets = coalesced.bets.filter((b) => b.userId === userId);
       return res.json({
         success: true,
         coalesced: true,
-        count: coalesced.count,
-        bets: coalesced.bets,
+        count: userBets.length,
+        bets: userBets,
       });
     }
 
@@ -280,16 +285,17 @@ router.get('/', async (req: Request, res: Response) => {
       });
 
     const result = await inFlightBetsEvaluation;
+    const userBets = result.bets.filter((b) => b.userId === userId);
     return res.json({
       success: true,
-      count: result.count,
-      bets: result.bets,
+      count: userBets.length,
+      bets: userBets,
     });
   } catch (err: any) {
     console.error('[BetsRouter] Error in bets get handler:', err);
-    // Graceful fallback to existing bets rather than throwing 500
+    // Graceful fallback to existing user bets rather than throwing 500
     try {
-      const fallbackBets = isSqliteEnabled() ? db.getAllBets() : [];
+      const fallbackBets = isSqliteEnabled() ? db.getAllBets(userId) : [];
       return res.json({
         success: true,
         degraded: true,
@@ -302,7 +308,7 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/', (req: Request, res: Response) => {
+router.post('/', (req: AuthenticatedRequest, res: Response) => {
   try {
     if (!isSqliteEnabled()) {
       return res.status(409).json({
@@ -316,7 +322,10 @@ router.post('/', (req: Request, res: Response) => {
     if (!bet || !bet.id || !Array.isArray(bet.selections)) {
       return res.status(400).json({ success: false, error: 'Invalid bet object format' });
     }
-    db.saveBet(bet);
+    db.saveBet({
+      ...bet,
+      userId: req.authUser!.id,
+    });
     db.evaluateBets();
 
     // Invalidate evaluation cache
@@ -329,7 +338,7 @@ router.post('/', (req: Request, res: Response) => {
   }
 });
 
-router.delete('/:id', (req: Request, res: Response) => {
+router.delete('/:id', (req: AuthenticatedRequest, res: Response) => {
   try {
     if (!isSqliteEnabled()) {
       return res.status(409).json({
@@ -340,7 +349,10 @@ router.delete('/:id', (req: Request, res: Response) => {
       });
     }
     const { id } = req.params;
-    db.deleteBet(id);
+    const deleted = db.deleteBet(id, req.authUser!.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Bet slip not found for this account' });
+    }
 
     // Invalidate evaluation cache
     lastEvaluatedBetsResponse = null;

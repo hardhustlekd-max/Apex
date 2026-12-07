@@ -93,7 +93,7 @@ export const AppLogo: React.FC<AppLogoProps> = ({
   variant,
   mode,
   className = '',
-  title = 'Apex Live Score',
+  title = 'Apex predictions',
 }) => {
   const [liveVariant, setLiveVariant] = useState<AppLogoVariant>(() =>
     normalizeVariant(getActiveColorThemeId())

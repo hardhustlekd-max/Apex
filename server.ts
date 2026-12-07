@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { app } from './src/app.js';
+import { ensureAuthSchemaReady } from './src/core/auth.js';
 import { getSqliteGateState, restoreLoadDataGateIfPersisted } from './src/core/sqliteClient.js';
 import { db } from './src/core/db.js';
 import { predictionsDb } from './src/core/predictionsDb.js';
@@ -23,6 +24,15 @@ async function startServer() {
   const parsedPort = Number.parseInt(process.env.PORT ?? '', 10);
   const PORT = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
 
+  // Synchronously restore persisted Load Data gate flags before listening so early
+  // /api/settings/storage-status requests immediately reflect the persisted ON/OFF state.
+  let restored = { enabled: false, sqliteGate: { enabled: false }, scrapingGate: { enabled: false } } as ReturnType<typeof restoreLoadDataGateIfPersisted>;
+  try {
+    restored = restoreLoadDataGateIfPersisted();
+  } catch (err: any) {
+    console.warn('[Server] Gate restore notice:', err?.message || err);
+  }
+
   // Bind and listen on PORT immediately so reverse proxies (Cloud Run, Railway, Envoy)
   // receive immediate TCP connections rather than ECONNREFUSED 502 Bad Gateway while subsystems initialize
   const server = app.listen(PORT, '0.0.0.0', () => {
@@ -34,27 +44,27 @@ async function startServer() {
   server.headersTimeout = 66000;
   server.requestTimeout = 60000;
 
-  // Asynchronously restore persisted Load Data & scraping gate state without delaying port listening
-  try {
-    const restored = restoreLoadDataGateIfPersisted();
-    if (restored.enabled) {
-      await db.init().catch(() => {});
-      await predictionsDb.init().catch(() => {});
-      // Defer bootstrap calibration to prevent event loop blocking during server startup
-      setTimeout(() => {
-        ServerEngine.scheduleCalibrationBootstrapIfNeeded();
-      }, 4000);
-      console.log(
-        `[SQLite] Restored persisted Load Data state (sqlite=${restored.sqliteGate.enabled}, scraping=${restored.scrapingGate.enabled}).`
-      );
-    } else {
-      const gate = getSqliteGateState();
-      console.log(
-        `[SQLite] Startup initialization blocked (enabled=${gate.enabled}, dbExists=${gate.dbExists}). Waiting for manual switch.`
-      );
-    }
-  } catch (err: any) {
-    console.warn('[Server] Gate restore notice:', err?.message || err);
+  // Ensure Better Auth tables & migrations are ready
+  await ensureAuthSchemaReady().catch((err) => {
+    console.warn('[AuthDB] Startup migration notice:', err?.message || err);
+  });
+
+  // Asynchronously finish initializing DB tables and background calibration without delaying port listening
+  if (restored.enabled) {
+    await db.init().catch(() => {});
+    await predictionsDb.init().catch(() => {});
+    // Defer bootstrap calibration to prevent event loop blocking during server startup
+    setTimeout(() => {
+      ServerEngine.scheduleCalibrationBootstrapIfNeeded();
+    }, 4000);
+    console.log(
+      `[SQLite] Restored persisted Load Data state (sqlite=${restored.sqliteGate.enabled}, scraping=${restored.scrapingGate.enabled}).`
+    );
+  } else {
+    const gate = getSqliteGateState();
+    console.log(
+      `[SQLite] Startup initialization blocked (enabled=${gate.enabled}, dbExists=${gate.dbExists}). Waiting for manual switch.`
+    );
   }
 
   const distPath = path.join(process.cwd(), 'dist');

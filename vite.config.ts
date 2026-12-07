@@ -1,12 +1,30 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+function suppressHmrClientErrorsPlugin(): Plugin {
+  return {
+    name: 'suppress-hmr-client-errors',
+    enforce: 'post',
+    transform(code: string, id: string) {
+      if (id.includes('@vite/client') || id.includes('vite/dist/client/client.mjs')) {
+        return {
+          code: code
+            .replace(/reject\(new Error\("WebSocket closed without opened\."\)\);/g, 'resolve();')
+            .replace(/throw e;/g, 'return;'),
+          map: null,
+        };
+      }
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
     plugins: [
+      suppressHmrClientErrorsPlugin(),
       react(),
       tailwindcss(),
       VitePWA({
@@ -101,6 +119,21 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'react-simple-pull-to-refresh',
+        'html-to-image',
+        'better-auth/client',
+        'better-auth/client/plugins',
+      ],
     },
     build: {
       rollupOptions: {

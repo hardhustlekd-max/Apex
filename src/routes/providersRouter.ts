@@ -6,9 +6,12 @@ import { loggerService } from '../services/loggerService.js';
 import { syncJobService } from '../services/syncJobService.js';
 import { fixturesWorkerService } from '../services/fixturesWorkerService.js';
 import { isSqliteEnabled } from '../core/sqliteClient.js';
+import { requireAdmin, requireAuth } from '../core/auth.js';
 import { getScrapingGateState, isScrapingEnabled } from '../core/scrapingGate.js';
+import { invalidatePublicPerformanceCache } from '../services/publicMetricsService.js';
 
 export const providersRouter = Router();
+providersRouter.use(requireAuth);
 
 providersRouter.get('/', (req, res) => {
   try {
@@ -73,7 +76,8 @@ providersRouter.get('/live-scores', async (req, res) => {
 // ==========================================
 
 // Starts a detached background sync job and returns HTTP 202 immediately with Job ID
-providersRouter.post('/sync/start', (req, res) => {
+providersRouter.post('/sync/start', requireAdmin, (req, res) => {
+  invalidatePublicPerformanceCache();
   try {
     if (!isSqliteEnabled()) {
       return res.status(409).json({
@@ -120,13 +124,14 @@ providersRouter.get('/sync/active', (req, res) => {
 });
 
 // Cancels a running sync job
-providersRouter.post('/sync/cancel/:jobId', (req, res) => {
+providersRouter.post('/sync/cancel/:jobId', requireAdmin, (req, res) => {
   const cancelled = syncJobService.cancelJob(req.params.jobId);
   res.json({ success: cancelled });
 });
 
 // Dedicated Historical Data Scraper Endpoint
-providersRouter.post('/flashscore/sync-history', async (req, res) => {
+providersRouter.post('/flashscore/sync-history', requireAdmin, async (req, res) => {
+  invalidatePublicPerformanceCache();
   try {
     if (!isSqliteEnabled()) {
       return res.status(409).json({

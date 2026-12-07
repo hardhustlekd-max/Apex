@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireAuth } from '../core/auth.js';
 import { db } from '../core/db.js';
 import { predictionsDb } from '../core/predictionsDb.js';
 import { getSqliteGateState, isSqliteEnabled } from '../core/sqliteClient.js';
@@ -20,6 +21,7 @@ import {
 } from '../services/historyExportService.js';
 
 export const fixturesRouter = Router();
+fixturesRouter.use(requireAuth);
 
 function isEtagMatch(clientEtag: string | undefined, serverEtag: string): boolean {
   if (!clientEtag) return false;

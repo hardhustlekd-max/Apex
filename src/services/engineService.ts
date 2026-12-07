@@ -17,11 +17,14 @@ import {
   LeagueVolatilityRecord,
   LeagueRuleProfile,
   TeamSuggestionsResponse,
+  PublicPerformanceSummary,
+  FavoriteLeagueEntry,
 } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import { loggerService, TerminalLogEntry } from './loggerService.js';
 import { ClientCache } from '../core/clientCache.js';
 import { buildFavoriteFilterTokens, getFavoriteLeagues } from '../core/favoriteLeagues.js';
+import { buildClientAuthHeaders, clearInMemoryAuthToken } from '../lib/authClient.js';
 
 let localSettings: EngineSettings = {
   rollingMatchWindow: 15,
@@ -117,21 +120,14 @@ export class EngineService {
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
         try {
-          const fetchHeaders: Record<string, string> = {
-            'Accept': 'application/json',
-          };
-          if (options?.headers) {
-            if (options.headers instanceof Headers) {
-              options.headers.forEach((v, k) => { fetchHeaders[k] = v; });
-            } else if (Array.isArray(options.headers)) {
-              options.headers.forEach(([k, v]) => { fetchHeaders[k] = v; });
-            } else {
-              Object.assign(fetchHeaders, options.headers);
-            }
+          const fetchHeaders = buildClientAuthHeaders(options?.headers);
+          if (!fetchHeaders['Accept']) {
+            fetchHeaders['Accept'] = 'application/json';
           }
 
           const res = await fetch(url, {
             cache: options?.cache ?? 'default',
+            credentials: 'include',
             ...options,
             headers: fetchHeaders,
             signal: controller.signal,
@@ -156,17 +152,21 @@ export class EngineService {
                 parsedErrorJson = JSON.parse(errText);
               } catch {}
             }
+            if (res.status === 401) {
+              clearInMemoryAuthToken();
+            }
             const isExpectedGateBlock =
               res.status === 409 && Boolean(parsedErrorJson?.sqliteBlocked || parsedErrorJson?.scrapingBlocked);
+            const isExpectedAuthBlock = res.status === 401 || res.status === 403;
 
-            // Avoid logging errors when polling the logs endpoint itself to prevent recursive log flooding
+            // Avoid logging errors when polling logs or expected auth/gate blocks
             const isLogsQuery = url.includes('/api/logs');
             const isGatewayError =
               isProxyTransient ||
               errText.includes('Application failed to respond') ||
               errText.includes('Bad Gateway');
 
-            if (!isExpectedGateBlock && !isLogsQuery) {
+            if (!isExpectedGateBlock && !isExpectedAuthBlock && !isLogsQuery) {
               loggerService.addLog({
                 level: isGatewayError ? 'WARN' : (res.status >= 500 ? 'ERROR' : 'WARN'),
                 category: 'DATA_FETCH',
@@ -356,7 +356,8 @@ export class EngineService {
     try {
       const res = await fetch(url, {
         method: 'GET',
-        headers: fetchHeaders,
+        credentials: 'include',
+        headers: buildClientAuthHeaders(fetchHeaders),
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
@@ -427,7 +428,11 @@ export class EngineService {
     }
 
     try {
-      const res = await fetch(url, { method: 'GET', headers });
+      const res = await fetch(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildClientAuthHeaders(headers),
+      });
       if (res.status === 304 && cached?.data) {
         return cached.data;
       }
@@ -513,7 +518,8 @@ export class EngineService {
     try {
       const res = await fetch('/api/fixtures/leagues', {
         method: 'GET',
-        headers,
+        credentials: 'include',
+        headers: buildClientAuthHeaders(headers),
         cache: 'no-cache',
       });
       if (res.status === 304 && cached?.data) {
@@ -638,7 +644,7 @@ export class EngineService {
       tableCounts?: Record<string, number>;
     };
   } | null> {
-    const serverData = await this.safeJsonFetch('/api/settings/storage-status');
+    const serverData = await this.safeJsonFetch('/api/settings/storage-status', { cache: 'no-store' });
     if (serverData && serverData.success) {
       const enabled = Boolean(
         serverData.loadDataEnabled ?? (serverData.sqliteGate?.enabled && serverData.scrapingGate?.enabled)
@@ -697,7 +703,7 @@ export class EngineService {
     rawFeedsCount: number;
     mirrors: Array<{ name: string; url: string; status: string }>;
   } | null> {
-    const serverData = await this.safeJsonFetch('/api/settings/scraper-status');
+    const serverData = await this.safeJsonFetch('/api/settings/scraper-status', { cache: 'no-store' });
     if (serverData && serverData.success) {
       return {
         enabled: Boolean(serverData.enabled),
@@ -1169,7 +1175,7 @@ export class EngineService {
       };
     }
 
-    const serverData = await this.safeJsonFetch('/api/stats');
+    const serverData = await this.safeJsonFetch('/api/stats', { cache: 'no-store' });
     if (serverData && serverData.success && serverData.stats) {
       return {
         ...serverData.stats,
@@ -1269,7 +1275,11 @@ export class EngineService {
     }
 
     try {
-      const res = await fetch(`/api/fixtures/live?${urlParams.toString()}`, { method: 'GET', headers });
+      const res = await fetch(`/api/fixtures/live?${urlParams.toString()}`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildClientAuthHeaders(headers),
+      });
       if (res.status === 304 && cached?.data) {
         return cached.data;
       }
@@ -1302,7 +1312,11 @@ export class EngineService {
     }
 
     try {
-      const res = await fetch('/api/providers/live-scores', { method: 'GET', headers });
+      const res = await fetch('/api/providers/live-scores', {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildClientAuthHeaders(headers),
+      });
       if (res.status === 304 && cached?.data) {
         return cached.data;
       }
@@ -1387,7 +1401,11 @@ export class EngineService {
     }
 
     try {
-      const res = await fetch(`/api/fixtures/history?${params.toString()}`, { method: 'GET', headers });
+      const res = await fetch(`/api/fixtures/history?${params.toString()}`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildClientAuthHeaders(headers),
+      });
       if (res.status === 304 && cached?.data) {
         return cached.data;
       }
@@ -1677,7 +1695,8 @@ export class EngineService {
     try {
       const res = await fetch(`/api/fixtures/teams/suggest?${urlParams.toString()}`, {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        headers: buildClientAuthHeaders({ Accept: 'application/json' }),
         signal: options?.signal,
       });
       if (res.ok) {
@@ -1850,10 +1869,11 @@ export class EngineService {
     try {
       const res = await fetch('/api/fixtures/history/export', {
         method: 'POST',
-        headers: {
+        credentials: 'include',
+        headers: buildClientAuthHeaders({
           'Content-Type': 'application/json',
           Accept: '*/*',
-        },
+        }),
         body: JSON.stringify(params),
       });
 
@@ -1900,5 +1920,47 @@ export class EngineService {
         error: err?.message || 'Failed to export historical evaluation',
       };
     }
+  }
+
+  public static async getPublicPerformanceSummary(): Promise<PublicPerformanceSummary | null> {
+    const res = await this.safeJsonFetch('/api/public/performance-summary', { cache: 'no-store' });
+    if (res && res.success && res.summary) {
+      return res.summary as PublicPerformanceSummary;
+    }
+    return null;
+  }
+
+  public static async getAccountBootstrapStatus(): Promise<{
+    needsAdminBootstrap: boolean;
+    totalUsers: number;
+  }> {
+    const res = await this.safeJsonFetch('/api/account/bootstrap-status', { cache: 'no-store' });
+    return {
+      needsAdminBootstrap: Boolean(res?.needsAdminBootstrap),
+      totalUsers: Number(res?.totalUsers || 0),
+    };
+  }
+
+  public static async getAccountPreferences(): Promise<{
+    colorTheme?: string;
+    favoriteLeagues?: FavoriteLeagueEntry[];
+  } | null> {
+    const res = await this.safeJsonFetch('/api/account/preferences', { cache: 'no-store' });
+    if (res && res.success && res.preferences) {
+      return res.preferences;
+    }
+    return null;
+  }
+
+  public static async saveAccountPreferences(prefs: {
+    colorTheme?: string;
+    favoriteLeagues?: FavoriteLeagueEntry[];
+  }): Promise<boolean> {
+    const res = await this.safeJsonFetch('/api/account/preferences', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(prefs),
+    });
+    return Boolean(res?.success);
   }
 }
