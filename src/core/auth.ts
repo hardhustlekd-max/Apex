@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { betterAuth } from 'better-auth';
 import { admin, bearer } from 'better-auth/plugins';
 import { getMigrations } from 'better-auth/db/migration';
@@ -11,11 +13,33 @@ import {
 } from './authDb.js';
 import { isSqliteEnabled, getSqliteDb } from './sqliteClient.js';
 
-const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
-const RESOLVED_AUTH_SECRET =
-  (process.env.BETTER_AUTH_SECRET && process.env.BETTER_AUTH_SECRET.trim().length >= 16
-    ? process.env.BETTER_AUTH_SECRET.trim()
-    : RUNTIME_FALLBACK_SECRET);
+function resolveAuthSecret(): string {
+  const envSecret = process.env.BETTER_AUTH_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
+  }
+
+  const dataDir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
+  const secretFile = path.join(dataDir, '.better-auth-secret');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const saved = fs.readFileSync(secretFile, 'utf8').trim();
+      if (saved.length >= 32) {
+        return saved;
+      }
+    }
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const RESOLVED_AUTH_SECRET = resolveAuthSecret();
 
 function parseHostFromUrl(urlStr?: string): string | null {
   if (!urlStr) return null;
@@ -34,7 +58,7 @@ const extraAllowedHosts = [
 ].filter((h): h is string => Boolean(h && h.trim()));
 
 export const auth = betterAuth({
-  appName: 'Apex Live Score',
+  appName: 'Apex predictions',
   secret: RESOLVED_AUTH_SECRET,
   basePath: '/api/auth',
   baseURL: {

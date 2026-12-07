@@ -8,3 +8,4 @@ dist/
 data/*.db-wal
 data/*.db-shm
 data/*.corrupt.*
+data/.better-auth-secret
