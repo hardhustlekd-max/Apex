@@ -13,7 +13,6 @@ import {
   TrendingUp,
   ArrowRight,
   AlertCircle,
-  KeyRound,
 } from 'lucide-react';
 import { AppLogo, Button, Card, Input, SegmentedTabs, StatTile } from './ui/index.js';
 import { PublicPerformanceSummary } from '../core/types.js';
@@ -27,7 +26,7 @@ interface PublicLandingPageProps {
   onShowToast?: (message: string, type?: 'success' | 'info' | 'danger') => void;
 }
 
-type AuthMode = 'SIGN_IN' | 'SIGN_UP' | 'FORGOT_PASSWORD';
+type AuthMode = 'SIGN_IN' | 'SIGN_UP';
 
 function formatPct(value: number | undefined | null): string {
   if (value === undefined || value === null || !Number.isFinite(value)) return '0.0%';
@@ -56,7 +55,6 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
-  const [verificationCode, setVerificationCode] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -103,9 +101,6 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
     setAuthError(null);
     setPassword('');
     setConfirmPassword('');
-    if (nextMode === 'FORGOT_PASSWORD') {
-      setVerificationCode('');
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -117,51 +112,6 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
       setAuthError('Enter a valid email address.');
       return;
     }
-
-    if (authMode === 'FORGOT_PASSWORD') {
-      if (verificationCode.trim() !== '654321') {
-        setAuthError('Invalid verification code.');
-        return;
-      }
-      if (password.length < 8) {
-        setAuthError('New password must be at least 8 characters.');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setAuthError('Passwords do not match.');
-        return;
-      }
-
-      setIsSubmitting(true);
-      try {
-        const res = await fetch('/api/account/reset-password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: cleanEmail,
-            code: verificationCode.trim(),
-            newPassword: password,
-          }),
-        });
-        const data = await res.json();
-        if (!data.success) {
-          setAuthError(data.error || 'Password reset failed.');
-          return;
-        }
-
-        onShowToast?.('Password reset successfully.', 'success');
-        setAuthMode('SIGN_IN');
-        setPassword('');
-        setConfirmPassword('');
-        setVerificationCode('');
-      } catch (err: unknown) {
-        setAuthError(err instanceof Error ? err.message : 'Password reset failed.');
-      } finally {
-        setIsSubmitting(false);
-      }
-      return;
-    }
-
     if (password.length < 8) {
       setAuthError('Password must be at least 8 characters.');
       return;
@@ -377,18 +327,14 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             </Card>
           </div>
 
-          {/* Inline Account Sign-In / Sign-Up / Reset Password Panel */}
+          {/* Inline Account Sign-In / Sign-Up Panel */}
           <div ref={authPanelRef} className="lg:col-span-5 min-w-0">
             <Card surface="elevated" padding="lg" radius="2xl" className="h-full flex flex-col justify-between gap-4">
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <Lock className="w-4 h-4 text-theme-primary shrink-0" />
                   <h2 className="text-lg font-bold text-theme-main tracking-[-0.015em]">
-                    {authMode === 'SIGN_IN'
-                      ? 'Sign in'
-                      : authMode === 'SIGN_UP'
-                      ? 'Create account'
-                      : 'Reset password'}
+                    {authMode === 'SIGN_IN' ? 'Sign in' : 'Create account'}
                   </h2>
                 </div>
 
@@ -396,7 +342,6 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   items={[
                     { id: 'SIGN_IN', label: 'Sign In' },
                     { id: 'SIGN_UP', label: 'Create Account' },
-                    { id: 'FORGOT_PASSWORD', label: 'Reset Password' },
                   ]}
                   value={authMode}
                   onChange={handleSwitchMode}
@@ -410,13 +355,6 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   <div className="px-3 py-2 rounded-xl bg-theme-primary-subtle border border-theme-accent/30 flex items-center gap-2 text-xs text-theme-main">
                     <ShieldCheck className="w-4 h-4 text-theme-primary shrink-0" />
                     <span>First account receives Administrator role.</span>
-                  </div>
-                )}
-
-                {authMode === 'FORGOT_PASSWORD' && (
-                  <div className="px-3 py-2 rounded-xl bg-theme-primary-subtle border border-theme-accent/30 flex items-center gap-2 text-xs text-theme-main">
-                    <KeyRound className="w-4 h-4 text-theme-primary shrink-0" />
-                    <span>Enter your email and verification code to reset password.</span>
                   </div>
                 )}
 
@@ -474,51 +412,19 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   />
                 </div>
 
-                {authMode === 'FORGOT_PASSWORD' && (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="auth-verification-code-input"
-                      className="block text-xs font-medium text-theme-sub"
-                    >
-                      Verification Code
-                    </label>
-                    <Input
-                      id="auth-verification-code-input"
-                      type="text"
-                      placeholder="Enter verification code"
-                      value={verificationCode}
-                      onChange={(e) => setVerificationCode(e.target.value)}
-                      leftIcon={<KeyRound className="w-3.5 h-3.5" />}
-                      disabled={isSubmitting}
-                      required
-                    />
-                  </div>
-                )}
-
                 <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="auth-password-input"
-                      className="block text-xs font-medium text-theme-sub"
-                    >
-                      {authMode === 'FORGOT_PASSWORD' ? 'New Password' : 'Password'}
-                    </label>
-                    {authMode === 'SIGN_IN' && (
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchMode('FORGOT_PASSWORD')}
-                        className="text-2xs font-medium text-theme-primary hover:underline cursor-pointer"
-                      >
-                        Forgot password?
-                      </button>
-                    )}
-                  </div>
+                  <label
+                    htmlFor="auth-password-input"
+                    className="block text-xs font-medium text-theme-sub"
+                  >
+                    Password
+                  </label>
                   <div className="relative">
                     <Input
                       id="auth-password-input"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete={authMode === 'SIGN_IN' ? 'current-password' : 'new-password'}
-                      placeholder={authMode === 'SIGN_IN' ? 'Enter password' : 'At least 8 characters'}
+                      placeholder={authMode === 'SIGN_UP' ? 'At least 8 characters' : 'Enter password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       leftIcon={<Lock className="w-3.5 h-3.5" />}
@@ -537,7 +443,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   </div>
                 </div>
 
-                {(authMode === 'SIGN_UP' || authMode === 'FORGOT_PASSWORD') && (
+                {authMode === 'SIGN_UP' && (
                   <div className="space-y-1">
                     <label
                       htmlFor="auth-confirm-password-input"
@@ -571,14 +477,10 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                     {isSubmitting
                       ? authMode === 'SIGN_IN'
                         ? 'Signing in...'
-                        : authMode === 'SIGN_UP'
-                        ? 'Creating account...'
-                        : 'Resetting password...'
+                        : 'Creating account...'
                       : authMode === 'SIGN_IN'
                       ? 'Sign In'
-                      : authMode === 'SIGN_UP'
-                      ? 'Create Account'
-                      : 'Reset Password'}
+                      : 'Create Account'}
                   </span>
                 </Button>
               </form>
@@ -645,7 +547,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 <div className="hidden sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 bg-theme-card border-b border-theme-subdued text-xs font-medium text-theme-sub">
                   <span>Match</span>
                   <span>Pick</span>
-                  <span className="text-right min-w-[6.25rem]">Score / Result</span>
+                  <span className="text-right min-w-[6.75rem]">Score / Result</span>
                 </div>
 
                 <div className="divide-y divide-[var(--border-subdued)] flex-1 min-w-0">
