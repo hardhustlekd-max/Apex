@@ -184,10 +184,10 @@ export class MelbetOddsService {
       try {
         const [lineRes, liveRes] = await Promise.all([
           this.fetchMelbetJson<{ Value?: MelbetGameSummary[] }>(
-            '/service-api/LineFeed/Get1x2_VZip?sports=1&count=200&lng=en&mode=4&getEmpty=true'
+            '/service-api/LineFeed/Get1x2_VZip?sports=1&count=1000&lng=en&mode=4&getEmpty=true'
           ),
           this.fetchMelbetJson<{ Value?: MelbetGameSummary[] }>(
-            '/service-api/LiveFeed/Get1x2_VZip?sports=1&count=200&lng=en&mode=4'
+            '/service-api/LiveFeed/Get1x2_VZip?sports=1&count=500&lng=en&mode=4'
           ),
         ]);
 
@@ -930,12 +930,15 @@ export class MelbetOddsService {
   async prefetchOddsForUpcomingFixtures(
     upcoming: Fixture[],
     limit = 200,
-    concurrency = 6
+    concurrency = 6,
+    onProgress?: (processed: number, total: number, fetchedCount: number) => void,
+    options?: { forceRefreshAll?: boolean }
   ): Promise<number> {
     if (!isScrapingEnabled() || !isSqliteEnabled() || !upcoming || upcoming.length === 0) return 0;
 
     const existingOddsMap = db.getAllMatchOddsCache();
     const nowMs = Date.now();
+    const forceRefreshAll = options?.forceRefreshAll ?? (limit === 0);
 
     // Hydrate any already-cached Melbet odds onto incoming fixtures first
     for (const f of upcoming) {
@@ -948,7 +951,7 @@ export class MelbetOddsService {
       }
     }
 
-    const candidates = upcoming
+    const candidateEntries = upcoming
       .map((f) => {
         if (f.status === 'FINISHED' || f.status === 'CANCELLED' || f.status === 'POSTPONED') return null;
         const cleanId = f.id.replace(/^fs_/, '').replace(/^hist_/, '').trim();
@@ -976,7 +979,7 @@ export class MelbetOddsService {
           timestamp: f.timestamp,
           status: f.status,
         });
-        if (!isMissing && !isExpired) return null;
+        if (!isMissing && !isExpired && !forceRefreshAll) return null;
         return { fixture: f, isMissing };
       })
       .filter((x): x is { fixture: Fixture; isMissing: boolean } => Boolean(x))
@@ -989,16 +992,37 @@ export class MelbetOddsService {
         const da = `${a.fixture.matchDate} ${a.fixture.kickOffTime}`;
         const dbDate = `${b.fixture.matchDate} ${b.fixture.kickOffTime}`;
         return da.localeCompare(dbDate);
-      })
-      .slice(0, limit)
-      .map((x) => x.fixture);
+      });
+
+    // If limit > 0, cap the candidates; if limit === 0, process all candidates without limit!
+    const candidates = limit > 0 ? candidateEntries.slice(0, limit).map((x) => x.fixture) : candidateEntries.map((x) => x.fixture);
 
     if (candidates.length === 0) return 0;
 
+    // Preload top listing games in bulk once before processing the candidate batches
+    await this.getTopListingGames().catch(() => []);
+
     let fetchedCount = 0;
-    const savedBatch: Array<{ fixtureId: string; odds: ScrapedMarketOdds }> = [];
+    let processedCount = 0;
+    const pendingBatch: Array<{ fixtureId: string; odds: ScrapedMarketOdds }> = [];
     const candidateByCleanId = new Map<string, Fixture>();
     const safeConcurrency = Math.max(1, Math.min(8, concurrency));
+
+    const flushPendingBatch = () => {
+      if (pendingBatch.length === 0 || !isSqliteEnabled()) return;
+      const batchToSave = pendingBatch.splice(0, pendingBatch.length);
+      try {
+        const mergedMap = db.saveMatchOddsBatch(batchToSave);
+        for (const [cleanId, mergedOdds] of mergedMap.entries()) {
+          const target = candidateByCleanId.get(cleanId);
+          if (target) {
+            target.marketOdds = mergedOdds;
+          }
+        }
+      } catch (err: any) {
+        console.warn('[MelbetOddsService] Non-fatal batch save notice:', err?.message);
+      }
+    };
 
     for (let i = 0; i < candidates.length; i += safeConcurrency) {
       if (!isScrapingEnabled() || !isSqliteEnabled()) break;
@@ -1024,25 +1048,35 @@ export class MelbetOddsService {
         })
       );
 
+      processedCount += slice.length;
+
       for (const { fixture, cleanId, odds } of results) {
         if (odds) {
           fixture.marketOdds = odds;
           candidateByCleanId.set(cleanId, fixture);
-          savedBatch.push({ fixtureId: cleanId, odds });
+          pendingBatch.push({ fixtureId: cleanId, odds });
           fetchedCount++;
         }
       }
+
+      // Periodically commit to SQLite every 24+ matches so progress is durable
+      if (pendingBatch.length >= 24) {
+        flushPendingBatch();
+      }
+
+      // Notify caller of live progress
+      if (onProgress) {
+        try {
+          onProgress(processedCount, candidates.length, fetchedCount);
+        } catch {}
+      }
+
+      // Cooperative yield to keep Node.js event loop responsive
+      await new Promise((resolve) => setImmediate(resolve));
     }
 
-    if (savedBatch.length > 0 && isSqliteEnabled()) {
-      const mergedMap = db.saveMatchOddsBatch(savedBatch);
-      for (const [cleanId, mergedOdds] of mergedMap.entries()) {
-        const target = candidateByCleanId.get(cleanId);
-        if (target) {
-          target.marketOdds = mergedOdds;
-        }
-      }
-    }
+    // Flush any remaining matches
+    flushPendingBatch();
 
     loggerService.addLog({
       level: 'SUCCESS',

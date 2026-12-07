@@ -593,18 +593,38 @@ export class SyncJobService {
 
       if (this.isTerminated(jobId)) return;
 
-      // Step 7: Scrape Melbet pre-match all-markets odds (with TTL refresh) & enrich recent shot statistics
+      // Step 7: Scrape Melbet pre-match all-markets odds (unlimited upcoming matches) & enrich recent shot statistics
       this.updateProgress(jobId, {
-        progress: 82,
+        progress: 80,
         stepIndex: 7,
         totalSteps: 8,
-        currentStep: 'Scraping Melbet market odds & enriching recent shot telemetry into SQLite...',
+        currentStep: `Scraping Melbet market odds for all ${upcoming.length} upcoming matches across active leagues...`,
       });
+
+      // Calculate dynamic timeout based on match count (at least 2 minutes, ~850ms per match)
+      const melbetPrefetchTimeout = Math.max(120_000, upcoming.length * 850);
+
       await this.runStepWithTimeout(
         jobId,
         'Melbet market odds prefetch',
-        90_000,
-        () => melbetOddsService.prefetchOddsForUpcomingFixtures(upcoming, 250, 6)
+        melbetPrefetchTimeout,
+        () =>
+          melbetOddsService.prefetchOddsForUpcomingFixtures(
+            upcoming,
+            0, // 0 = all upcoming matches across all active leagues without limit
+            6, // balanced concurrency
+            (processed, total, fetchedCount) => {
+              if (this.isTerminated(jobId)) return;
+              const pct = total > 0 ? Math.min(88, Math.round(80 + (processed / total) * 8)) : 84;
+              this.updateProgress(jobId, {
+                progress: pct,
+                stepIndex: 7,
+                totalSteps: 8,
+                currentStep: `Scraping Melbet market odds (${processed}/${total} matches, ${fetchedCount} odds captured)...`,
+              });
+            },
+            { forceRefreshAll: true }
+          )
       ).catch((oddsErr: any) => {
         if (this.isTerminated(jobId)) return 0;
         loggerService.addLog({
@@ -617,6 +637,13 @@ export class SyncJobService {
       });
 
       if (this.isTerminated(jobId)) return;
+
+      this.updateProgress(jobId, {
+        progress: 88,
+        stepIndex: 7,
+        totalSteps: 8,
+        currentStep: 'Enriching recent shot telemetry into SQLite...',
+      });
 
       await this.runStepWithTimeout(
         jobId,
