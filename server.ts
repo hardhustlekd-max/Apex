@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { app } from './src/app.js';
 import { ensureAuthSchemaReady } from './src/core/auth.js';
+import { RESOLVED_DATA_DIR } from './src/core/dataDir.js';
 import { getSqliteGateState, restoreLoadDataGateIfPersisted } from './src/core/sqliteClient.js';
 import { db } from './src/core/db.js';
 import { predictionsDb } from './src/core/predictionsDb.js';
@@ -48,6 +49,14 @@ async function startServer() {
   await ensureAuthSchemaReady().catch((err) => {
     console.warn('[AuthDB] Startup migration notice:', err?.message || err);
   });
+
+  if (process.env.NODE_ENV === 'production' && RESOLVED_DATA_DIR.source === 'LOCAL_DATA') {
+    console.warn(
+      '[Storage] Running in production without RAILWAY_VOLUME_MOUNT_PATH, DB_DIR, or DATA_DIR. Attach a Railway Volume to persist registered accounts and SQLite data across redeploys.'
+    );
+  } else {
+    console.log(`[Storage] Persistent data directory: ${RESOLVED_DATA_DIR.dir} (${RESOLVED_DATA_DIR.source})`);
+  }
 
   // Asynchronously finish initializing DB tables and background calibration without delaying port listening
   if (restored.enabled) {

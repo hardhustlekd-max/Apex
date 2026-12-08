@@ -1,20 +1,20 @@
 import Database from 'better-sqlite3';
-import fs from 'fs';
 import path from 'path';
+import { ensurePersistentDataDirExists, PERSISTENT_DATA_DIR, RESOLVED_DATA_DIR } from './dataDir.js';
 import { FavoriteLeagueEntry, PublicPerformanceSummary } from './types.js';
 
-const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data');
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
+export const DATA_DIR = ensurePersistentDataDirExists();
 export const AUTH_DB_PATH = path.join(DATA_DIR, 'auth.db');
 
+let isAuthDbClosed = false;
+
 function createAuthDb(): Database.Database {
+  ensurePersistentDataDirExists();
   const db = new Database(AUTH_DB_PATH);
   try {
     db.pragma('journal_mode = WAL');
-    db.pragma('synchronous = NORMAL');
+    db.pragma('synchronous = FULL');
+    db.pragma('wal_autocheckpoint = 100');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
   } catch (err: any) {
@@ -36,10 +36,34 @@ function createAuthDb(): Database.Database {
     );
   `);
 
+  console.log(
+    `[AuthDB] Initialized SQLite auth store at ${AUTH_DB_PATH} (dirSource=${RESOLVED_DATA_DIR.source})`
+  );
+
   return db;
 }
 
 export const authDb = createAuthDb();
+
+export function checkpointAuthDb(): void {
+  if (isAuthDbClosed) return;
+  try {
+    authDb.pragma('wal_checkpoint(TRUNCATE)');
+  } catch (err: any) {
+    console.warn('[AuthDB] WAL checkpoint notice:', err?.message);
+  }
+}
+
+export function closeAuthDb(): void {
+  if (isAuthDbClosed) return;
+  isAuthDbClosed = true;
+  try {
+    authDb.pragma('wal_checkpoint(TRUNCATE)');
+  } catch {}
+  try {
+    authDb.close();
+  } catch {}
+}
 
 export interface UserPreferencesRecord {
   colorTheme?: string;

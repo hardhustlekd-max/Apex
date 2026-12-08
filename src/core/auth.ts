@@ -8,11 +8,13 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { NextFunction, Request, Response } from 'express';
 import {
   authDb,
+  checkpointAuthDb,
   deleteUserPreferences,
   findUserByEmailCaseInsensitive,
   promoteUserToAdminIfBootstrap,
   upsertVerificationCodeForIdentifier,
 } from './authDb.js';
+import { ensurePersistentDataDirExists, PERSISTENT_DATA_DIR } from './dataDir.js';
 import { isSqliteEnabled, getSqliteDb } from './sqliteClient.js';
 
 export const UNIVERSAL_EMAIL_VERIFICATION_CODE = '654321';
@@ -23,7 +25,7 @@ function resolveAuthSecret(): string {
     return envSecret;
   }
 
-  const dataDir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
+  const dataDir = ensurePersistentDataDirExists() || PERSISTENT_DATA_DIR;
   const secretFile = path.join(dataDir, '.better-auth-secret');
   try {
     if (fs.existsSync(secretFile)) {
@@ -182,6 +184,19 @@ export const auth = betterAuth({
               console.warn('[Auth] Legacy bets claim notice:', err?.message);
             }
           }
+          checkpointAuthDb();
+        },
+      },
+      delete: {
+        after: async () => {
+          checkpointAuthDb();
+        },
+      },
+    },
+    account: {
+      create: {
+        after: async () => {
+          checkpointAuthDb();
         },
       },
     },
@@ -270,6 +285,7 @@ export async function resetAccountPasswordWithUniversalCode(params: {
     .run(`reset-code:${cleanEmail}`);
 
   await ctx.internalAdapter.deleteUserSessions(fallbackUser.id);
+  checkpointAuthDb();
 
   return { ok: true };
 }

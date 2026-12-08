@@ -12,6 +12,8 @@ import {
   setScrapingGateEnabled,
   type ScrapingGateState,
 } from './scrapingGate.js';
+import { closeAuthDb } from './authDb.js';
+import { PERSISTENT_DATA_DIR } from './dataDir.js';
 
 const dbMutationListeners: Array<() => void> = [];
 
@@ -29,8 +31,7 @@ export function notifyDbMutation(): void {
   }
 }
 
-export const DATA_DIR =
-  process.env.DB_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(process.cwd(), 'data');
+export const DATA_DIR = PERSISTENT_DATA_DIR;
 export const DB_PATH = path.join(DATA_DIR, 'football_engine.db');
 const GATE_STATE_PATH = path.join(DATA_DIR, '.load_data_gate.json');
 
@@ -1331,14 +1332,17 @@ export async function replaceSqliteDbFromFile(
 // Process exit handlers to flush WAL and close DB handles cleanly
 process.on('SIGINT', () => {
   closeSqliteDb();
+  closeAuthDb();
   process.exit(0);
 });
 
 process.on('SIGTERM', () => {
   closeSqliteDb();
+  closeAuthDb();
   process.exit(0);
 });
 
 process.on('exit', () => {
   closeSqliteDb();
+  closeAuthDb();
 });
