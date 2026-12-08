@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Fixture, LeagueRuleProfile, LeagueRuleTier, MarketOption, ScrapedMarketOdds } from '../core/types.js';
+import { Fixture, LeagueRuleProfile, LeagueRuleTier, MarketOption, PersistedLeaguePerformanceRecord, ScrapedMarketOdds } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
 import { usePersistedState } from '../core/workspacePersistence.js';
 import {
@@ -48,11 +48,13 @@ import {
   resolveMelbetMarketOdds,
 } from '../core/marketEvaluator.js';
 import {
+  isFavoriteLeagueMatch,
   isLeagueFavorited,
+  parseLeagueCountryAndName,
   toggleFavoriteLeague,
   useFavoriteLeagues,
 } from '../core/favoriteLeagues.js';
-import { rankTopWinningLeagues } from '../core/topWinningLeagues.js';
+import { computeWilsonLowerBound, rankTopWinningLeagues } from '../core/topWinningLeagues.js';
 import {
   TIER_RULE_PRIORS,
   formatLeagueRuleBadge,
@@ -81,6 +83,7 @@ interface PredictionHistoryViewProps {
   refreshKey?: number;
   onShowToast?: (message: string, type?: 'success' | 'info' | 'danger') => void;
   isLoadDataEnabled?: boolean;
+  onLeagueRankingsUpdated?: () => void;
 }
 
 interface EvaluatedImportItem {
@@ -704,8 +707,10 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   refreshKey = 0,
   onShowToast,
   isLoadDataEnabled = true,
+  onLeagueRankingsUpdated,
 }) => {
   const [history, setHistory] = useState<Fixture[]>([]);
+  const [persistedLeagueRankings, setPersistedLeagueRankings] = useState<PersistedLeaguePerformanceRecord[]>([]);
   const [summary, setSummary] = useState<{
     upcomingFixturesInDb: number;
     totalPredictions: number;
@@ -810,6 +815,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   const fetchHistory = async (showRefreshing = false) => {
     if (!isLoadDataEnabled) {
       setHistory([]);
+      setPersistedLeagueRankings([]);
       setSummary(null);
       setIsLoading(false);
       setIsRefreshing(false);
@@ -821,12 +827,12 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
       setIsLoading(true);
     }
     try {
-      // Fetch complete historical predictions set (limit = 0) and paginate at the bottom
-      const { matches, summary: evalSummary } = await EngineService.getHistoricalEvaluation(
-        'ALL',
-        0,
-        showRefreshing
-      );
+      // Fetch complete historical predictions set (limit = 0) and persisted winning/losing league rankings from SQLite
+      const [evalRes, rankingsRes] = await Promise.all([
+        EngineService.getHistoricalEvaluation('ALL', 0, showRefreshing),
+        EngineService.getLeaguePerformanceRankings(showRefreshing),
+      ]);
+      const { matches, summary: evalSummary } = evalRes;
       setSummary(evalSummary);
 
       const evaluatedOnly = (matches || []).filter(
@@ -838,6 +844,11 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
       );
 
       setHistory(evaluatedOnly);
+      if (rankingsRes.success && !rankingsRes.sqliteBlocked && Array.isArray(rankingsRes.leagues)) {
+        setPersistedLeagueRankings(rankingsRes.leagues);
+      } else {
+        setPersistedLeagueRankings([]);
+      }
     } catch (err) {
       console.error('Error fetching historical predictions:', err);
     } finally {
@@ -849,6 +860,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   useEffect(() => {
     if (!isLoadDataEnabled) {
       setHistory([]);
+      setPersistedLeagueRankings([]);
       setSummary(null);
       setIsLoading(false);
       setIsRefreshing(false);
@@ -1023,6 +1035,16 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
 
       const res = await EngineService.evaluateImportedPredictions(parsed);
       if (res.success && res.summary && res.evaluated) {
+        if (Array.isArray(res.leagueRankings)) {
+          setPersistedLeagueRankings(res.leagueRankings);
+        } else if (isLoadDataEnabled) {
+          void EngineService.getLeaguePerformanceRankings(true).then((rankRes) => {
+            if (rankRes.success && !rankRes.sqliteBlocked && Array.isArray(rankRes.leagues)) {
+              setPersistedLeagueRankings(rankRes.leagues);
+            }
+          });
+        }
+        onLeagueRankingsUpdated?.();
         setImportedEvaluation({
           fileName: file.name,
           summary: res.summary,
@@ -1030,7 +1052,12 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
         });
         setOutcomeFilter('ALL');
         setCurrentPage(1);
-        onShowToast?.(`Evaluated ${res.summary.totalImported} predictions from ${file.name}`, 'success');
+        onShowToast?.(
+          res.rankingsUpdated
+            ? `Evaluated ${res.summary.totalImported} predictions from ${file.name} & updated league rankings`
+            : `Evaluated ${res.summary.totalImported} predictions from ${file.name}`,
+          'success'
+        );
       } else {
         setImportError(res.error || 'Failed to evaluate imported predictions.');
       }
@@ -1247,13 +1274,91 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
       }
     }
 
-    const ranked = rankTopWinningLeagues(Array.from(map.values()), 15);
+    const entries = Array.from(map.values());
+    let ranked;
+
+    if (persistedLeagueRankings.length > 0) {
+      const assignedWinRanks = new Set<number>();
+      const assignedLossRanks = new Set<number>();
+
+      ranked = entries.map((item) => {
+        const parsed = parseLeagueCountryAndName(item.name, undefined, item.code);
+        const matched = persistedLeagueRankings.find((pr) =>
+          isFavoriteLeagueMatch(
+            { code: pr.code || pr.name, name: pr.name, country: pr.country },
+            item.code,
+            parsed.name,
+            parsed.country
+          )
+        );
+
+        const won = matched ? matched.won : item.won;
+        const lost = matched ? matched.lost : item.lost;
+        const voidCount = matched ? matched.voidCount : item.voidCount;
+        const settled = matched ? matched.settled : won + lost;
+        const winRate = matched
+          ? matched.winRate
+          : settled > 0
+          ? Number(((won / settled) * 100).toFixed(1))
+          : 0;
+        const lossRate = matched
+          ? matched.lossRate
+          : settled > 0
+          ? Number(((lost / settled) * 100).toFixed(1))
+          : 0;
+        const wilsonScore = matched ? matched.wilsonScore : computeWilsonLowerBound(won, settled, 1.28);
+        const lossWilsonScore = matched
+          ? matched.lossWilsonScore
+          : computeWilsonLowerBound(lost, settled, 1.28);
+
+        let isTopWinning = false;
+        let topWinningRank: number | undefined = undefined;
+        if (matched?.isTopWinning && matched.topWinningRank !== undefined) {
+          isTopWinning = true;
+          if (!assignedWinRanks.has(matched.topWinningRank)) {
+            assignedWinRanks.add(matched.topWinningRank);
+            topWinningRank = matched.topWinningRank;
+          }
+        }
+
+        let isMostLosing = false;
+        let mostLosingRank: number | undefined = undefined;
+        if (matched?.isMostLosing && matched.mostLosingRank !== undefined) {
+          isMostLosing = true;
+          if (!assignedLossRanks.has(matched.mostLosingRank)) {
+            assignedLossRanks.add(matched.mostLosingRank);
+            mostLosingRank = matched.mostLosingRank;
+          }
+        }
+
+        return {
+          ...item,
+          code: item.code || matched?.code || item.name,
+          name: item.name,
+          won,
+          lost,
+          voidCount,
+          settled,
+          winRate,
+          lossRate,
+          wilsonScore,
+          lossWilsonScore,
+          isTopWinning,
+          topWinningRank,
+          isMostLosing,
+          mostLosingRank,
+        };
+      });
+    } else {
+      ranked = rankTopWinningLeagues(entries, 15);
+    }
+
     return ranked.sort((a, b) => {
       if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
       if (b.count !== a.count) return b.count - a.count;
       return a.label.localeCompare(b.label);
     });
-  }, [history, importedEvaluation, favorites]);
+  }, [history, importedEvaluation, persistedLeagueRankings, favorites]);
 
   const topWinningLeagues = useMemo(() => {
     return leagueOptions

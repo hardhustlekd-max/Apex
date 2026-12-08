@@ -667,6 +667,9 @@ export class SyncJobService {
         try {
           ServerEngine.refreshAndPersistLeagueRules();
         } catch {}
+        try {
+          predictionsDb.recomputeAndPersistLeagueRankings();
+        } catch {}
       }
 
       const histPredCount = predictionsDb.countHistoricalPredictions();
@@ -934,6 +937,12 @@ export class SyncJobService {
       );
 
       if (this.isTerminated(jobId)) return;
+
+      if (isSqliteEnabled()) {
+        try {
+          predictionsDb.recomputeAndPersistLeagueRankings();
+        } catch {}
+      }
 
       const finalStats = await collectEngineStatsSummary();
       const totalPredictionsCount = finalStats.predictionsCount;

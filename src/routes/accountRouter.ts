@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   AuthenticatedRequest,
   ensureAuthSchemaReady,
+  registerAccountWithUniversalCode,
   requireAuth,
   resetAccountPasswordWithUniversalCode,
   UNIVERSAL_EMAIL_VERIFICATION_CODE,
@@ -17,6 +18,78 @@ import {
 import { FavoriteLeagueEntry } from '../core/types.js';
 
 export const accountRouter = Router();
+
+accountRouter.post('/request-verification', async (req, res) => {
+  try {
+    await ensureAuthSchemaReady();
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!email || !email.includes('@')) {
+      res.status(400).json({ success: false, error: 'Enter a valid email address.' });
+      return;
+    }
+
+    const existing = findUserByEmailCaseInsensitive(email);
+    if (existing) {
+      res.status(409).json({ success: false, error: 'An account with this email already exists.' });
+      return;
+    }
+
+    upsertVerificationCodeForIdentifier(
+      `verify-email:${email}`,
+      UNIVERSAL_EMAIL_VERIFICATION_CODE
+    );
+
+    res.json({
+      success: true,
+      message: 'Verification code issued. Enter the code sent to your email below.',
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to issue verification code.',
+    });
+  }
+});
+
+accountRouter.post('/register', async (req, res) => {
+  try {
+    const name = typeof req.body?.name === 'string' ? req.body.name : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+
+    const result = await registerAccountWithUniversalCode({
+      name,
+      email,
+      password,
+      code,
+      headers: req.headers,
+    });
+
+    if (result.ok === false) {
+      res.status(result.status).json({
+        success: false,
+        error: result.error,
+      });
+      return;
+    }
+
+    if (result.setCookies.length > 0) {
+      res.setHeader('Set-Cookie', result.setCookies);
+    }
+
+    res.json({
+      success: true,
+      user: result.user,
+      token: result.token,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Unable to create account.',
+    });
+  }
+});
 
 accountRouter.post('/request-reset', async (req, res) => {
   try {

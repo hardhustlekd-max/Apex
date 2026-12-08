@@ -179,6 +179,8 @@ export class FootballDB {
         sqliteDb.exec('DELETE FROM prediction_measurements_cache;');
         sqliteDb.exec('DELETE FROM match_odds_cache;');
         sqliteDb.exec('DELETE FROM league_standings;');
+        sqliteDb.exec('DELETE FROM league_performance_rankings;');
+        sqliteDb.prepare('DELETE FROM app_settings WHERE key = ?').run('imported_league_evaluation_outcomes');
         if (clearRaw) {
           sqliteDb.exec('DELETE FROM raw_feed_data;');
         }

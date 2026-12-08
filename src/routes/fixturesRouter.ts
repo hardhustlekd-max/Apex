@@ -391,6 +391,9 @@ fixturesRouter.post('/predictions/evaluate-imported', async (req, res) => {
     await db.init();
     await predictionsDb.init();
     const result = predictionsDb.evaluateImportedPredictions(req.body);
+    if (result.success) {
+      fixturesWorkerService.invalidate();
+    }
     res.json(result);
   } catch (err: any) {
     console.error('Error evaluating imported predictions:', err);

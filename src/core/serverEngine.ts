@@ -1221,6 +1221,8 @@ export class ServerEngine {
             setActiveCalibrationProfile(profile);
           }
         }
+
+        predictionsDb.ensureLeagueRankingsPersisted();
       } catch (err: any) {
         console.warn('[ServerEngine] Background calibration bootstrap notice:', err?.message || err);
       } finally {

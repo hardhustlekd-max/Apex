@@ -6,6 +6,8 @@ import {
   LiveFixturesResponse,
   LeagueOptionDTO,
   LeagueGroupDTO,
+  LeaguePerformanceRankingsResponse,
+  PersistedLeaguePerformanceRecord,
   EngineSettings,
   ProviderStatus,
   HeadToHeadMeasurement,
@@ -1516,6 +1518,8 @@ export class EngineService {
       awayPicksCount: number;
     };
     evaluated?: any[];
+    leagueRankings?: PersistedLeaguePerformanceRecord[];
+    rankingsUpdated?: boolean;
     error?: string;
   }> {
     const serverData = await this.safeJsonFetch('/api/fixtures/predictions/evaluate-imported', {
@@ -1524,6 +1528,10 @@ export class EngineService {
       body: JSON.stringify(payload),
     });
     if (serverData && serverData.success) {
+      await Promise.all([
+        ClientCache.invalidateLeaguesCache().catch(() => {}),
+        ClientCache.clearDynamicData().catch(() => {}),
+      ]);
       return serverData;
     }
     return {
@@ -1825,6 +1833,96 @@ export class EngineService {
       return res;
     }
     return { success: false, sqliteBlocked: Boolean(res?.sqliteBlocked), leagueRules: [] };
+  }
+
+  public static async getLeaguePerformanceRankings(
+    forceRefresh = false
+  ): Promise<LeaguePerformanceRankingsResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return {
+        success: true,
+        sqliteBlocked: true,
+        count: 0,
+        topWinningCount: 0,
+        mostLosingCount: 0,
+        topWinningLeagues: [],
+        mostLosingLeagues: [],
+        leagues: [],
+      };
+    }
+
+    const url = forceRefresh
+      ? '/api/stats/league-rankings?refresh=1'
+      : '/api/stats/league-rankings';
+    const res = await this.safeJsonFetch(url, {
+      cache: forceRefresh ? 'no-store' : 'default',
+    });
+    if (res && res.success) {
+      return {
+        success: true,
+        sqliteBlocked: Boolean(res.sqliteBlocked),
+        sqliteGate: res.sqliteGate,
+        count: Number(res.count || 0),
+        topWinningCount: Number(res.topWinningCount || 0),
+        mostLosingCount: Number(res.mostLosingCount || 0),
+        topWinningLeagues: Array.isArray(res.topWinningLeagues) ? res.topWinningLeagues : [],
+        mostLosingLeagues: Array.isArray(res.mostLosingLeagues) ? res.mostLosingLeagues : [],
+        leagues: Array.isArray(res.leagues) ? res.leagues : [],
+        updatedAt: res.updatedAt,
+      };
+    }
+    return {
+      success: false,
+      sqliteBlocked: Boolean(res?.sqliteBlocked),
+      count: 0,
+      topWinningCount: 0,
+      mostLosingCount: 0,
+      topWinningLeagues: [],
+      mostLosingLeagues: [],
+      leagues: [],
+    };
+  }
+
+  public static async recomputeLeaguePerformanceRankings(): Promise<LeaguePerformanceRankingsResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return {
+        success: false,
+        sqliteBlocked: true,
+        count: 0,
+        topWinningCount: 0,
+        mostLosingCount: 0,
+        topWinningLeagues: [],
+        mostLosingLeagues: [],
+        leagues: [],
+      };
+    }
+
+    const res = await this.safeJsonFetch('/api/stats/league-rankings/recompute', {
+      method: 'POST',
+    });
+    if (res && res.success) {
+      return {
+        success: true,
+        sqliteBlocked: Boolean(res.sqliteBlocked),
+        count: Number(res.count || 0),
+        topWinningCount: Number(res.topWinningCount || 0),
+        mostLosingCount: Number(res.mostLosingCount || 0),
+        topWinningLeagues: Array.isArray(res.topWinningLeagues) ? res.topWinningLeagues : [],
+        mostLosingLeagues: Array.isArray(res.mostLosingLeagues) ? res.mostLosingLeagues : [],
+        leagues: Array.isArray(res.leagues) ? res.leagues : [],
+        updatedAt: res.updatedAt,
+      };
+    }
+    return {
+      success: false,
+      sqliteBlocked: Boolean(res?.sqliteBlocked),
+      count: 0,
+      topWinningCount: 0,
+      mostLosingCount: 0,
+      topWinningLeagues: [],
+      mostLosingLeagues: [],
+      leagues: [],
+    };
   }
 
   public static async exportHistoricalEvaluation(params: {

@@ -228,6 +228,22 @@ export class ClientCache {
     await this.setEntry<LeagueOptionDTO[]>('leagues_catalog', data, etag);
   }
 
+  public static async invalidateLeaguesCache(): Promise<void> {
+    memoryCache.delete('leagues_catalog');
+    const db = await openDatabase();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).delete('leagues_catalog');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
   public static async getCachedSettings(): Promise<EngineSettings | null> {
     try {
       const entry = await getFromStore<EngineSettings>('engine_settings');

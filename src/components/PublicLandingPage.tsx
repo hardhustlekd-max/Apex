@@ -147,7 +147,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
     setConfirmPassword('');
   };
 
-  const handleRequestResetCode = async () => {
+  const handleRequestVerificationCode = async () => {
     setAuthError(null);
     setAuthNotice(null);
 
@@ -157,9 +157,12 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
       return;
     }
 
+    const endpoint =
+      authMode === 'SIGN_UP' ? '/api/account/request-verification' : '/api/account/request-reset';
+
     setIsRequestingCode(true);
     try {
-      const res = await fetch('/api/account/request-reset', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: cleanEmail }),
@@ -244,8 +247,13 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
     if (authMode === 'SIGN_UP') {
       const cleanName = name.trim();
+      const cleanCode = verificationCode.trim();
       if (cleanName.length < 2) {
         setAuthError('Enter your name (at least 2 characters).');
+        return;
+      }
+      if (!cleanCode) {
+        setAuthError('Enter your email verification code.');
         return;
       }
       if (password !== confirmPassword) {
@@ -273,18 +281,27 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         setIsAuthModalOpen(false);
         await onAuthenticated();
       } else {
-        const res = await authClient.signUp.email({
-          name: name.trim(),
-          email: cleanEmail,
-          password,
+        const res = await fetch('/api/account/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: name.trim(),
+            email: cleanEmail,
+            password,
+            code: verificationCode.trim(),
+          }),
         });
-        if (res.error) {
-          setAuthError(res.error.message || 'Unable to create account.');
+        const data = (await res.json().catch(() => ({}))) as {
+          success?: boolean;
+          error?: string;
+          token?: string | null;
+        };
+        if (!res.ok || data?.success === false) {
+          setAuthError(data?.error || 'Unable to create account.');
           return;
         }
-        const token = (res.data as { token?: string } | null)?.token;
-        if (token) {
-          setInMemoryAuthToken(token);
+        if (data?.token) {
+          setInMemoryAuthToken(data.token);
         }
         onShowToast?.(
           needsAdminBootstrap
@@ -292,6 +309,9 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             : 'Account created and signed in.',
           'success'
         );
+        setVerificationCode('');
+        setPassword('');
+        setConfirmPassword('');
         setIsAuthModalOpen(false);
         await onAuthenticated();
       }
@@ -723,10 +743,10 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               >
                 Email Address
               </label>
-              {authMode === 'FORGOT_PASSWORD' && (
+              {(authMode === 'SIGN_UP' || authMode === 'FORGOT_PASSWORD') && (
                 <button
                   type="button"
-                  onClick={handleRequestResetCode}
+                  onClick={handleRequestVerificationCode}
                   disabled={isSubmitting || isRequestingCode}
                   className="text-xs font-medium text-theme-primary hover:underline disabled:opacity-50 cursor-pointer"
                 >
@@ -747,7 +767,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             />
           </div>
 
-          {authMode === 'FORGOT_PASSWORD' && (
+          {(authMode === 'SIGN_UP' || authMode === 'FORGOT_PASSWORD') && (
             <div className="space-y-1">
               <label
                 htmlFor="auth-verification-code-input"

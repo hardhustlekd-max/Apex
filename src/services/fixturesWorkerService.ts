@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { db } from '../core/db.js';
-import { predictionsDb, LeagueModelAccuracyRecord } from '../core/predictionsDb.js';
+import { predictionsDb } from '../core/predictionsDb.js';
+import { findPersistedLeagueRanking } from '../core/leaguePerformanceDb.js';
 import { createEmptyFeaturedEvaluationSummary, featuredTipsDb } from '../core/featuredTipsDb.js';
 import { getSqliteGateState, isSqliteEnabled, registerDbMutationListener } from '../core/sqliteClient.js';
 import { getScrapingGateState, isScrapingEnabled } from '../core/scrapingGate.js';
@@ -20,6 +21,7 @@ import {
   LeagueGroupDTO,
   LeagueOptionDTO,
   MarketOption,
+  PersistedLeaguePerformanceRecord,
   ScrapedMarketOdds,
   StandingsCatalogItem,
 } from '../core/types.js';
@@ -30,15 +32,10 @@ import { cleanStr, getLeagueAliases, isSimulationLeague, matchesLeague } from '.
 import { teamMatchScore } from '../core/feedParser.js';
 import { isFavoriteLeagueMatch, matchesAnyFavoriteLeague } from '../core/favoriteLeagues.js';
 import {
-  extractMostLosingRefs,
-  extractTopWinningRefs,
   matchesMostLosingLeagueRefs,
   matchesTopWinningLeagueRefs,
   MostLosingLeagueRef,
-  rankTopWinningLeagues,
-  TopWinningLeagueInput,
   TopWinningLeagueRef,
-  TopWinningLeagueStat,
 } from '../core/topWinningLeagues.js';
 import { GLOBAL_LEAGUES_DATASET } from '../core/globalLeaguesDataset.js';
 import { isKnownVolatileLeague } from '../core/volatileLeagues.js';
@@ -739,67 +736,19 @@ class FixturesWorkerService {
     this.queryCache.clear();
   }
 
-  private getRankedHistoricalLeagues(): Array<TopWinningLeagueInput & TopWinningLeagueStat> {
+  private getRankedHistoricalLeagues(): PersistedLeaguePerformanceRecord[] {
     if (!isSqliteEnabled()) return [];
-    const accMap = predictionsDb.getLeagueModelAccuracies();
-    const uniqueRecords = Array.from(new Set(accMap.values()));
-    if (uniqueRecords.length === 0) return [];
-
-    const parseCountryAndName = (rawName: string): { name: string; country?: string } => {
-      const trimmed = String(rawName || '').trim();
-      const colonIdx = trimmed.indexOf(':');
-      if (colonIdx > 0) {
-        const prefix = trimmed.slice(0, colonIdx).trim();
-        const suffix = trimmed.slice(colonIdx + 1).trim();
-        if (suffix) {
-          return {
-            country: prefix.replace(/\b\w/g, (c) => c.toUpperCase()),
-            name: suffix,
-          };
-        }
-      }
-      return { name: trimmed };
-    };
-
-    // Consolidate any alias duplicates before ranking
-    const consolidated: TopWinningLeagueInput[] = [];
-    for (const rec of uniqueRecords) {
-      const rawName = String(rec.leagueName || rec.league || 'Unknown League').trim();
-      const parsed = parseCountryAndName(rawName);
-      const code = String(rec.league || parsed.name || '').trim();
-      const existing = consolidated.find((item) =>
-        isFavoriteLeagueMatch(
-          { code: item.code || item.name, name: item.name, country: item.country },
-          code,
-          parsed.name,
-          parsed.country
-        )
-      );
-      if (existing) {
-        existing.won += rec.won;
-        existing.lost += rec.lost;
-        existing.voidCount = (existing.voidCount || 0) + (rec.void || 0);
-      } else {
-        consolidated.push({
-          code,
-          name: parsed.name || code,
-          country: parsed.country,
-          won: rec.won,
-          lost: rec.lost,
-          voidCount: rec.void || 0,
-        });
-      }
-    }
-
-    return rankTopWinningLeagues(consolidated);
+    return predictionsDb.getPersistedLeagueRankings();
   }
 
   private getTopWinningLeagueRefs(): TopWinningLeagueRef[] {
-    return extractTopWinningRefs(this.getRankedHistoricalLeagues());
+    if (!isSqliteEnabled()) return [];
+    return predictionsDb.getPersistedTopWinningRefs();
   }
 
   private getMostLosingLeagueRefs(): MostLosingLeagueRef[] {
-    return extractMostLosingRefs(this.getRankedHistoricalLeagues());
+    if (!isSqliteEnabled()) return [];
+    return predictionsDb.getPersistedMostLosingRefs();
   }
 
   /**
@@ -1536,20 +1485,9 @@ class FixturesWorkerService {
     const minEvBase = settings.minEvBase ?? 0.03;
     const kellyBase = settings.kellyBaseFraction ?? 0.25;
 
-    const leagueAccMap = predictionsDb.getLeagueModelAccuracies();
-    const lookupLeagueAccuracy = (league?: string, leagueName?: string): LeagueModelAccuracyRecord | null => {
-      const keys = [
-        cleanStr(leagueName || ''),
-        cleanStr(league || ''),
-        (leagueName || '').trim().toLowerCase(),
-        (league || '').trim().toLowerCase(),
-      ];
-      for (const k of keys) {
-        if (k && leagueAccMap.has(k)) {
-          return leagueAccMap.get(k)!;
-        }
-      }
-      return null;
+    const persistedLeagueRankings = predictionsDb.getPersistedLeagueRankings();
+    const lookupLeagueAccuracy = (league?: string, leagueName?: string): PersistedLeaguePerformanceRecord | null => {
+      return findPersistedLeagueRanking(persistedLeagueRankings, league, leagueName);
     };
 
     const resolvePickSteamDelta = (
@@ -1645,7 +1583,7 @@ class FixturesWorkerService {
         const minEvRequired = Number((minEvBase * vL).toFixed(4));
         const kellyScale = Number((kellyBase / vL).toFixed(4));
         const accStat = lookupLeagueAccuracy(f.league, f.leagueName);
-        const leagueAccuracy = accStat && accStat.settled > 0 ? accStat.accuracy : undefined;
+        const leagueAccuracy = accStat && accStat.settled > 0 ? accStat.winRate : undefined;
         const leagueSettledMatches = accStat && accStat.settled > 0 ? accStat.settled : undefined;
         const leagueWonMatches = accStat && accStat.settled > 0 ? accStat.won : undefined;
 

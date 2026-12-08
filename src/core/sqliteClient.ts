@@ -209,6 +209,7 @@ const RECOVERY_TABLES = [
   'flashscore_scraped_matches',
   'league_standings',
   'league_volatility',
+  'league_performance_rankings',
   'model_backtests',
   'bets',
   'featured_tip_legs',
@@ -936,6 +937,31 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_model_backtests_created ON model_backtests(scope, created_at DESC);
 
+    -- LEAGUE WINNING & LOSING RANKINGS (Persisted Wilson-Ranked Prediction Performance)
+    CREATE TABLE IF NOT EXISTS league_performance_rankings (
+      league_key TEXT PRIMARY KEY,
+      league_code TEXT NOT NULL,
+      league_name TEXT NOT NULL,
+      country TEXT,
+      won INTEGER NOT NULL DEFAULT 0,
+      lost INTEGER NOT NULL DEFAULT 0,
+      void_count INTEGER NOT NULL DEFAULT 0,
+      settled INTEGER NOT NULL DEFAULT 0,
+      win_rate REAL NOT NULL DEFAULT 0,
+      loss_rate REAL NOT NULL DEFAULT 0,
+      wilson_score REAL NOT NULL DEFAULT 0,
+      loss_wilson_score REAL NOT NULL DEFAULT 0,
+      category TEXT NOT NULL DEFAULT 'NEUTRAL',
+      is_top_winning INTEGER NOT NULL DEFAULT 0,
+      top_winning_rank INTEGER,
+      is_most_losing INTEGER NOT NULL DEFAULT 0,
+      most_losing_rank INTEGER,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lpr_top_winning ON league_performance_rankings(is_top_winning, top_winning_rank);
+    CREATE INDEX IF NOT EXISTS idx_lpr_most_losing ON league_performance_rankings(is_most_losing, most_losing_rank);
+    CREATE INDEX IF NOT EXISTS idx_lpr_category ON league_performance_rankings(category);
+
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -1083,6 +1109,7 @@ export function initSqliteSchema(): void {
         DELETE FROM league_standings WHERE lower(league_code) LIKE 'bra%' OR lower(league_code) LIKE 'lbr%' OR lower(league_code) LIKE 'cmr%' OR lower(league_code) LIKE 'irq%' OR lower(league_name) LIKE '%brazil%' OR lower(league_name) LIKE '%brasileirao%' OR lower(league_name) LIKE '%campeonato brasileiro%' OR lower(league_name) LIKE '%liberia%' OR lower(league_name) LIKE '%cameroon%' OR lower(league_name) LIKE '%iraq%' OR lower(country) IN ('brazil', 'liberia', 'cameroon', 'iraq') OR lower(league_url) LIKE '%/football/brazil%' OR lower(league_url) LIKE '%/football/liberia%' OR lower(league_url) LIKE '%/football/cameroon%' OR lower(league_url) LIKE '%/football/iraq%';
         DELETE FROM flashscore_scraped_matches WHERE lower(league_name) LIKE '%brazil%' OR lower(league_name) LIKE '%brasileirao%' OR lower(league_name) LIKE '%campeonato brasileiro%' OR lower(league_name) LIKE '%liberia%' OR lower(league_name) LIKE '%cameroon%' OR lower(league_name) LIKE '%iraq%' OR lower(country) IN ('brazil', 'liberia', 'cameroon', 'iraq');
         DELETE FROM league_volatility WHERE lower(league_id) LIKE 'bra%' OR lower(league_id) LIKE 'lbr%' OR lower(league_id) LIKE 'cmr%' OR lower(league_id) LIKE 'irq%' OR lower(league_name) LIKE '%brazil%' OR lower(league_name) LIKE '%brasileirao%' OR lower(league_name) LIKE '%campeonato brasileiro%' OR lower(league_name) LIKE '%liberia%' OR lower(league_name) LIKE '%cameroon%' OR lower(league_name) LIKE '%iraq%';
+        DELETE FROM league_performance_rankings WHERE lower(league_code) IN ('mls', 'mls1') OR lower(league_code) LIKE 'usa_mls%' OR lower(league_code) LIKE 'usa_msl%' OR lower(league_code) LIKE 'usa_major_league_soccer%' OR lower(league_code) LIKE 'bra%' OR lower(league_code) LIKE 'lbr%' OR lower(league_code) LIKE 'cmr%' OR lower(league_code) LIKE 'irq%' OR lower(league_name) LIKE '%major league soccer%' OR lower(league_name) LIKE '%brazil%' OR lower(league_name) LIKE '%brasileirao%' OR lower(league_name) LIKE '%liberia%' OR lower(league_name) LIKE '%cameroon%' OR lower(league_name) LIKE '%iraq%';
 
         DELETE FROM match_odds_cache WHERE odds_json NOT LIKE '%"provider":"MELBET"%';
         UPDATE upcoming_fixtures SET market_odds_json = NULL WHERE market_odds_json IS NOT NULL AND market_odds_json NOT LIKE '%"provider":"MELBET"%';
@@ -1158,6 +1185,7 @@ export function getSqliteDbStats(): {
     'flashscore_scraped_matches',
     'league_standings',
     'league_volatility',
+    'league_performance_rankings',
   ];
 
   if (sqliteManualEnabled && dbExists) {

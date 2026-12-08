@@ -290,6 +290,111 @@ export async function resetAccountPasswordWithUniversalCode(params: {
   return { ok: true };
 }
 
+export async function registerAccountWithUniversalCode(params: {
+  name: string;
+  email: string;
+  password: string;
+  code: string;
+  headers?: Request['headers'];
+}): Promise<
+  | {
+      ok: true;
+      user: AuthUser;
+      token: string | null;
+      setCookies: string[];
+    }
+  | { ok: false; status: number; error: string }
+> {
+  await ensureAuthSchemaReady();
+
+  const cleanName = params.name.trim();
+  const cleanEmail = params.email.trim().toLowerCase();
+  const cleanCode = params.code.trim();
+  const password = params.password;
+
+  if (cleanName.length < 2) {
+    return { ok: false, status: 400, error: 'Enter your name (at least 2 characters).' };
+  }
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return { ok: false, status: 400, error: 'Enter a valid email address.' };
+  }
+  if (cleanCode !== UNIVERSAL_EMAIL_VERIFICATION_CODE) {
+    return { ok: false, status: 400, error: 'Invalid verification code.' };
+  }
+  if (typeof password !== 'string' || password.length < 8) {
+    return { ok: false, status: 400, error: 'Password must be at least 8 characters.' };
+  }
+  if (password.length > 128) {
+    return { ok: false, status: 400, error: 'Password must not exceed 128 characters.' };
+  }
+
+  const existing = findUserByEmailCaseInsensitive(cleanEmail);
+  if (existing?.id) {
+    return { ok: false, status: 409, error: 'An account with this email already exists.' };
+  }
+
+  const authResponse = await auth.api.signUpEmail({
+    body: {
+      name: cleanName,
+      email: cleanEmail,
+      password,
+    },
+    headers: params.headers ? fromNodeHeaders(params.headers) : undefined,
+    asResponse: true,
+  });
+
+  const payload = (await authResponse.json().catch(() => ({}))) as {
+    user?: AuthUser;
+    token?: string | null;
+    message?: string;
+    error?: string;
+  };
+
+  if (!authResponse.ok || !payload?.user?.id) {
+    return {
+      ok: false,
+      status: authResponse.status || 400,
+      error: payload?.message || payload?.error || 'Unable to create account.',
+    };
+  }
+
+  const now = new Date().toISOString();
+  authDb
+    .prepare('UPDATE "user" SET emailVerified = 1, updatedAt = ? WHERE id = ?')
+    .run(now, payload.user.id);
+  authDb
+    .prepare('DELETE FROM verification WHERE identifier = ?')
+    .run(`verify-email:${cleanEmail}`);
+  checkpointAuthDb();
+
+  const persistedUser = authDb
+    .prepare('SELECT id, email, name, image, role, banned, emailVerified, createdAt, updatedAt FROM "user" WHERE id = ?')
+    .get(payload.user.id) as (Omit<AuthUser, 'emailVerified'> & { emailVerified?: number | boolean }) | undefined;
+
+  const headersWithGetSetCookie = authResponse.headers as Headers & {
+    getSetCookie?: () => string[];
+  };
+  const setCookies =
+    typeof headersWithGetSetCookie.getSetCookie === 'function'
+      ? headersWithGetSetCookie.getSetCookie()
+      : [];
+
+  return {
+    ok: true,
+    user: persistedUser
+      ? {
+          ...persistedUser,
+          emailVerified: Boolean(persistedUser.emailVerified),
+        }
+      : {
+          ...payload.user,
+          emailVerified: true,
+        },
+    token: payload.token ?? null,
+    setCookies,
+  };
+}
+
 export interface AuthUser {
   id: string;
   email: string;

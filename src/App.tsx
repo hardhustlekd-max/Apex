@@ -1514,6 +1514,15 @@ export default function App() {
     [leaguesCatalog]
   );
 
+  const handleLeagueRankingsUpdated = useCallback(() => {
+    if (!isLoadDataEnabled) return;
+    void EngineService.getLeaguesCatalog(true).then((catalog) => {
+      if (Array.isArray(catalog)) {
+        setLeaguesCatalog(catalog);
+      }
+    });
+  }, [isLoadDataEnabled]);
+
   const handleSelectTeamSuggestion = useCallback(
     (team: TeamSuggestionDTO) => {
       const cleanName = team.name.trim();
@@ -1870,6 +1879,7 @@ export default function App() {
                     refreshKey={dataRefreshVersion}
                     onShowToast={showNotification}
                     isLoadDataEnabled={isDataInteractive}
+                    onLeagueRankingsUpdated={handleLeagueRankingsUpdated}
                   />
                 </div>
               )}

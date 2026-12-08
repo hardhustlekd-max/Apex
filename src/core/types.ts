@@ -908,6 +908,42 @@ export interface LeagueOptionDTO {
   mostLosingRank?: number;
 }
 
+export type LeaguePerformanceCategory = 'WINNING' | 'LOSING' | 'NEUTRAL';
+
+export interface PersistedLeaguePerformanceRecord {
+  leagueKey: string;
+  code: string;
+  name: string;
+  country?: string;
+  won: number;
+  lost: number;
+  voidCount: number;
+  settled: number;
+  winRate: number;
+  lossRate: number;
+  wilsonScore: number;
+  lossWilsonScore: number;
+  category: LeaguePerformanceCategory;
+  isTopWinning: boolean;
+  topWinningRank?: number;
+  isMostLosing: boolean;
+  mostLosingRank?: number;
+  updatedAt: string;
+}
+
+export interface LeaguePerformanceRankingsResponse {
+  success: boolean;
+  sqliteBlocked?: boolean;
+  sqliteGate?: SqliteGateState;
+  count: number;
+  topWinningCount: number;
+  mostLosingCount: number;
+  topWinningLeagues: PersistedLeaguePerformanceRecord[];
+  mostLosingLeagues: PersistedLeaguePerformanceRecord[];
+  leagues: PersistedLeaguePerformanceRecord[];
+  updatedAt?: string;
+}
+
 export interface StandingsCatalogItem {
   code: string;
   name: string;

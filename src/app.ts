@@ -32,6 +32,16 @@ export function createApp(): Express {
   const handleAuthRequest = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     try {
       await ensureAuthSchemaReady();
+      if (
+        req.method === 'POST' &&
+        (req.path === '/api/auth/sign-up/email' || req.path === '/auth/sign-up/email')
+      ) {
+        res.status(403).json({
+          success: false,
+          error: 'Email verification code is required for account creation.',
+        });
+        return;
+      }
       return await authHandler(req, res);
     } catch (err) {
       return next(err);

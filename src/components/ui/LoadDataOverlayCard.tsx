@@ -26,9 +26,9 @@ export const LoadDataOverlayCard: React.FC<LoadDataOverlayCardProps> = React.mem
       role={isLoading ? 'status' : 'dialog'}
       aria-live="polite"
       aria-label={isLoading ? 'Loading data' : title}
-      className="fixed inset-0 top-[2.625rem] z-30 bg-theme-overlay flex items-center justify-center p-4 pb-20 lg:pb-4 popup-backdrop-enter"
+      className="fixed inset-0 top-[2.625rem] z-30 pointer-events-none flex items-center justify-center p-4 pb-20 lg:pb-4"
     >
-      <div className="bg-theme-glass border border-theme-accent shadow-theme-md rounded-3xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full font-sans popup-card-enter">
+      <div className="pointer-events-auto bg-theme-glass border border-theme-accent shadow-theme-md rounded-3xl px-7 py-6 flex flex-col items-center gap-3 text-center max-w-xs w-full font-sans popup-card-enter">
         <div
           className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-colors duration-150 ${
             isLoading

@@ -9,6 +9,7 @@ import {
   runRealModelWalkForwardBacktest,
 } from '../core/backtestEngine.js';
 import { ServerEngine } from '../core/serverEngine.js';
+import { fixturesWorkerService } from '../services/fixturesWorkerService.js';
 
 export const statsRouter = Router();
 statsRouter.use(requireAuth);
@@ -231,6 +232,110 @@ statsRouter.post('/league-rules/recompute', requireAdmin, async (_req, res) => {
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'Failed to recompute league rules' });
+  }
+});
+
+statsRouter.get('/league-rankings', async (req, res) => {
+  try {
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        count: 0,
+        topWinningCount: 0,
+        mostLosingCount: 0,
+        topWinningLeagues: [],
+        mostLosingLeagues: [],
+        leagues: [],
+      });
+    }
+    await db.init().catch(() => {});
+    await predictionsDb.init().catch(() => {});
+
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const leagues = refresh
+      ? predictionsDb.recomputeAndPersistLeagueRankings()
+      : predictionsDb.ensureLeagueRankingsPersisted();
+
+    if (refresh) {
+      fixturesWorkerService.invalidate();
+    }
+
+    const topWinningLeagues = leagues
+      .filter((l) => l.isTopWinning)
+      .slice()
+      .sort((a, b) => (a.topWinningRank ?? 999) - (b.topWinningRank ?? 999));
+    const mostLosingLeagues = leagues
+      .filter((l) => l.isMostLosing)
+      .slice()
+      .sort((a, b) => (a.mostLosingRank ?? 999) - (b.mostLosingRank ?? 999));
+
+    res.json({
+      success: true,
+      sqliteBlocked: false,
+      count: leagues.length,
+      topWinningCount: topWinningLeagues.length,
+      mostLosingCount: mostLosingLeagues.length,
+      topWinningLeagues,
+      mostLosingLeagues,
+      leagues,
+      updatedAt: leagues[0]?.updatedAt,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to load persisted league rankings',
+    });
+  }
+});
+
+statsRouter.post('/league-rankings/recompute', async (_req, res) => {
+  try {
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: false,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        count: 0,
+        topWinningCount: 0,
+        mostLosingCount: 0,
+        topWinningLeagues: [],
+        mostLosingLeagues: [],
+        leagues: [],
+      });
+    }
+    await db.init().catch(() => {});
+    await predictionsDb.init().catch(() => {});
+
+    const leagues = predictionsDb.recomputeAndPersistLeagueRankings();
+    fixturesWorkerService.invalidate();
+
+    const topWinningLeagues = leagues
+      .filter((l) => l.isTopWinning)
+      .slice()
+      .sort((a, b) => (a.topWinningRank ?? 999) - (b.topWinningRank ?? 999));
+    const mostLosingLeagues = leagues
+      .filter((l) => l.isMostLosing)
+      .slice()
+      .sort((a, b) => (a.mostLosingRank ?? 999) - (b.mostLosingRank ?? 999));
+
+    res.json({
+      success: true,
+      sqliteBlocked: false,
+      count: leagues.length,
+      topWinningCount: topWinningLeagues.length,
+      mostLosingCount: mostLosingLeagues.length,
+      topWinningLeagues,
+      mostLosingLeagues,
+      leagues,
+      updatedAt: leagues[0]?.updatedAt,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to recompute league rankings',
+    });
   }
 });
 
