@@ -464,16 +464,44 @@ export class EngineService {
       return this.buildBlockedFeaturedTipsEvaluation();
     }
 
+    const cached = forceRefresh ? null : await ClientCache.getCachedFeaturedTipsEvaluation();
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (!forceRefresh && cached?.etag) {
+      headers['If-None-Match'] = cached.etag;
+    }
+
     const url = forceRefresh
       ? '/api/fixtures/featured-tips/evaluation?force=1'
       : '/api/fixtures/featured-tips/evaluation';
-    const data = await this.safeJsonFetch(url, { method: 'GET' });
-    if (data?.sqliteBlocked) {
-      return { ...this.buildBlockedFeaturedTipsEvaluation(), ...data, success: true, sqliteBlocked: true };
+
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildClientAuthHeaders(headers),
+        cache: forceRefresh ? 'no-store' : 'no-cache',
+      });
+      if (res.status === 304 && cached?.data) {
+        return cached.data;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.sqliteBlocked) {
+          void ClientCache.clearDynamicData();
+          return { ...this.buildBlockedFeaturedTipsEvaluation(), ...data, success: true, sqliteBlocked: true };
+        }
+        if (data && data.success && data.summary) {
+          const etag = res.headers.get('ETag') || undefined;
+          void ClientCache.setCachedFeaturedTipsEvaluation(data as FeaturedTipsEvaluationResponse, etag);
+          return data as FeaturedTipsEvaluationResponse;
+        }
+      }
+    } catch {}
+
+    if (cached?.data) {
+      return cached.data;
     }
-    if (data && data.success && data.summary) {
-      return data as FeaturedTipsEvaluationResponse;
-    }
+
     return {
       success: false,
       summary: {
@@ -1530,7 +1558,7 @@ export class EngineService {
     if (serverData && serverData.success) {
       await Promise.all([
         ClientCache.invalidateLeaguesCache().catch(() => {}),
-        ClientCache.clearDynamicData().catch(() => {}),
+        ClientCache.invalidateFixturesCaches().catch(() => {}),
       ]);
       return serverData;
     }
@@ -1806,9 +1834,20 @@ export class EngineService {
         if (res && res.success) {
           this.cachedCalibrationData = res;
           this.cachedCalibrationTime = Date.now();
+          void ClientCache.setCachedCalibrationStats(res);
           return res;
         }
-        return this.cachedCalibrationData || { success: false, sqliteBlocked: Boolean(res?.sqliteBlocked), calibration: null };
+        const idbCached = !this.cachedCalibrationData
+          ? await ClientCache.getCachedCalibrationStats()
+          : null;
+        return (
+          this.cachedCalibrationData ||
+          idbCached?.data || {
+            success: false,
+            sqliteBlocked: Boolean(res?.sqliteBlocked),
+            calibration: null,
+          }
+        );
       } finally {
         this.inFlightCalibrationPromise = null;
       }
@@ -1851,6 +1890,7 @@ export class EngineService {
       };
     }
 
+    const cached = forceRefresh ? null : await ClientCache.getCachedLeagueRankings();
     const url = forceRefresh
       ? '/api/stats/league-rankings?refresh=1'
       : '/api/stats/league-rankings';
@@ -1858,7 +1898,7 @@ export class EngineService {
       cache: forceRefresh ? 'no-store' : 'default',
     });
     if (res && res.success) {
-      return {
+      const mapped: LeaguePerformanceRankingsResponse = {
         success: true,
         sqliteBlocked: Boolean(res.sqliteBlocked),
         sqliteGate: res.sqliteGate,
@@ -1870,6 +1910,13 @@ export class EngineService {
         leagues: Array.isArray(res.leagues) ? res.leagues : [],
         updatedAt: res.updatedAt,
       };
+      if (!mapped.sqliteBlocked) {
+        void ClientCache.setCachedLeagueRankings(mapped);
+      }
+      return mapped;
+    }
+    if (cached?.data) {
+      return cached.data;
     }
     return {
       success: false,

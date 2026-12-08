@@ -23,6 +23,7 @@ import {
   Fixture,
 } from '../core/types.js';
 import { EngineService } from '../services/engineService.js';
+import { ClientCache } from '../core/clientCache.js';
 import { formatMatchDateTime } from '../core/dateUtils.js';
 import {
   Badge,
@@ -42,6 +43,8 @@ interface FeaturedTipsEvaluationSectionProps {
   onSelectDetail?: (fixture: Fixture) => void;
   refreshKey?: number;
   isLoadDataEnabled?: boolean;
+  skipInitialRevalidate?: boolean;
+  onSyncedInOpen?: () => void;
 }
 
 type EvalSubView = 'SLIPS' | 'LEGS';
@@ -122,8 +125,9 @@ function toMinimalFixture(item: {
 
 export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSectionProps> = ({
   onSelectDetail,
-  refreshKey = 0,
   isLoadDataEnabled = true,
+  skipInitialRevalidate = false,
+  onSyncedInOpen,
 }) => {
   const [report, setReport] = useState<FeaturedTipsEvaluationResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(isLoadDataEnabled);
@@ -151,13 +155,14 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
     try {
       const res = await EngineService.getFeaturedTipsEvaluation(force);
       setReport(res);
+      onSyncedInOpen?.();
     } catch (err) {
       console.error('Failed to load featured tips evaluation:', err);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [isLoadDataEnabled]);
+  }, [isLoadDataEnabled, onSyncedInOpen]);
 
   useEffect(() => {
     if (!isLoadDataEnabled) {
@@ -166,8 +171,43 @@ export const FeaturedTipsEvaluationSection: React.FC<FeaturedTipsEvaluationSecti
       setIsRefreshing(false);
       return;
     }
-    void loadReport(false);
-  }, [isLoadDataEnabled, loadReport, refreshKey]);
+    let cancelled = false;
+    (async () => {
+      const cached = await ClientCache.getCachedFeaturedTipsEvaluation();
+      if (cancelled) return;
+      if (cached?.data) {
+        setReport(cached.data);
+        setIsLoading(false);
+        if (skipInitialRevalidate) {
+          return;
+        }
+      } else {
+        setIsLoading(true);
+      }
+
+      try {
+        const res = await EngineService.getFeaturedTipsEvaluation(false);
+        if (cancelled) return;
+        if (res.success || res.sqliteBlocked || !cached?.data) {
+          setReport(res);
+          onSyncedInOpen?.();
+        }
+      } catch (err) {
+        console.error('Failed to load featured tips evaluation:', err);
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // Intentionally run once per mount/reopen (or Load Data toggle), never on background refreshKey updates
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoadDataEnabled]);
 
   useEffect(() => {
     setCurrentPage(1);
