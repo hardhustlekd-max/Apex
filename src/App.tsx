@@ -646,11 +646,7 @@ export default function App() {
   };
 
   const toggleTheme = useCallback(() => {
-    setTheme((prevTheme) => {
-      const nextTheme = prevTheme === 'light' ? 'dark' : 'light';
-      setThemeMode(nextTheme);
-      return nextTheme;
-    });
+    setTheme((prevTheme) => (prevTheme === 'light' ? 'dark' : 'light'));
     triggerSavedOverlay('Settings Saved');
   }, [triggerSavedOverlay]);
 

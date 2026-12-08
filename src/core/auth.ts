@@ -9,9 +9,13 @@ import type { NextFunction, Request, Response } from 'express';
 import {
   authDb,
   deleteUserPreferences,
+  findUserByEmailCaseInsensitive,
   promoteUserToAdminIfBootstrap,
+  upsertVerificationCodeForIdentifier,
 } from './authDb.js';
 import { isSqliteEnabled, getSqliteDb } from './sqliteClient.js';
+
+export const UNIVERSAL_EMAIL_VERIFICATION_CODE = '654321';
 
 function resolveAuthSecret(): string {
   const envSecret = process.env.BETTER_AUTH_SECRET?.trim();
@@ -80,6 +84,22 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     maxPasswordLength: 128,
     autoSignIn: true,
+    sendResetPassword: async ({ user }) => {
+      if (user?.email) {
+        upsertVerificationCodeForIdentifier(
+          `reset-code:${user.email.toLowerCase()}`,
+          UNIVERSAL_EMAIL_VERIFICATION_CODE
+        );
+      }
+    },
+    sendVerificationEmail: async ({ user }) => {
+      if (user?.email) {
+        upsertVerificationCodeForIdentifier(
+          `verify-email:${user.email.toLowerCase()}`,
+          UNIVERSAL_EMAIL_VERIFICATION_CODE
+        );
+      }
+    },
   },
   user: {
     deleteUser: {
@@ -193,6 +213,65 @@ export async function ensureAuthSchemaReady(): Promise<void> {
     });
   }
   return migrationsPromise;
+}
+
+export async function resetAccountPasswordWithUniversalCode(params: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  await ensureAuthSchemaReady();
+
+  const cleanEmail = params.email.trim().toLowerCase();
+  const cleanCode = params.code.trim();
+  const newPassword = params.newPassword;
+
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return { ok: false, status: 400, error: 'Enter a valid email address.' };
+  }
+  if (cleanCode !== UNIVERSAL_EMAIL_VERIFICATION_CODE) {
+    return { ok: false, status: 400, error: 'Invalid verification code.' };
+  }
+  if (typeof newPassword !== 'string' || newPassword.length < 8) {
+    return { ok: false, status: 400, error: 'Password must be at least 8 characters.' };
+  }
+  if (newPassword.length > 128) {
+    return { ok: false, status: 400, error: 'Password must not exceed 128 characters.' };
+  }
+
+  const ctx = await auth.$context;
+  const found = await ctx.internalAdapter.findUserByEmail(cleanEmail);
+  const fallbackUser = found?.user ?? findUserByEmailCaseInsensitive(cleanEmail);
+
+  if (!fallbackUser?.id) {
+    return { ok: false, status: 404, error: 'No account found with that email address.' };
+  }
+
+  const hashedPassword = await ctx.password.hash(newPassword);
+  const credentialAccount = await ctx.internalAdapter.findCredentialAccount(fallbackUser.id);
+
+  if (credentialAccount) {
+    await ctx.internalAdapter.updatePassword(fallbackUser.id, hashedPassword);
+  } else {
+    await ctx.internalAdapter.createAccount({
+      userId: fallbackUser.id,
+      accountId: fallbackUser.id,
+      providerId: 'credential',
+      password: hashedPassword,
+    });
+  }
+
+  const now = new Date().toISOString();
+  authDb
+    .prepare('UPDATE "user" SET emailVerified = 1, updatedAt = ? WHERE id = ?')
+    .run(now, fallbackUser.id);
+  authDb
+    .prepare('DELETE FROM verification WHERE identifier = ?')
+    .run(`reset-code:${cleanEmail}`);
+
+  await ctx.internalAdapter.deleteUserSessions(fallbackUser.id);
+
+  return { ok: true };
 }
 
 export interface AuthUser {

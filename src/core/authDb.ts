@@ -207,3 +207,38 @@ export function savePublicPerformanceSnapshot(summary: PublicPerformanceSummary)
     console.warn('[AuthDB] Error saving public performance snapshot:', err?.message);
   }
 }
+
+export function findUserByEmailCaseInsensitive(
+  email: string
+): { id: string; email: string; name: string; role?: string | null } | null {
+  const clean = email.trim().toLowerCase();
+  if (!clean || !tableExists('user')) return null;
+  try {
+    const row = authDb
+      .prepare('SELECT id, email, name, role FROM "user" WHERE lower(email) = ? LIMIT 1')
+      .get(clean) as { id: string; email: string; name: string; role?: string | null } | undefined;
+    return row ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function upsertVerificationCodeForIdentifier(identifier: string, code: string): void {
+  const cleanId = identifier.trim();
+  if (!cleanId || !tableExists('verification')) return;
+  try {
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const id = `ver_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    authDb.prepare('DELETE FROM verification WHERE identifier = ?').run(cleanId);
+    authDb
+      .prepare(
+        `INSERT INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, cleanId, code, expiresAt, now, now);
+  } catch (err: any) {
+    console.warn('[AuthDB] Error upserting verification code:', err?.message);
+  }
+}
+

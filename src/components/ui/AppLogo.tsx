@@ -106,23 +106,39 @@ export const AppLogo: React.FC<AppLogoProps> = ({
 
     const syncFromDom = () => {
       const root = document.documentElement;
-      const domTheme = root.getAttribute('data-theme');
-      const domColor = root.getAttribute('data-color-theme');
-      setLiveMode(domTheme === 'light' || domTheme === 'dark' ? domTheme : getSavedThemeMode());
-      setLiveVariant(normalizeVariant(domColor || getActiveColorThemeId()));
+      if (!mode) {
+        const domTheme = root.getAttribute('data-theme');
+        const nextMode = domTheme === 'light' || domTheme === 'dark' ? domTheme : getSavedThemeMode();
+        setLiveMode((prev) => (prev === nextMode ? prev : nextMode));
+      }
+      if (!variant) {
+        const domColor = root.getAttribute('data-color-theme');
+        const nextVariant = normalizeVariant(domColor || getActiveColorThemeId());
+        setLiveVariant((prev) => (prev === nextVariant ? prev : nextVariant));
+      }
     };
 
     syncFromDom();
 
     const onModeChange = (e: Event) => {
+      if (mode) return;
       const detail = (e as CustomEvent<{ mode?: ThemeMode }>).detail;
-      if (detail?.mode) setLiveMode(detail.mode);
-      else syncFromDom();
+      if (detail?.mode) {
+        const nextMode = detail.mode;
+        setLiveMode((prev) => (prev === nextMode ? prev : nextMode));
+      } else {
+        syncFromDom();
+      }
     };
     const onColorChange = (e: Event) => {
+      if (variant) return;
       const detail = (e as CustomEvent<string>).detail;
-      if (detail) setLiveVariant(normalizeVariant(detail));
-      else syncFromDom();
+      if (detail) {
+        const nextVariant = normalizeVariant(detail);
+        setLiveVariant((prev) => (prev === nextVariant ? prev : nextVariant));
+      } else {
+        syncFromDom();
+      }
     };
 
     window.addEventListener('app-theme-mode-changed', onModeChange);
