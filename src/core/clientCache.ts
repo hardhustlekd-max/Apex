@@ -9,6 +9,7 @@ import {
   LeagueRuleProfile,
   LiveFixturesResponse,
   PersistedLeaguePerformanceRecord,
+  ValueEdgeEvaluationResponse,
 } from './types.js';
 import { LiveScore } from '../providers/types.js';
 
@@ -376,6 +377,17 @@ export class ClientCache {
     etag?: string
   ): Promise<void> {
     await this.setEntry<FeaturedTipsEvaluationResponse>('featured_tips_evaluation_v1', data, etag);
+  }
+
+  public static async getCachedValueEdgeEvaluation(): Promise<CacheEntry<ValueEdgeEvaluationResponse> | null> {
+    return this.getEntry<ValueEdgeEvaluationResponse>('value_edge_evaluation_v1');
+  }
+
+  public static async setCachedValueEdgeEvaluation(
+    data: ValueEdgeEvaluationResponse,
+    etag?: string
+  ): Promise<void> {
+    await this.setEntry<ValueEdgeEvaluationResponse>('value_edge_evaluation_v1', data, etag);
   }
 
   public static async getCachedLeagueRankings(): Promise<CacheEntry<LeaguePerformanceRankingsResponse> | null> {

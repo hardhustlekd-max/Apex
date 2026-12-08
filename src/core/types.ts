@@ -1155,3 +1155,113 @@ export interface TeamSuggestionsResponse {
   teams: TeamSuggestionDTO[];
 }
 
+export type ValueEdgeRecommendationStatus = 'PENDING' | 'WON' | 'LOST' | 'VOID';
+export type ValueEdgeTier = 'HIGH' | 'MODERATE' | 'BALANCED';
+
+export interface ValueEdgeRecommendationRecord {
+  id: string;
+  fixtureId: string;
+  league: string;
+  leagueName: string;
+  homeTeam: string;
+  awayTeam: string;
+  matchDate: string;
+  kickOffTime: string;
+  timestamp?: number;
+  marketKey: string;
+  marketName: string;
+  marketCategory: string;
+  modelProb: number;
+  melbetOdds: number;
+  fairOdds: number;
+  evEdge: number;
+  minEvRequired: number;
+  kellyFraction: number;
+  isBestValue: boolean;
+  status: ValueEdgeRecommendationStatus;
+  homeScore?: number | null;
+  awayScore?: number | null;
+  snapshotLocked: boolean;
+  createdAt: string;
+  settledAt?: string | null;
+}
+
+export interface ValueEdgeTierStats {
+  tier: ValueEdgeTier;
+  label: string;
+  edgeRange: string;
+  total: number;
+  settled: number;
+  won: number;
+  lost: number;
+  voidCount: number;
+  pending: number;
+  winRate: number;
+  avgEvEdge: number;
+  avgModelProb: number;
+  avgOdds: number;
+  flatRoiPct: number;
+  kellyRoiPct: number;
+  unitsProfit: number;
+}
+
+export interface ValueEdgeCategoryStats {
+  category: string;
+  label: string;
+  total: number;
+  settled: number;
+  won: number;
+  lost: number;
+  voidCount: number;
+  pending: number;
+  winRate: number;
+  avgOdds: number;
+  avgEvEdge: number;
+  flatRoiPct: number;
+  unitsProfit: number;
+}
+
+export interface ValueEdgeEvaluationSummary {
+  totalRecommendations: number;
+  settledRecommendations: number;
+  wonRecommendations: number;
+  lostRecommendations: number;
+  voidRecommendations: number;
+  pendingRecommendations: number;
+  hitRate: number;
+  avgModelProb: number;
+  avgMelbetOdds: number;
+  avgEvEdge: number;
+  flatRoiPct: number;
+  kellyRoiPct: number;
+  unitsProfit: number;
+  bestValueOnly: {
+    total: number;
+    settled: number;
+    won: number;
+    lost: number;
+    voidCount: number;
+    pending: number;
+    hitRate: number;
+    avgEvEdge: number;
+    avgOdds: number;
+    flatRoiPct: number;
+    unitsProfit: number;
+  };
+  byTier: {
+    HIGH: ValueEdgeTierStats;
+    MODERATE: ValueEdgeTierStats;
+    BALANCED: ValueEdgeTierStats;
+  };
+  byCategory: ValueEdgeCategoryStats[];
+}
+
+export interface ValueEdgeEvaluationResponse {
+  success: boolean;
+  sqliteBlocked?: boolean;
+  summary: ValueEdgeEvaluationSummary;
+  recommendations: ValueEdgeRecommendationRecord[];
+  updatedAt?: string;
+}
+
+

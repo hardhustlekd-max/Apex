@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { predictionsDb } from './predictionsDb.js';
+import { valueEdgeDb } from './valueEdgeDb.js';
 import {
   DEFAULT_ENGINE_SETTINGS,
   Fixture,
@@ -1130,6 +1131,7 @@ export class ServerEngine {
             if (predictedChunk.length > 0) {
               db.saveUpcomingFixturesSync(predictedChunk);
               predictionsDb.savePredictionsSync(predictedChunk, { quiet: true });
+              valueEdgeDb.saveValueEdgeRecommendations(predictedChunk);
             }
             if (clearUpcomingPredictionIds.length > 0) {
               db.clearPredictionsOnUpcomingFixtures(clearUpcomingPredictionIds);

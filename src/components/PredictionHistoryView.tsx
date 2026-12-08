@@ -80,6 +80,7 @@ import {
   StatTile,
 } from './ui/index.js';
 import { FeaturedTipsEvaluationSection } from './FeaturedTipsEvaluationSection.js';
+import { ValueBetsEvaluationSection } from './ValueBetsEvaluationSection.js';
 
 interface PredictionHistoryViewProps {
   isProcessingActive?: boolean;
@@ -762,7 +763,7 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importedEvaluation, setImportedEvaluation] = useState<ImportedEvaluationData | null>(null);
-  const [evalSection, setEvalSection] = usePersistedState<'ALL_MATCHES' | 'FEATURED_TIPS'>(
+  const [evalSection, setEvalSection] = usePersistedState<'ALL_MATCHES' | 'FEATURED_TIPS' | 'VALUE_BETS'>(
     'history.evalSection',
     'ALL_MATCHES'
   );
@@ -2098,10 +2099,11 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
 
       {/* Top-Level Evaluation Section Switcher */}
       {!importedEvaluation && (
-        <SegmentedTabs<'ALL_MATCHES' | 'FEATURED_TIPS'>
+        <SegmentedTabs<'ALL_MATCHES' | 'FEATURED_TIPS' | 'VALUE_BETS'>
           items={[
             { id: 'ALL_MATCHES', label: 'All Match Predictions', count: history.length },
             { id: 'FEATURED_TIPS', label: 'Featured Tips & Accumulators' },
+            { id: 'VALUE_BETS', label: 'Melbet Value Edge Recommendations' },
           ]}
           value={evalSection}
           onChange={setEvalSection}
@@ -2111,7 +2113,13 @@ export const PredictionHistoryView: React.FC<PredictionHistoryViewProps> = React
         />
       )}
 
-      {!importedEvaluation && evalSection === 'FEATURED_TIPS' ? (
+      {!importedEvaluation && evalSection === 'VALUE_BETS' ? (
+        <ValueBetsEvaluationSection
+          onSelectDetail={onSelectDetail}
+          refreshKey={refreshKey}
+          isLoadDataEnabled={isLoadDataEnabled}
+        />
+      ) : !importedEvaluation && evalSection === 'FEATURED_TIPS' ? (
         <FeaturedTipsEvaluationSection
           onSelectDetail={onSelectDetail}
           refreshKey={refreshKey}

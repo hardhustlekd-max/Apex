@@ -45,6 +45,49 @@ function persistLoadDataGateFile(enabled: boolean, scrapingEnabled: boolean): vo
       JSON.stringify({ enabled, scrapingEnabled, updatedAt: new Date().toISOString() }),
       'utf-8'
     );
+    // Schema Migration: Ensure melbet_value_edge_recommendations table exists on upgraded DBs
+    try {
+      const activeDb = getSqliteDb();
+      activeDb.exec(`
+        CREATE TABLE IF NOT EXISTS melbet_value_edge_recommendations (
+          id TEXT PRIMARY KEY,
+          fixture_id TEXT NOT NULL,
+          league TEXT NOT NULL,
+          league_name TEXT NOT NULL,
+          home_team TEXT NOT NULL,
+          away_team TEXT NOT NULL,
+          match_date TEXT NOT NULL,
+          kick_off_time TEXT NOT NULL,
+          timestamp INTEGER,
+          market_key TEXT NOT NULL,
+          market_name TEXT NOT NULL,
+          market_category TEXT NOT NULL,
+          model_prob REAL NOT NULL,
+          melbet_odds REAL NOT NULL,
+          fair_odds REAL NOT NULL,
+          ev_edge REAL NOT NULL,
+          min_ev_required REAL NOT NULL DEFAULT 0.03,
+          kelly_fraction REAL NOT NULL DEFAULT 0,
+          is_best_value INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'PENDING',
+          home_score INTEGER,
+          away_score INTEGER,
+          snapshot_locked INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          settled_at TEXT,
+          UNIQUE(fixture_id, market_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_mve_date ON melbet_value_edge_recommendations(match_date DESC);
+        CREATE INDEX IF NOT EXISTS idx_mve_status ON melbet_value_edge_recommendations(status);
+        CREATE INDEX IF NOT EXISTS idx_mve_fixture ON melbet_value_edge_recommendations(fixture_id);
+        CREATE INDEX IF NOT EXISTS idx_mve_ev_edge ON melbet_value_edge_recommendations(ev_edge DESC);
+        CREATE INDEX IF NOT EXISTS idx_mve_league ON melbet_value_edge_recommendations(league);
+        CREATE INDEX IF NOT EXISTS idx_mve_category ON melbet_value_edge_recommendations(market_category);
+        CREATE INDEX IF NOT EXISTS idx_mve_best_value ON melbet_value_edge_recommendations(is_best_value);
+      `);
+    } catch (migErr: any) {
+      console.warn('[SQLite] Migration note for melbet_value_edge_recommendations:', migErr?.message);
+    }
   } catch (err: any) {
     console.warn('[SQLite] Failed to persist Load Data gate state:', err?.message || err);
   }
@@ -214,6 +257,7 @@ const RECOVERY_TABLES = [
   'bets',
   'featured_tip_legs',
   'featured_accumulators',
+  'melbet_value_edge_recommendations',
 ];
 
 function createRawDbInstance(): Database.Database {
@@ -842,6 +886,44 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_featured_accas_tier_status ON featured_accumulators(tier, status);
     CREATE INDEX IF NOT EXISTS idx_featured_accas_created ON featured_accumulators(created_at DESC);
 
+    -- MELBET VALUE EDGE RECOMMENDATIONS TABLE
+    -- Persists pre-match positive EV edge recommendations backed by real Melbet decimal odds
+    CREATE TABLE IF NOT EXISTS melbet_value_edge_recommendations (
+      id TEXT PRIMARY KEY,
+      fixture_id TEXT NOT NULL,
+      league TEXT NOT NULL,
+      league_name TEXT NOT NULL,
+      home_team TEXT NOT NULL,
+      away_team TEXT NOT NULL,
+      match_date TEXT NOT NULL,
+      kick_off_time TEXT NOT NULL,
+      timestamp INTEGER,
+      market_key TEXT NOT NULL,
+      market_name TEXT NOT NULL,
+      market_category TEXT NOT NULL,
+      model_prob REAL NOT NULL,
+      melbet_odds REAL NOT NULL,
+      fair_odds REAL NOT NULL,
+      ev_edge REAL NOT NULL,
+      min_ev_required REAL NOT NULL DEFAULT 0.03,
+      kelly_fraction REAL NOT NULL DEFAULT 0,
+      is_best_value INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      home_score INTEGER,
+      away_score INTEGER,
+      snapshot_locked INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      settled_at TEXT,
+      UNIQUE(fixture_id, market_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_mve_date ON melbet_value_edge_recommendations(match_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_mve_status ON melbet_value_edge_recommendations(status);
+    CREATE INDEX IF NOT EXISTS idx_mve_fixture ON melbet_value_edge_recommendations(fixture_id);
+    CREATE INDEX IF NOT EXISTS idx_mve_ev_edge ON melbet_value_edge_recommendations(ev_edge DESC);
+    CREATE INDEX IF NOT EXISTS idx_mve_league ON melbet_value_edge_recommendations(league);
+    CREATE INDEX IF NOT EXISTS idx_mve_category ON melbet_value_edge_recommendations(market_category);
+    CREATE INDEX IF NOT EXISTS idx_mve_best_value ON melbet_value_edge_recommendations(is_best_value);
+
     -- ARCHIVAL: Single-Instance Compressed Raw Feeds (strictly 1 row per daily feed)
     CREATE TABLE IF NOT EXISTS raw_feed_data (
       feed_path TEXT PRIMARY KEY,
@@ -1186,6 +1268,9 @@ export function getSqliteDbStats(): {
     'league_standings',
     'league_volatility',
     'league_performance_rankings',
+    'featured_tip_legs',
+    'featured_accumulators',
+    'melbet_value_edge_recommendations',
   ];
 
   if (sqliteManualEnabled && dbExists) {

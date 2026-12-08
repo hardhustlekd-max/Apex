@@ -7,8 +7,9 @@ import { isScrapingEnabled } from './scrapingGate.js';
 import { loggerService } from '../services/loggerService.js';
 import { evaluateFixtureForMarketFilter, evaluateMarketOutcome, extractMelbetOddFromScraped, normalizeMarketKey } from './marketEvaluator.js';
 import { teamMatchScore } from './feedParser.js';
-import { ApexEngine } from './poisson.js';
 import { featuredTipsDb } from './featuredTipsDb.js';
+import { valueEdgeDb } from './valueEdgeDb.js';
+import { ApexEngine } from './poisson.js';
 import {
   clearPersistedLeagueRankingsSync,
   getImportedEvaluationOutcomes,
@@ -444,6 +445,11 @@ export class PredictionsDB {
       });
 
       insertMany(fixtures);
+      try {
+        valueEdgeDb.saveValueEdgeRecommendations(fixtures);
+      } catch (veErr: any) {
+        console.warn('[PredictionsDB] Non-fatal value edge persistence notice:', veErr?.message);
+      }
       if (hasCompletedSaved) {
         this.recomputeAndPersistLeagueRankings();
       } else {
@@ -665,6 +671,9 @@ export class PredictionsDB {
       if (effectiveState === 'all') {
         sqliteDb.exec('DELETE FROM predictions;');
         clearPersistedLeagueRankingsSync();
+        try {
+          valueEdgeDb.clearValueEdgeRecommendationsSync();
+        } catch {}
       } else if (origin === 'update_predictions' && effectiveState === 'upcoming') {
         // Preserve any LIVE or already-started matches awaiting reconciliation/FT so predictions are never lost mid-match
         const rows = sqliteDb
@@ -851,6 +860,9 @@ export class PredictionsDB {
       if (updatedCount > 0) {
         this.recomputeAndPersistLeagueRankings();
       }
+      try {
+        valueEdgeDb.seedFromExistingUpcomingFixtures();
+      } catch {}
       return { updatedCount };
     } catch (err: any) {
       console.warn('[PredictionsDB] Error backfilling all-market predictions:', err?.message);
@@ -1193,6 +1205,9 @@ export class PredictionsDB {
             score_json = ?
         WHERE id IN (?, ?, ?)
       `).run(JSON.stringify({ home: homeScore, away: awayScore }), row.fixture_id, cleanId, `fs_${cleanId}`);
+      try {
+        valueEdgeDb.reconcileValueEdgeOutcomes();
+      } catch {}
       return;
     }
 
@@ -1216,6 +1231,9 @@ export class PredictionsDB {
             kick_off_time = ?
         WHERE id IN (?, ?, ?)
       `).run(status, status, row.fixture_id, cleanId, `fs_${cleanId}`);
+      try {
+        valueEdgeDb.reconcileValueEdgeOutcomes();
+      } catch {}
       return;
     }
 
@@ -1310,6 +1328,12 @@ export class PredictionsDB {
 
       if (pendingRows.length === 0) {
         featuredTipsDb.reconcileFeaturedTipsOutcomes();
+      try {
+        valueEdgeDb.reconcileValueEdgeOutcomes();
+      } catch {}
+      try {
+        valueEdgeDb.reconcileValueEdgeOutcomes();
+      } catch {}
         return updatedCount;
       }
 
@@ -2397,6 +2421,9 @@ export class PredictionsDB {
         upsertImportedEvaluationOutcomes(settledOutcomes);
         leagueRankings = this.recomputeAndPersistLeagueRankings();
         rankingsUpdated = true;
+        try {
+          valueEdgeDb.reconcileValueEdgeOutcomes();
+        } catch {}
       } else {
         leagueRankings = this.getPersistedLeagueRankings();
       }

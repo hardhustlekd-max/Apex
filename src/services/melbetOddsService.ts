@@ -8,6 +8,7 @@ import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { getLeaguePriority } from '../core/leaguePriority.js';
 import { powerDevig2Way, powerDevig3Way, powerDevigOdds } from '../core/oddsMath.js';
 import { loggerService } from './loggerService.js';
+import { valueEdgeDb } from '../core/valueEdgeDb.js';
 
 const ALLOWLISTED_MELBET_ORIGINS = [
   'https://melbet.com',
@@ -1077,6 +1078,14 @@ export class MelbetOddsService {
 
     // Flush any remaining matches
     flushPendingBatch();
+    try {
+      const candidatesWithOdds = candidates.filter((c) => Boolean(c.marketOdds));
+      if (candidatesWithOdds.length > 0) {
+        valueEdgeDb.saveValueEdgeRecommendations(candidatesWithOdds);
+      }
+    } catch (veErr: any) {
+      console.warn('[MelbetOddsService] Non-fatal value edge persistence notice:', veErr?.message);
+    }
 
     loggerService.addLog({
       level: 'SUCCESS',

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../core/auth.js';
 import { db } from '../core/db.js';
 import { predictionsDb } from '../core/predictionsDb.js';
+import { valueEdgeDb } from '../core/valueEdgeDb.js';
 import { getSqliteGateState, isSqliteEnabled } from '../core/sqliteClient.js';
 import { getScrapingGateState, isScrapingEnabled } from '../core/scrapingGate.js';
 import { cleanFixtureId } from '../core/types.js';
@@ -148,6 +149,56 @@ fixturesRouter.get('/featured-tips/evaluation', async (req, res) => {
     res.status(500).json({
       success: false,
       error: err?.message || 'Failed to load featured tips evaluation',
+    });
+  }
+});
+
+fixturesRouter.get('/value-bets/evaluation', async (req, res) => {
+  try {
+    const forceRefresh = req.query.force === '1' || req.query.force === 'true';
+    const tier = req.query.tier as string | undefined;
+    const onlyBestValue = req.query.onlyBestValue === '1' || req.query.onlyBestValue === 'true';
+    const category = req.query.category as string | undefined;
+    const status = req.query.status as string | undefined;
+    const search = req.query.search as string | undefined;
+    const sortBy = req.query.sortBy as string | undefined;
+
+    const result = await fixturesWorkerService.getValueEdgeEvaluation({
+      tier,
+      onlyBestValue,
+      category,
+      status,
+      search,
+      sortBy,
+      forceRefresh,
+    });
+
+    res.setHeader('ETag', result.etag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+
+    if (isEtagMatch(req.headers['if-none-match'], result.etag)) {
+      return res.status(304).end();
+    }
+
+    res.setHeader('Content-Type', 'application/json');
+    return res.status(200).send(result.jsonPayload);
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to load value edge evaluation',
+    });
+  }
+});
+
+fixturesRouter.post('/value-bets/reconcile', async (req, res) => {
+  try {
+    await predictionsDb.reconcileStaleMatches();
+    const updatedCount = valueEdgeDb.reconcileValueEdgeOutcomes();
+    return res.status(200).json({ success: true, updatedCount });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to reconcile value edge outcomes',
     });
   }
 });

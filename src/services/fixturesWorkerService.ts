@@ -3,6 +3,7 @@ import { db } from '../core/db.js';
 import { predictionsDb } from '../core/predictionsDb.js';
 import { findPersistedLeagueRanking } from '../core/leaguePerformanceDb.js';
 import { createEmptyFeaturedEvaluationSummary, featuredTipsDb } from '../core/featuredTipsDb.js';
+import { valueEdgeDb } from '../core/valueEdgeDb.js';
 import { getSqliteGateState, isSqliteEnabled, registerDbMutationListener } from '../core/sqliteClient.js';
 import { getScrapingGateState, isScrapingEnabled } from '../core/scrapingGate.js';
 import {
@@ -700,6 +701,7 @@ class FixturesWorkerService {
   private queryCache = new Map<string, CachedSerializedResponse>();
   private featuredTipsCache: CachedSerializedResponse | null = null;
   private featuredEvaluationCache: CachedSerializedResponse | null = null;
+  private valueEdgeEvaluationCache = new Map<string, CachedSerializedResponse>();
   private leaguesCatalogCache: CachedSerializedResponse | null = null;
   private standingsCatalogCache: CachedSerializedResponse | null = null;
   private liveQueryCache = new Map<string, CachedSerializedResponse>();
@@ -724,6 +726,7 @@ class FixturesWorkerService {
     this.queryCache.clear();
     this.featuredTipsCache = null;
     this.featuredEvaluationCache = null;
+    this.valueEdgeEvaluationCache.clear();
     this.leaguesCatalogCache = null;
     this.standingsCatalogCache = null;
     this.liveQueryCache.clear();
@@ -2121,6 +2124,101 @@ class FixturesWorkerService {
       etag,
       timestamp: Date.now(),
     };
+
+    return { jsonPayload, etag };
+  }
+
+  public async getValueEdgeEvaluation(params?: {
+    tier?: string;
+    onlyBestValue?: boolean;
+    category?: string;
+    status?: string;
+    search?: string;
+    sortBy?: string;
+    forceRefresh?: boolean;
+  }): Promise<{ jsonPayload: string; etag: string }> {
+    if (!isSqliteEnabled()) {
+      const jsonPayload = JSON.stringify({
+        success: true,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        summary: {
+          totalRecommendations: 0,
+          settledRecommendations: 0,
+          wonRecommendations: 0,
+          lostRecommendations: 0,
+          voidRecommendations: 0,
+          pendingRecommendations: 0,
+          hitRate: 0,
+          avgModelProb: 0,
+          avgMelbetOdds: 0,
+          avgEvEdge: 0,
+          flatRoiPct: 0,
+          kellyRoiPct: 0,
+          unitsProfit: 0,
+          bestValueOnly: {
+            total: 0,
+            settled: 0,
+            won: 0,
+            lost: 0,
+            voidCount: 0,
+            pending: 0,
+            hitRate: 0,
+            avgEvEdge: 0,
+            avgOdds: 0,
+            flatRoiPct: 0,
+            unitsProfit: 0,
+          },
+          byTier: {
+            HIGH: { tier: 'HIGH', label: 'High Edge', edgeRange: '≥ 15.0% EV', total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, avgEvEdge: 0, avgModelProb: 0, avgOdds: 0, flatRoiPct: 0, kellyRoiPct: 0, unitsProfit: 0 },
+            MODERATE: { tier: 'MODERATE', label: 'Moderate Edge', edgeRange: '8.0% – 15.0% EV', total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, avgEvEdge: 0, avgModelProb: 0, avgOdds: 0, flatRoiPct: 0, kellyRoiPct: 0, unitsProfit: 0 },
+            BALANCED: { tier: 'BALANCED', label: 'Balanced Edge', edgeRange: '3.0% – 8.0% EV', total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, avgEvEdge: 0, avgModelProb: 0, avgOdds: 0, flatRoiPct: 0, kellyRoiPct: 0, unitsProfit: 0 },
+          },
+          byCategory: [],
+        },
+        recommendations: [],
+      });
+      return { jsonPayload, etag: makeEtag(jsonPayload) };
+    }
+
+    const cacheKey = JSON.stringify({
+      tier: params?.tier || 'ALL',
+      onlyBestValue: Boolean(params?.onlyBestValue),
+      category: params?.category || 'ALL',
+      status: params?.status || 'ALL',
+      search: params?.search || '',
+      sortBy: params?.sortBy || 'EV_DESC',
+    });
+
+    if (params?.forceRefresh) {
+      this.valueEdgeEvaluationCache.delete(cacheKey);
+      try {
+        await predictionsDb.reconcileStaleMatches();
+        valueEdgeDb.reconcileValueEdgeOutcomes();
+      } catch {}
+    }
+
+    const cached = this.valueEdgeEvaluationCache.get(cacheKey);
+    if (cached && !params?.forceRefresh && Date.now() - cached.timestamp < 15_000) {
+      return { jsonPayload: cached.jsonPayload, etag: cached.etag };
+    }
+
+    const report = valueEdgeDb.getValueEdgeEvaluation({
+      tier: params?.tier as any,
+      onlyBestValue: params?.onlyBestValue,
+      category: params?.category,
+      status: params?.status as any,
+      search: params?.search,
+      sortBy: params?.sortBy as any,
+    });
+    const jsonPayload = JSON.stringify(report);
+    const etag = makeEtag(jsonPayload);
+
+    this.valueEdgeEvaluationCache.set(cacheKey, {
+      jsonPayload,
+      etag,
+      timestamp: Date.now(),
+    });
 
     return { jsonPayload, etag };
   }

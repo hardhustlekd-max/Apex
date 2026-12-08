@@ -21,6 +21,7 @@ import {
   TeamSuggestionsResponse,
   PublicPerformanceSummary,
   FavoriteLeagueEntry,
+  ValueEdgeEvaluationResponse,
 } from '../core/types.js';
 import { LiveScore } from '../providers/types.js';
 import { loggerService, TerminalLogEntry } from './loggerService.js';
@@ -92,6 +93,48 @@ export class EngineService {
       },
       accumulators: [],
       legs: [],
+    };
+  }
+
+  private static buildBlockedValueEdgeEvaluation(): ValueEdgeEvaluationResponse {
+    return {
+      success: false,
+      sqliteBlocked: true,
+      summary: {
+        totalRecommendations: 0,
+        settledRecommendations: 0,
+        wonRecommendations: 0,
+        lostRecommendations: 0,
+        voidRecommendations: 0,
+        pendingRecommendations: 0,
+        hitRate: 0,
+        avgModelProb: 0,
+        avgMelbetOdds: 0,
+        avgEvEdge: 0,
+        flatRoiPct: 0,
+        kellyRoiPct: 0,
+        unitsProfit: 0,
+        bestValueOnly: {
+          total: 0,
+          settled: 0,
+          won: 0,
+          lost: 0,
+          voidCount: 0,
+          pending: 0,
+          hitRate: 0,
+          avgEvEdge: 0,
+          avgOdds: 0,
+          flatRoiPct: 0,
+          unitsProfit: 0,
+        },
+        byTier: {
+          HIGH: { tier: 'HIGH', label: 'High Edge', edgeRange: '≥ 15.0% EV', total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, avgEvEdge: 0, avgModelProb: 0, avgOdds: 0, flatRoiPct: 0, kellyRoiPct: 0, unitsProfit: 0 },
+          MODERATE: { tier: 'MODERATE', label: 'Moderate Edge', edgeRange: '8.0% – 15.0% EV', total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, avgEvEdge: 0, avgModelProb: 0, avgOdds: 0, flatRoiPct: 0, kellyRoiPct: 0, unitsProfit: 0 },
+          BALANCED: { tier: 'BALANCED', label: 'Balanced Edge', edgeRange: '3.0% – 8.0% EV', total: 0, settled: 0, won: 0, lost: 0, voidCount: 0, pending: 0, winRate: 0, avgEvEdge: 0, avgModelProb: 0, avgOdds: 0, flatRoiPct: 0, kellyRoiPct: 0, unitsProfit: 0 },
+        },
+        byCategory: [],
+      },
+      recommendations: [],
     };
   }
 
@@ -532,6 +575,84 @@ export class EngineService {
       accumulators: [],
       legs: [],
     };
+  }
+
+  public static async getValueEdgeEvaluation(
+    filters?: {
+      tier?: string;
+      onlyBestValue?: boolean;
+      category?: string;
+      status?: string;
+      search?: string;
+      sortBy?: string;
+    },
+    forceRefresh = false
+  ): Promise<ValueEdgeEvaluationResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return this.buildBlockedValueEdgeEvaluation();
+    }
+
+    const cached = forceRefresh ? null : await ClientCache.getCachedValueEdgeEvaluation();
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (!forceRefresh && cached?.etag) {
+      headers['If-None-Match'] = cached.etag;
+    }
+
+    const query = new URLSearchParams();
+    if (forceRefresh) query.set('force', '1');
+    if (filters?.tier && filters.tier !== 'ALL') query.set('tier', filters.tier);
+    if (filters?.onlyBestValue) query.set('onlyBestValue', '1');
+    if (filters?.category && filters.category !== 'ALL') query.set('category', filters.category);
+    if (filters?.status && filters.status !== 'ALL') query.set('status', filters.status);
+    if (filters?.search) query.set('search', filters.search);
+    if (filters?.sortBy) query.set('sortBy', filters.sortBy);
+
+    const queryString = query.toString();
+    const url = `/api/fixtures/value-bets/evaluation${queryString ? `?${queryString}` : ''}`;
+
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildClientAuthHeaders(headers),
+        cache: forceRefresh ? 'no-store' : 'no-cache',
+      });
+      if (res.status === 304 && cached?.data) {
+        return cached.data;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.sqliteBlocked) {
+          void ClientCache.clearDynamicData();
+          return { ...this.buildBlockedValueEdgeEvaluation(), ...data, success: true, sqliteBlocked: true };
+        }
+        if (data && data.success && data.summary) {
+          const etag = res.headers.get('ETag') || undefined;
+          void ClientCache.setCachedValueEdgeEvaluation(data as ValueEdgeEvaluationResponse, etag);
+          return data as ValueEdgeEvaluationResponse;
+        }
+      }
+    } catch {}
+
+    if (cached?.data) {
+      return cached.data;
+    }
+
+    return this.buildBlockedValueEdgeEvaluation();
+  }
+
+  public static async reconcileValueEdgeOutcomes(): Promise<{ success: boolean; updatedCount: number }> {
+    try {
+      const res = await fetch('/api/fixtures/value-bets/reconcile', {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildClientAuthHeaders({ 'Content-Type': 'application/json' }),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch {}
+    return { success: false, updatedCount: 0 };
   }
 
   public static async getLeaguesCatalog(forceRefresh = false): Promise<LeagueOptionDTO[]> {
