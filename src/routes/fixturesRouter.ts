@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../core/auth.js';
 import { db } from '../core/db.js';
 import { predictionsDb } from '../core/predictionsDb.js';
-import { valueEdgeDb } from '../core/valueEdgeDb.js';
+import { leaguePerformanceDb } from '../core/leaguePerformanceDb.js';
 import { getSqliteGateState, isSqliteEnabled } from '../core/sqliteClient.js';
 import { getScrapingGateState, isScrapingEnabled } from '../core/scrapingGate.js';
 import { cleanFixtureId } from '../core/types.js';
@@ -112,6 +112,26 @@ fixturesRouter.get('/leagues', async (_req, res) => {
   }
 });
 
+fixturesRouter.get('/leagues/performance', async (_req, res) => {
+  try {
+    if (!isSqliteEnabled()) {
+      return res.json({
+        success: true,
+        sqliteBlocked: true,
+        totalLeagues: 0,
+        topWinningCount: 0,
+        mostLosingCount: 0,
+        rankings: [],
+      });
+    }
+    await db.init().catch(() => {});
+    await predictionsDb.init().catch(() => {});
+    return res.json(leaguePerformanceDb.getResponse());
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Failed to load league performance rankings' });
+  }
+});
+
 fixturesRouter.get('/featured-tips', async (req, res) => {
   try {
     const forceRefresh = req.query.force === '1' || req.query.force === 'true';
@@ -156,22 +176,7 @@ fixturesRouter.get('/featured-tips/evaluation', async (req, res) => {
 fixturesRouter.get('/value-bets/evaluation', async (req, res) => {
   try {
     const forceRefresh = req.query.force === '1' || req.query.force === 'true';
-    const tier = req.query.tier as string | undefined;
-    const onlyBestValue = req.query.onlyBestValue === '1' || req.query.onlyBestValue === 'true';
-    const category = req.query.category as string | undefined;
-    const status = req.query.status as string | undefined;
-    const search = req.query.search as string | undefined;
-    const sortBy = req.query.sortBy as string | undefined;
-
-    const result = await fixturesWorkerService.getValueEdgeEvaluation({
-      tier,
-      onlyBestValue,
-      category,
-      status,
-      search,
-      sortBy,
-      forceRefresh,
-    });
+    const result = await fixturesWorkerService.getValueEdgeEvaluation(forceRefresh);
 
     res.setHeader('ETag', result.etag);
     res.setHeader('Cache-Control', 'private, no-cache');
@@ -185,16 +190,28 @@ fixturesRouter.get('/value-bets/evaluation', async (req, res) => {
   } catch (err: any) {
     res.status(500).json({
       success: false,
-      error: err?.message || 'Failed to load value edge evaluation',
+      error: err?.message || 'Failed to load Melbet value edge evaluation',
     });
   }
 });
 
-fixturesRouter.post('/value-bets/reconcile', async (req, res) => {
+fixturesRouter.post('/value-bets/reconcile', async (_req, res) => {
   try {
-    await predictionsDb.reconcileStaleMatches();
-    const updatedCount = valueEdgeDb.reconcileValueEdgeOutcomes();
-    return res.status(200).json({ success: true, updatedCount });
+    if (!isSqliteEnabled()) {
+      return res.status(409).json({
+        success: false,
+        sqliteBlocked: true,
+        sqliteGate: getSqliteGateState(),
+        error: 'Load Data is switched off.',
+      });
+    }
+    const counts = await fixturesWorkerService.reconcileValueEdgeEvaluation();
+    const report = await fixturesWorkerService.getValueEdgeEvaluation(true);
+    const parsedReport = JSON.parse(report.jsonPayload);
+    return res.json({
+      ...parsedReport,
+      reconcileCounts: counts,
+    });
   } catch (err: any) {
     res.status(500).json({
       success: false,
@@ -442,9 +459,6 @@ fixturesRouter.post('/predictions/evaluate-imported', async (req, res) => {
     await db.init();
     await predictionsDb.init();
     const result = predictionsDb.evaluateImportedPredictions(req.body);
-    if (result.success) {
-      fixturesWorkerService.invalidate();
-    }
     res.json(result);
   } catch (err: any) {
     console.error('Error evaluating imported predictions:', err);

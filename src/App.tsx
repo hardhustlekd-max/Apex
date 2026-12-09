@@ -74,6 +74,15 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'FIXTURES' | 'ACCAS' | 'STANDINGS' | 'HISTORY' | 'BETS'>(() =>
     getRootWorkspaceState('activeTab', 'FIXTURES')
   );
+  const [historyOpenEpoch, setHistoryOpenEpoch] = useState<number>(1);
+  const prevActiveTabForHistoryRef = useRef(activeTab);
+  useEffect(() => {
+    if (activeTab === 'HISTORY' && prevActiveTabForHistoryRef.current !== 'HISTORY') {
+      setHistoryOpenEpoch((n) => n + 1);
+    }
+    prevActiveTabForHistoryRef.current = activeTab;
+  }, [activeTab]);
+
   const [betSelections, setBetSelections] = useState<BetSelection[]>(() =>
     getRootWorkspaceState('betSelections', [])
   );
@@ -646,7 +655,11 @@ export default function App() {
   };
 
   const toggleTheme = useCallback(() => {
-    setTheme((prevTheme) => (prevTheme === 'light' ? 'dark' : 'light'));
+    setTheme((prevTheme) => {
+      const nextTheme = prevTheme === 'light' ? 'dark' : 'light';
+      setThemeMode(nextTheme);
+      return nextTheme;
+    });
     triggerSavedOverlay('Settings Saved');
   }, [triggerSavedOverlay]);
 
@@ -1217,7 +1230,7 @@ export default function App() {
     () => {
       void fetchLiveScores();
     },
-    15000,
+    activeScope === 'LIVE' ? 15000 : 30000,
     isAuthenticated && isDataInteractive
   );
 
@@ -1513,15 +1526,6 @@ export default function App() {
     () => leaguesCatalog.filter((l) => l.isMostLosing),
     [leaguesCatalog]
   );
-
-  const handleLeagueRankingsUpdated = useCallback(() => {
-    if (!isLoadDataEnabled) return;
-    void EngineService.getLeaguesCatalog(true).then((catalog) => {
-      if (Array.isArray(catalog)) {
-        setLeaguesCatalog(catalog);
-      }
-    });
-  }, [isLoadDataEnabled]);
 
   const handleSelectTeamSuggestion = useCallback(
     (team: TeamSuggestionDTO) => {
@@ -1877,9 +1881,9 @@ export default function App() {
                     onTriggerFullSync={handleResetAndSyncData}
                     onSelectDetail={handleSelectFixture}
                     refreshKey={dataRefreshVersion}
+                    reopenEpoch={historyOpenEpoch}
                     onShowToast={showNotification}
                     isLoadDataEnabled={isDataInteractive}
-                    onLeagueRankingsUpdated={handleLeagueRankingsUpdated}
                   />
                 </div>
               )}
