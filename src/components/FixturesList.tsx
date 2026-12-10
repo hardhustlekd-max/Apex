@@ -25,6 +25,7 @@ import {
   subscribeMarketActivity,
 } from '../core/marketActivity.js';
 import {
+  isFavoriteLeagueMatch,
   isLeagueFavorited,
   toggleFavoriteLeague,
   useFavoriteLeagues,
@@ -165,15 +166,20 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
       setFetchedLeaguesCatalog([]);
       return;
     }
-    if (propLeaguesCatalog && propLeaguesCatalog.length > 0 && refreshKey === 0) return;
-    let cancelled = false;
-    EngineService.getLeaguesCatalog(refreshKey > 0).then((list) => {
-      if (!cancelled && Array.isArray(list)) {
-        setFetchedLeaguesCatalog(list);
-      }
-    });
+    const fetchCatalog = (force = false) => {
+      EngineService.getLeaguesCatalog(force).then((list) => {
+        if (Array.isArray(list)) {
+          setFetchedLeaguesCatalog(list);
+        }
+      });
+    };
+    if (!propLeaguesCatalog || propLeaguesCatalog.length === 0 || refreshKey > 0) {
+      fetchCatalog(refreshKey > 0);
+    }
+    const handlePerfUpdated = () => fetchCatalog(true);
+    window.addEventListener('league-performance-updated', handlePerfUpdated);
     return () => {
-      cancelled = true;
+      window.removeEventListener('league-performance-updated', handlePerfUpdated);
     };
   }, [isLoadDataEnabled, propLeaguesCatalog, refreshKey]);
 
@@ -234,9 +240,9 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
 
   const resolvedLeaguesCatalog = useMemo(() => {
     const base =
-      fetchedLeaguesCatalog.length >= (propLeaguesCatalog?.length || 0)
-        ? fetchedLeaguesCatalog
-        : propLeaguesCatalog || [];
+      propLeaguesCatalog && propLeaguesCatalog.length > 0
+        ? propLeaguesCatalog
+        : fetchedLeaguesCatalog;
     const byCode = new Map<string, LeagueOptionDTO>();
     for (const l of base) {
       if (l?.code) {
@@ -267,6 +273,38 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
     () => resolvedLeaguesCatalog.filter((l) => l.isMostLosing),
     [resolvedLeaguesCatalog]
   );
+
+  const rankedLeaguesPool = useMemo(
+    () => resolvedLeaguesCatalog.filter((l) => l.isTopWinning || l.isMostLosing),
+    [resolvedLeaguesCatalog]
+  );
+
+  const rankedLeagueByCode = useMemo(() => {
+    const map = new Map<string, LeagueOptionDTO>();
+    for (const l of rankedLeaguesPool) {
+      if (l.code) map.set(l.code.trim().toLowerCase(), l);
+      if (l.name) map.set(l.name.trim().toLowerCase(), l);
+    }
+    return map;
+  }, [rankedLeaguesPool]);
+
+  const resolveGroupRanking = (leagueKey: string, leagueName: string, subDivision?: string): LeagueOptionDTO | null => {
+    if (rankedLeaguesPool.length === 0) return null;
+    const direct =
+      rankedLeagueByCode.get(leagueKey.trim().toLowerCase()) ||
+      rankedLeagueByCode.get(leagueName.trim().toLowerCase()) ||
+      (subDivision ? rankedLeagueByCode.get(subDivision.trim().toLowerCase()) : undefined);
+    if (direct) return direct;
+    return (
+      rankedLeaguesPool.find((l) =>
+        isFavoriteLeagueMatch(
+          { code: l.code || l.name, name: l.name, country: l.country },
+          leagueKey,
+          leagueName
+        )
+      ) || null
+    );
+  };
 
   const leagueOptions = useMemo(
     () => [
@@ -930,6 +968,7 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
               : group.fixtures;
 
             const isFavLeague = isLeagueFavorited(group.leagueKey, group.leagueName, favorites);
+            const groupRanking = resolveGroupRanking(group.leagueKey, group.leagueName, group.subDivision);
             const groupRule =
               group.fixtures.find((f) => f.prediction?.leagueRuleContext)?.prediction?.leagueRuleContext ||
               resolveTierRuleFallback(group.leagueKey, group.leagueName, group.subDivision);
@@ -977,6 +1016,29 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
                       )}
                     </div>
                     <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                      {groupRanking?.isTopWinning && groupRanking.topWinningRank !== undefined ? (
+                        <Badge
+                          variant="success"
+                          size="xs"
+                          title={`Top Winning League #${groupRanking.topWinningRank} (${groupRanking.historyWinRate ?? 0}% win · ${groupRanking.historyWon ?? 0}W-${groupRanking.historyLost ?? 0}L)`}
+                        >
+                          <span className="sm:hidden">Top #{groupRanking.topWinningRank}</span>
+                          <span className="hidden sm:inline">
+                            Top #{groupRanking.topWinningRank} · {groupRanking.historyWinRate ?? 0}%
+                          </span>
+                        </Badge>
+                      ) : groupRanking?.isMostLosing && groupRanking.mostLosingRank !== undefined ? (
+                        <Badge
+                          variant="danger"
+                          size="xs"
+                          title={`Most Losing League #${groupRanking.mostLosingRank} (${groupRanking.historyLossRate ?? 0}% loss · ${groupRanking.historyWon ?? 0}W-${groupRanking.historyLost ?? 0}L)`}
+                        >
+                          <span className="sm:hidden">Risk #{groupRanking.mostLosingRank}</span>
+                          <span className="hidden sm:inline">
+                            Losing #{groupRanking.mostLosingRank} · {groupRanking.historyLossRate ?? 0}%
+                          </span>
+                        </Badge>
+                      ) : null}
                       <Badge variant={ruleBadgeVariant} size="xs" title={ruleBadge.title}>
                         <span className="sm:hidden">{ruleBadge.shortTag}</span>
                         <span className="hidden sm:inline">{ruleBadge.label}</span>
@@ -1070,6 +1132,7 @@ export const FixturesList: React.FC<FixturesListProps> = React.memo(({
         <SimplifiedPredictionsWireframe
           fixtures={displayedFixtures}
           groups={activeGroups}
+          leaguesCatalog={resolvedLeaguesCatalog}
           onSelectDetail={onSelectDetail}
           marketFilter={marketChoiceFilter as any}
           sortBy={sortBy}

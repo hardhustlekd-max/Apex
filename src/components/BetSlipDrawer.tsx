@@ -56,7 +56,6 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
       setIsPlacing(true);
       const res = await EngineService.saveBet(bet);
       if (res.success) {
-        onClearSelections();
         onBetPlaced();
       } else {
         showToast(res.error || 'Failed to place bet', 'info');
@@ -262,6 +261,25 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
 
         {isExpanded && (
           <div className="p-3 space-y-3 bg-transparent">
+            <div className="flex items-center justify-between gap-2 pb-1 border-b border-[var(--border-subdued)]">
+              <span className="text-2xs font-semibold uppercase tracking-[0.06em] text-theme-sub">
+                Selected Matches ({selections.length})
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClearSelections();
+                }}
+                disabled={isPlacing || selections.length === 0}
+                className="inline-flex items-center gap-1 text-2xs font-semibold text-theme-danger hover:opacity-80 disabled:opacity-40 transition-opacity cursor-pointer"
+                aria-label="Clear all matches from Bet Builder"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Clear All</span>
+              </button>
+            </div>
+
             <div className="max-h-[13.75rem] overflow-y-auto space-y-2 pr-1 no-scrollbar divide-y divide-[var(--border-subdued)]">
               {selections.map((sel) => (
                 <div key={sel.fixtureId} className="pt-2 first:pt-0 flex items-center justify-between gap-2 text-xs">
@@ -347,9 +365,10 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
                     variant="subtle"
                     size="sm"
                     onClick={onClearSelections}
+                    disabled={isPlacing || selections.length === 0}
                     className="flex-1"
                   >
-                    Clear
+                    Clear All
                   </Button>
                   <Button
                     variant="primary"
@@ -358,7 +377,7 @@ export const BetSlipDrawer: React.FC<BetSlipDrawerProps> = React.memo(({
                     disabled={isPlacing || selections.length === 0}
                     className="flex-1"
                   >
-                    <span>Place Bet</span>
+                    <span>{isPlacing ? 'Placing...' : 'Place Bet'}</span>
                   </Button>
                 </div>
                 <Button

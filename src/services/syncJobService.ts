@@ -1,11 +1,12 @@
 import { db } from '../core/db.js';
 import { leaguePerformanceDb } from '../core/leaguePerformanceDb.js';
 import { predictionsDb } from '../core/predictionsDb.js';
-import { isSqliteEnabled } from '../core/sqliteClient.js';
+import { checkpointSqliteWal, isSqliteEnabled } from '../core/sqliteClient.js';
 import { isScrapingEnabled } from '../core/scrapingGate.js';
 import { flashscoreScraperService } from './flashscoreScraperService.js';
 import { melbetOddsService } from './melbetOddsService.js';
 import { ServerEngine } from '../core/serverEngine.js';
+import { fixturesWorkerService } from './fixturesWorkerService.js';
 import { loggerService } from './loggerService.js';
 import { cleanFixtureId, Fixture } from '../core/types.js';
 import { getRelativeDateStr, isMatchStarted } from '../core/dateUtils.js';
@@ -716,6 +717,14 @@ export class SyncJobService {
 
       if (this.isTerminated(jobId)) return;
 
+      if (isSqliteEnabled()) {
+        try {
+          checkpointSqliteWal('PASSIVE');
+          fixturesWorkerService.invalidate();
+          await fixturesWorkerService.ensureIndexReady(true);
+        } catch {}
+      }
+
       const updatedStats = await collectEngineStatsSummary();
       const totalStoredPredictions = updatedStats.predictionsCount;
 
@@ -824,6 +833,13 @@ export class SyncJobService {
           db.clearAllPredictionData();
         } else {
           backfilledCompleted = predictionsDb.backfillAllMarketPredictionsSync().updatedCount;
+        }
+        if (isSqliteEnabled()) {
+          try {
+            checkpointSqliteWal('PASSIVE');
+            fixturesWorkerService.invalidate();
+            await fixturesWorkerService.ensureIndexReady(true);
+          } catch {}
         }
         this.updateProgress(jobId, {
           status: 'COMPLETED',
@@ -957,7 +973,24 @@ export class SyncJobService {
         try {
           leaguePerformanceDb.recomputeAndPersistRankings();
         } catch {}
+        this.updateProgress(jobId, {
+          progress: 97,
+          stepIndex: 3,
+          totalSteps: 3,
+          matchesCount: predictedCount,
+          skippedCount,
+          upcomingCount: totalCount,
+          predictionsCount: existingCompletedCount + predictedCount,
+          currentStep: 'Preparing prediction feed for display...',
+        });
+        try {
+          checkpointSqliteWal('PASSIVE');
+          fixturesWorkerService.invalidate();
+          await fixturesWorkerService.ensureIndexReady(true);
+        } catch {}
       }
+
+      if (this.isTerminated(jobId)) return;
 
       const finalStats = await collectEngineStatsSummary();
       const totalPredictionsCount = finalStats.predictionsCount;

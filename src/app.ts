@@ -1,6 +1,7 @@
 import express, { Express } from 'express';
 import compression from 'compression';
 import { toNodeHandler } from 'better-auth/node';
+import { ACCOUNT_MANAGEMENT_ENABLED } from './core/accessConfig.js';
 import { auth, ensureAuthSchemaReady } from './core/auth.js';
 import { fixturesRouter } from './routes/fixturesRouter.js';
 import { settingsRouter } from './routes/settingsRouter.js';
@@ -40,6 +41,16 @@ export function createApp(): Express {
   // Mount Better Auth handler BEFORE express.json/urlencoded so streams are not pre-consumed
   const authHandler = toNodeHandler(auth);
   const handleAuthRequest = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!ACCOUNT_MANAGEMENT_ENABLED) {
+      if (req.path === '/get-session' || req.path.endsWith('/get-session')) {
+        return res.json(null);
+      }
+      return res.status(403).json({
+        success: false,
+        accountManagementDisabled: true,
+        error: 'Account management is currently disabled. Public access is enabled.',
+      });
+    }
     try {
       await ensureAuthSchemaReady();
       return await authHandler(req, res);
@@ -52,6 +63,7 @@ export function createApp(): Express {
 
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+  app.use(express.raw({ type: ['application/octet-stream', 'application/x-sqlite3', 'application/gzip'], limit: '100mb' }));
 
   const healthHandler = (_req: express.Request, res: express.Response) => {
     const storage = getPersistentStorageInfo();

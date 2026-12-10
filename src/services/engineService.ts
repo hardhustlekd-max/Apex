@@ -27,6 +27,8 @@ import { loggerService, TerminalLogEntry } from './loggerService.js';
 import { ClientCache } from '../core/clientCache.js';
 import { buildFavoriteFilterTokens, getFavoriteLeagues } from '../core/favoriteLeagues.js';
 import { buildClientAuthHeaders, clearInMemoryAuthToken } from '../lib/authClient.js';
+import { BrowserDbSyncService } from './browserDbSyncService.js';
+import type { BrowserSqliteMetadata } from '../core/browserSqliteStore.js';
 
 let localSettings: EngineSettings = {
   rollingMatchWindow: 15,
@@ -377,15 +379,44 @@ export class EngineService {
             return serverData;
           }
           if (serverData && serverData.success && Array.isArray(serverData.fixtures)) {
-            const etag = res.headers.get('ETag') || undefined;
-            void ClientCache.setCachedQueryResponse(cacheKey, serverData, etag);
-            // Also cache under resolved dateFilter key so AUTO -> TODAY reuses immediately
-            if (params?.dateFilter === 'AUTO' && serverData.resolvedDateFilter) {
-              const resolvedKey = this.buildQueryFixturesCacheKey({
-                ...params,
-                dateFilter: serverData.resolvedDateFilter,
-              });
-              void ClientCache.setCachedQueryResponse(resolvedKey, serverData, etag);
+            const hasPopulatedCache = Boolean(cached?.data?.fixtures && cached.data.fixtures.length > 0);
+            const isEmptyServerResponse =
+              serverData.fixtures.length === 0 && Number(serverData.totalDatabaseCount ?? 0) === 0;
+            if (!isEmptyServerResponse || !hasPopulatedCache || options?.forceRefresh) {
+              const etag = res.headers.get('ETag') || undefined;
+              const cacheTasks: Array<Promise<void>> = [
+                ClientCache.setCachedQueryResponse(cacheKey, serverData, etag),
+              ];
+              // Also cache under resolved dateFilter key so AUTO -> TODAY reuses immediately
+              if (params?.dateFilter === 'AUTO' && serverData.resolvedDateFilter) {
+                const resolvedKey = this.buildQueryFixturesCacheKey({
+                  ...params,
+                  dateFilter: serverData.resolvedDateFilter,
+                });
+                cacheTasks.push(ClientCache.setCachedQueryResponse(resolvedKey, serverData, etag));
+              }
+              // Persist complete upcoming match list & predictions snapshot in Browser IndexedDB
+              const isFullUpcomingSnapshotQuery =
+                (!params?.league || params.league === 'ALL') &&
+                (params?.dateFilter === 'ALL' || serverData.resolvedDateFilter === 'ALL') &&
+                !(params?.search || '').trim() &&
+                (!params?.sortBy || params.sortBy === 'DEFAULT') &&
+                (!params?.marketFilter || params.marketFilter === 'MOST_LIKELY');
+              if (isFullUpcomingSnapshotQuery && serverData.fixtures.length > 0) {
+                cacheTasks.push(ClientCache.setCachedFullUpcomingSnapshot(serverData, etag));
+              } else if (serverData.fixtures.some((f) => Boolean(f.prediction || f.hasPrediction))) {
+                // If this query contains predictions, also make sure full upcoming snapshot has them
+                cacheTasks.push(
+                  ClientCache.getCachedFullUpcomingSnapshot().then(async (snap) => {
+                    const existingCount = snap?.data?.fixtures?.length || 0;
+                    const existingPredCount = (snap?.data?.fixtures || []).filter((f) => Boolean(f.prediction || f.hasPrediction)).length;
+                    if (existingCount === 0 || existingPredCount < serverData.fixtures.length) {
+                      await ClientCache.setCachedFullUpcomingSnapshot(serverData, etag);
+                    }
+                  }).catch(() => {})
+                );
+              }
+              await Promise.all(cacheTasks).catch(() => {});
             }
             return serverData;
           }
@@ -404,6 +435,11 @@ export class EngineService {
 
     if (cached?.data) {
       return cached.data;
+    }
+
+    const fallbackCached = await ClientCache.getCachedQueryResponse(cacheKey).catch(() => null);
+    if (fallbackCached?.data && fallbackCached.data.fixtures?.length) {
+      return fallbackCached.data;
     }
 
     return {
@@ -628,7 +664,9 @@ export class EngineService {
     return this.getValueEdgeEvaluation(true);
   }
 
-  public static async getLeaguePerformanceRankings(): Promise<LeaguePerformanceRankingsResponse> {
+  public static async getLeaguePerformanceRankings(
+    forceRefresh = false
+  ): Promise<LeaguePerformanceRankingsResponse> {
     if (this.isClientLoadDataBlocked()) {
       return {
         success: true,
@@ -636,20 +674,87 @@ export class EngineService {
         totalLeagues: 0,
         topWinningCount: 0,
         mostLosingCount: 0,
+        importedLeaguesCount: 0,
         rankings: [],
       };
     }
-    const res = await this.safeJsonFetch('/api/fixtures/leagues/performance', { cache: 'no-store' });
+    const cached = forceRefresh
+      ? null
+      : await ClientCache.getCachedLeaguePerformanceRankings().catch(() => null);
+    const url = forceRefresh
+      ? '/api/fixtures/leagues/performance?force=1'
+      : '/api/fixtures/leagues/performance';
+    const res = await this.safeJsonFetch(url, { cache: 'no-store' });
     if (res && res.success && Array.isArray(res.rankings)) {
-      return res as LeaguePerformanceRankingsResponse;
+      const typed = res as LeaguePerformanceRankingsResponse;
+      void ClientCache.setCachedLeaguePerformanceRankings(typed);
+      return typed;
+    }
+    if (cached?.data && Array.isArray(cached.data.rankings)) {
+      return cached.data;
     }
     return {
       success: false,
       totalLeagues: 0,
       topWinningCount: 0,
       mostLosingCount: 0,
+      importedLeaguesCount: 0,
       rankings: [],
     };
+  }
+
+  public static async recomputeLeaguePerformanceRankings(): Promise<LeaguePerformanceRankingsResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return {
+        success: true,
+        sqliteBlocked: true,
+        totalLeagues: 0,
+        topWinningCount: 0,
+        mostLosingCount: 0,
+        importedLeaguesCount: 0,
+        rankings: [],
+      };
+    }
+    const res = await this.safeJsonFetch('/api/fixtures/leagues/performance/recompute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (res && res.success && Array.isArray(res.rankings)) {
+      const typed = res as LeaguePerformanceRankingsResponse;
+      void ClientCache.setCachedLeaguePerformanceRankings(typed);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('league-performance-updated', { detail: typed }));
+      }
+      return typed;
+    }
+    return this.getLeaguePerformanceRankings(true);
+  }
+
+  public static async clearImportedLeagueOutcomes(): Promise<LeaguePerformanceRankingsResponse> {
+    if (this.isClientLoadDataBlocked()) {
+      return {
+        success: true,
+        sqliteBlocked: true,
+        totalLeagues: 0,
+        topWinningCount: 0,
+        mostLosingCount: 0,
+        importedLeaguesCount: 0,
+        rankings: [],
+      };
+    }
+    const res = await this.safeJsonFetch('/api/fixtures/leagues/performance/clear-imported', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (res && res.success && Array.isArray(res.rankings)) {
+      const typed = res as LeaguePerformanceRankingsResponse;
+      void ClientCache.setCachedLeaguePerformanceRankings(typed);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('league-performance-updated', { detail: typed }));
+      }
+      return typed;
+    }
+    return this.getLeaguePerformanceRankings(true);
   }
 
   public static async getLeaguesCatalog(forceRefresh = false): Promise<LeagueOptionDTO[]> {
@@ -1023,8 +1128,10 @@ export class EngineService {
     }
     const resetData = Boolean(options?.resetData);
 
-    // Purge browser cookies, storage, and client cache before starting prediction calculation
-    await this.clearClientStorage().catch(() => {});
+    // Purge dynamic cache only when user explicitly requested a data reset
+    if (resetData) {
+      await ClientCache.clearDynamicData().catch(() => {});
+    }
 
     const startRes = await this.safeJsonFetch('/api/settings/update-predictions', {
       method: 'POST',
@@ -1170,13 +1277,18 @@ export class EngineService {
       if (workspaceSession) sessionStorage.setItem('apex_workspace_session_v1', workspaceSession);
     }
 
-    await ClientCache.clearAll().catch(() => {});
+    await ClientCache.clearDynamicData().catch(() => {});
 
     if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
       try {
         const dbs = await indexedDB.databases();
         for (const dbInfo of dbs) {
-          if (dbInfo.name && !dbInfo.name.startsWith('workbox-')) {
+          if (
+            dbInfo.name &&
+            !dbInfo.name.startsWith('workbox-') &&
+            dbInfo.name !== 'football_sqlite_browser_store' &&
+            dbInfo.name !== 'football_engine_client_cache'
+          ) {
             indexedDB.deleteDatabase(dbInfo.name);
           }
         }
@@ -1223,8 +1335,10 @@ export class EngineService {
     }
     const resetData = Boolean(options?.resetData);
 
-    // 0. Purge all browser cookies, client storage, and cached data at initialization
-    await this.clearClientStorage().catch(() => {});
+    // 0. Purge all browser cookies, client storage, and cached data only when user explicitly requested a reset
+    if (resetData) {
+      await this.clearClientStorage().catch(() => {});
+    }
 
     // 1. Initiate async background sync job respecting resetData choice
     const startRes = await this.startSyncJob(
@@ -2174,5 +2288,52 @@ export class EngineService {
       verified: false,
       error: res?.error || 'Invalid or expired verification code.',
     };
+  }
+
+  // ==========================================
+  // BROWSER-STORED SQLITE PERSISTENCE
+  // ==========================================
+
+  public static async saveDatabaseToBrowser(options?: { quiet?: boolean }): Promise<{
+    success: boolean;
+    metadata?: BrowserSqliteMetadata;
+    error?: string;
+  }> {
+    return BrowserDbSyncService.saveServerDbToBrowser(options);
+  }
+
+  public static async restoreDatabaseFromBrowser(): Promise<{
+    success: boolean;
+    message?: string;
+    stats?: any;
+    error?: string;
+  }> {
+    return BrowserDbSyncService.restoreBrowserDbToServer();
+  }
+
+  public static async getBrowserDatabaseMetadata(): Promise<BrowserSqliteMetadata | null> {
+    return BrowserDbSyncService.getStoredMetadata();
+  }
+
+  public static async downloadDatabaseFile(): Promise<void> {
+    return BrowserDbSyncService.downloadDbFile();
+  }
+
+  public static async importDatabaseFile(file: File): Promise<{
+    success: boolean;
+    message?: string;
+    error?: string;
+  }> {
+    return BrowserDbSyncService.importDbFile(file);
+  }
+
+  public static async autoSyncDatabase(callbacks?: {
+    onRestored?: (msg: string) => void;
+    onSaved?: (msg: string) => void;
+  }): Promise<{
+    action: 'RESTORED' | 'SAVED' | 'UP_TO_DATE' | 'NONE';
+    details?: string;
+  }> {
+    return BrowserDbSyncService.autoSyncOnStartup(callbacks);
   }
 }

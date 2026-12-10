@@ -229,8 +229,77 @@ export class PredictionsDB {
     return JSON.stringify(lean);
   }
 
-  private hydrateFixtureFromRow(row: any): Fixture {
-    const fixture = JSON.parse(row.full_fixture_json) as Fixture;
+  private hydrateFixtureFromRow(row: any): Fixture | null {
+    let fixture: Fixture | null = null;
+    if (row.full_fixture_json && typeof row.full_fixture_json === 'string') {
+      try {
+        const parsed = JSON.parse(row.full_fixture_json);
+        if (parsed && typeof parsed === 'object') {
+          fixture = parsed as Fixture;
+        }
+      } catch (parseErr: any) {
+        console.warn(`[PredictionsDB] Corrupt full_fixture_json for ${row.fixture_id || 'unknown'}, falling back to columns:`, parseErr?.message);
+      }
+    }
+
+    if (!fixture) {
+      if (!row.fixture_id || !row.home_team || !row.away_team) {
+        return null;
+      }
+      const hw = Number(row.home_win_prob ?? 0);
+      const dr = Number(row.draw_prob ?? 0);
+      const aw = Number(row.away_win_prob ?? 0);
+      const o15 = Number(row.over15_prob ?? 0);
+      const o25 = Number(row.over25_prob ?? 0);
+      const o35 = Number(row.over35_prob ?? 0);
+      const btts = Number(row.btts_prob ?? 0);
+      const hasProbs =
+        row.home_win_prob !== null &&
+        row.home_win_prob !== undefined &&
+        (hw > 0 || dr > 0 || aw > 0);
+      const tipKey = row.tip_key ? String(row.tip_key) : undefined;
+      const tipName = row.tip_name ? String(row.tip_name) : tipKey;
+      const tipProb = row.tip_prob !== null && row.tip_prob !== undefined ? Number(row.tip_prob) : undefined;
+      const mlo =
+        tipKey && tipName && tipProb !== undefined
+          ? ({
+              marketKey: tipKey as any,
+              selection: tipName,
+              probability: tipProb,
+            } as any)
+          : undefined;
+
+      fixture = {
+        id: String(row.fixture_id),
+        providerId: 'FLASHSCORE',
+        league: String(row.league || 'ALL'),
+        leagueName: String(row.league_name || row.league || 'Unknown League'),
+        stage: row.stage ? String(row.stage) : undefined,
+        matchDate: normalizeDateStr(String(row.match_date || '')),
+        kickOffTime: String(row.kick_off_time || 'TBD'),
+        homeTeam: String(row.home_team),
+        awayTeam: String(row.away_team),
+        homeBadge: row.home_badge ? String(row.home_badge) : undefined,
+        awayBadge: row.away_badge ? String(row.away_badge) : undefined,
+        status: (row.status as any) || 'SCHEDULED',
+        mostLikelyOutcome: mlo,
+        prediction: hasProbs
+          ? ({
+              homeXG: Number(row.home_xg ?? 1.2),
+              awayXG: Number(row.away_xg ?? 1.0),
+              homeWinProb: hw,
+              drawProb: dr,
+              awayWinProb: aw,
+              over15Prob: o15,
+              over25Prob: o25,
+              over35Prob: o35,
+              bttsProb: btts,
+              mostLikelyOutcome: mlo,
+            } as any)
+          : undefined,
+      };
+    }
+
     if (fixture.marketOdds && fixture.marketOdds.provider !== 'MELBET') {
       fixture.marketOdds = undefined;
     }
@@ -473,7 +542,10 @@ export class PredictionsDB {
     try {
       const stateFilter = filters?.state || 'upcoming';
       let query = `
-        SELECT full_fixture_json, status, match_state, kick_off_time, home_score, away_score
+        SELECT fixture_id, league, league_name, stage, match_date, home_team, away_team,
+               home_badge, away_badge, home_xg, away_xg, home_win_prob, draw_prob, away_win_prob,
+               over15_prob, over25_prob, over35_prob, btts_prob, tip_key, tip_name, tip_prob,
+               full_fixture_json, status, match_state, kick_off_time, home_score, away_score
         FROM predictions
       `;
       const params: any[] = [];
@@ -517,6 +589,7 @@ export class PredictionsDB {
       const rows = sqliteDb.prepare(query).all(...params) as any[];
       let fixtures: Fixture[] = rows
         .map((r) => this.hydrateFixtureFromRow(r))
+        .filter((f): f is Fixture => f !== null)
         .filter((f) => !isSimulationLeague(f.league, f.leagueName, undefined, f.leagueUrl, f.stage, f.homeTeam, f.awayTeam));
 
       if (filters?.unstartedOnly) {
@@ -551,7 +624,10 @@ export class PredictionsDB {
 
     try {
       const row = sqliteDb.prepare(`
-        SELECT full_fixture_json, status, match_state, kick_off_time, home_score, away_score
+        SELECT fixture_id, league, league_name, stage, match_date, home_team, away_team,
+               home_badge, away_badge, home_xg, away_xg, home_win_prob, draw_prob, away_win_prob,
+               over15_prob, over25_prob, over35_prob, btts_prob, tip_key, tip_name, tip_prob,
+               full_fixture_json, status, match_state, kick_off_time, home_score, away_score
         FROM predictions
         WHERE fixture_id = ? OR fixture_id = ? OR fixture_id = ? OR fixture_id = ? OR fixture_id = ?
         LIMIT 1
@@ -559,9 +635,9 @@ export class PredictionsDB {
         fixtureId, cleanId, `fs_${cleanId}`, `hist_${cleanId}`, `fs_hist_${cleanId}`
       ) as any;
 
-      if (row && row.full_fixture_json) {
+      if (row) {
         const hydrated = this.hydrateFixtureFromRow(row);
-        if (isSimulationLeague(hydrated.league, hydrated.leagueName, undefined, hydrated.leagueUrl, hydrated.stage, hydrated.homeTeam, hydrated.awayTeam)) {
+        if (!hydrated || isSimulationLeague(hydrated.league, hydrated.leagueName, undefined, hydrated.leagueUrl, hydrated.stage, hydrated.homeTeam, hydrated.awayTeam)) {
           return null;
         }
         return hydrated;

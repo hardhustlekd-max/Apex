@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { app } from './src/app.js';
+import { ACCOUNT_MANAGEMENT_ENABLED } from './src/core/accessConfig.js';
 import { ensureAuthSchemaReady } from './src/core/auth.js';
 import { closeAuthDb, pruneAndCheckpointAuthDb } from './src/core/authDb.js';
 import { getPersistentStorageInfo } from './src/core/dataDir.js';
@@ -62,10 +63,12 @@ async function startServer() {
   server.headersTimeout = 66000;
   server.requestTimeout = 60000;
 
-  // Ensure Better Auth tables & migrations are ready
-  await ensureAuthSchemaReady().catch((err) => {
-    console.warn('[AuthDB] Startup migration notice:', err?.message || err);
-  });
+  // Ensure Better Auth tables & migrations are ready when account management is enabled
+  if (ACCOUNT_MANAGEMENT_ENABLED) {
+    await ensureAuthSchemaReady().catch((err) => {
+      console.warn('[AuthDB] Startup migration notice:', err?.message || err);
+    });
+  }
 
   const bootstrapDelayMs = runtimeConstraints.isLowMemoryMode ? 12000 : 4000;
 

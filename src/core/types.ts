@@ -727,6 +727,12 @@ export interface FeaturedTipDTO {
   leagueSettledMatches?: number;
   leagueWonMatches?: number;
   isHighestAccuracyLeague?: boolean;
+  isTopWinningLeague?: boolean;
+  topWinningRank?: number;
+  isMostLosingLeague?: boolean;
+  mostLosingRank?: number;
+  leagueWinRate?: number;
+  leagueLossRate?: number;
   convictionTier?: ConvictionTier;
   convictionScore?: number;
   steamDelta?: number;
@@ -1151,6 +1157,7 @@ export interface LeaguePerformanceRankingsResponse {
   totalLeagues: number;
   topWinningCount: number;
   mostLosingCount: number;
+  importedLeaguesCount?: number;
   rankings: PersistedLeaguePerformanceRecord[];
 }
 

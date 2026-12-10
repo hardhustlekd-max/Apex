@@ -107,6 +107,7 @@ export function getPersistentStorageInfo(): {
   railwayVolumeMountPath: string | null;
   footballDbPath: string;
   authDbPath: string;
+  browserStorageSupported: boolean;
 } {
   return {
     dataDir: PERSISTENT_DATA_DIR,
@@ -115,6 +116,7 @@ export function getPersistentStorageInfo(): {
     railwayVolumeMountPath: process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim() || null,
     footballDbPath: path.join(PERSISTENT_DATA_DIR, 'football_engine.db'),
     authDbPath: path.join(PERSISTENT_DATA_DIR, 'auth.db'),
+    browserStorageSupported: true,
   };
 }
 

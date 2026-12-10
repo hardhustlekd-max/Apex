@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { ACCOUNT_MANAGEMENT_ENABLED } from '../core/accessConfig.js';
 import { AuthenticatedRequest, ensureAuthSchemaReady, requireAuth } from '../core/auth.js';
 import {
   countUsers,
@@ -14,9 +15,17 @@ import { FavoriteLeagueEntry } from '../core/types.js';
 export const accountRouter = Router();
 
 accountRouter.get('/bootstrap-status', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  if (!ACCOUNT_MANAGEMENT_ENABLED) {
+    return res.json({
+      success: true,
+      accountManagementDisabled: true,
+      needsAdminBootstrap: false,
+      totalUsers: 0,
+    });
+  }
   try {
     await ensureAuthSchemaReady();
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const hasAdmin = hasAnyAdminUser();
     const totalUsers = countUsers();
     res.json({
@@ -33,9 +42,16 @@ accountRouter.get('/bootstrap-status', async (_req, res) => {
 });
 
 accountRouter.post('/verification/request', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  if (!ACCOUNT_MANAGEMENT_ENABLED) {
+    return res.status(403).json({
+      success: false,
+      accountManagementDisabled: true,
+      error: 'Account management is currently disabled.',
+    });
+  }
   try {
     await ensureAuthSchemaReady();
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     if (!rawEmail || !rawEmail.includes('@')) {
       return res.status(400).json({
@@ -68,9 +84,17 @@ accountRouter.post('/verification/request', async (req, res) => {
 });
 
 accountRouter.post('/verification/verify', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  if (!ACCOUNT_MANAGEMENT_ENABLED) {
+    return res.status(403).json({
+      success: false,
+      accountManagementDisabled: true,
+      verified: false,
+      error: 'Account management is currently disabled.',
+    });
+  }
   try {
     await ensureAuthSchemaReady();
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
     const result = verifyEmailVerificationCode(email, code);

@@ -8,6 +8,11 @@ import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { NextFunction, Request, Response } from 'express';
 import {
+  ACCOUNT_MANAGEMENT_ENABLED,
+  PUBLIC_ACCESS_MODE,
+  PUBLIC_WORKSPACE_USER,
+} from './accessConfig.js';
+import {
   authDb,
   consumeEmailVerificationCode,
   deleteUserPreferences,
@@ -247,6 +252,9 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export async function getOptionalSession(req: Request): Promise<AuthSessionData | null> {
+  if (PUBLIC_ACCESS_MODE || !ACCOUNT_MANAGEMENT_ENABLED) {
+    return null;
+  }
   try {
     await ensureAuthSchemaReady();
     const session = await auth.api.getSession({
@@ -264,6 +272,12 @@ export async function requireAuth(
   res: Response,
   next: NextFunction
 ): Promise<void> {
+  if (PUBLIC_ACCESS_MODE || !ACCOUNT_MANAGEMENT_ENABLED) {
+    req.authUser = { ...PUBLIC_WORKSPACE_USER };
+    req.authSession = undefined;
+    next();
+    return;
+  }
   try {
     const sessionData = await getOptionalSession(req);
     if (!sessionData || !sessionData.user) {
@@ -303,6 +317,12 @@ export async function requireAdmin(
   res: Response,
   next: NextFunction
 ): Promise<void> {
+  if (PUBLIC_ACCESS_MODE || !ACCOUNT_MANAGEMENT_ENABLED) {
+    req.authUser = { ...PUBLIC_WORKSPACE_USER };
+    req.authSession = undefined;
+    next();
+    return;
+  }
   await requireAuth(req, res, () => {
     const role = String(req.authUser?.role || 'user').toLowerCase();
     if (role !== 'admin') {
