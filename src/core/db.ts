@@ -670,16 +670,22 @@ export class FootballDB {
           .run();
         removed = (res1.changes || 0) + (res2.changes || 0) + (res3.changes || 0);
 
-        const rawRows = sqliteDb.prepare('SELECT feed_path, compressed_data FROM raw_feed_data').all() as any[];
-        const delRaw = sqliteDb.prepare('DELETE FROM raw_feed_data WHERE feed_path = ?');
-        for (const r of rawRows) {
-          if (r.compressed_data) {
+        const rawPathsToDelete: string[] = [];
+        const rawIter = sqliteDb
+          .prepare('SELECT feed_path, compressed_data FROM raw_feed_data')
+          .iterate() as IterableIterator<{ feed_path: string; compressed_data: Buffer }>;
+        for (const r of rawIter) {
+          if (r?.compressed_data) {
             const text = decompressBuffer(r.compressed_data);
             if (/[\u0400-\u04FF]/.test(text)) {
-              delRaw.run(r.feed_path);
-              removed++;
+              rawPathsToDelete.push(r.feed_path);
             }
           }
+        }
+        const delRaw = sqliteDb.prepare('DELETE FROM raw_feed_data WHERE feed_path = ?');
+        for (const feedPath of rawPathsToDelete) {
+          delRaw.run(feedPath);
+          removed++;
         }
       });
       runClean();
@@ -710,70 +716,88 @@ export class FootballDB {
     try {
       let removed = 0;
       const runClean = sqliteDb.transaction(() => {
-        const upRows = sqliteDb
+        const upToDelete: string[] = [];
+        for (const r of sqliteDb
           .prepare('SELECT id, league, league_name, league_url, stage, home_team, away_team FROM upcoming_fixtures')
-          .all() as any[];
-        const delUp = sqliteDb.prepare('DELETE FROM upcoming_fixtures WHERE id = ?');
-        for (const r of upRows) {
+          .iterate() as IterableIterator<any>) {
           if (isSimulationLeague(r.league, r.league_name, undefined, r.league_url, r.stage, r.home_team, r.away_team)) {
-            delUp.run(r.id);
-            removed++;
+            upToDelete.push(r.id);
           }
         }
+        const delUp = sqliteDb.prepare('DELETE FROM upcoming_fixtures WHERE id = ?');
+        for (const id of upToDelete) {
+          delUp.run(id);
+          removed++;
+        }
 
-        const predRows = sqliteDb
+        const predToDelete: string[] = [];
+        for (const r of sqliteDb
           .prepare('SELECT fixture_id, league, league_name, stage, home_team, away_team FROM predictions')
-          .all() as any[];
-        const delPred = sqliteDb.prepare('DELETE FROM predictions WHERE fixture_id = ?');
-        for (const r of predRows) {
+          .iterate() as IterableIterator<any>) {
           if (isSimulationLeague(r.league, r.league_name, undefined, undefined, r.stage, r.home_team, r.away_team)) {
-            delPred.run(r.fixture_id);
-            removed++;
+            predToDelete.push(r.fixture_id);
           }
         }
+        const delPred = sqliteDb.prepare('DELETE FROM predictions WHERE fixture_id = ?');
+        for (const id of predToDelete) {
+          delPred.run(id);
+          removed++;
+        }
 
-        const histRows = sqliteDb
+        const histToDelete: string[] = [];
+        for (const r of sqliteDb
           .prepare('SELECT id, div, home_team, away_team FROM historical_matches')
-          .all() as any[];
-        const delHist = sqliteDb.prepare('DELETE FROM historical_matches WHERE id = ?');
-        for (const r of histRows) {
+          .iterate() as IterableIterator<any>) {
           if (isSimulationLeague(r.div, r.div, undefined, undefined, undefined, r.home_team, r.away_team)) {
-            delHist.run(r.id);
-            removed++;
+            histToDelete.push(r.id);
           }
         }
+        const delHist = sqliteDb.prepare('DELETE FROM historical_matches WHERE id = ?');
+        for (const id of histToDelete) {
+          delHist.run(id);
+          removed++;
+        }
 
-        const scrapedRows = sqliteDb
+        const scrapedToDelete: string[] = [];
+        for (const r of sqliteDb
           .prepare('SELECT match_id, league_name, country, stage, home_name, away_name FROM flashscore_scraped_matches')
-          .all() as any[];
-        const delScraped = sqliteDb.prepare('DELETE FROM flashscore_scraped_matches WHERE match_id = ?');
-        for (const r of scrapedRows) {
+          .iterate() as IterableIterator<any>) {
           if (isSimulationLeague(undefined, r.league_name || r.stage, r.country, undefined, r.stage, r.home_name, r.away_name)) {
-            delScraped.run(r.match_id);
-            removed++;
+            scrapedToDelete.push(r.match_id);
           }
         }
+        const delScraped = sqliteDb.prepare('DELETE FROM flashscore_scraped_matches WHERE match_id = ?');
+        for (const id of scrapedToDelete) {
+          delScraped.run(id);
+          removed++;
+        }
 
-        const standingRows = sqliteDb
+        const standingToDelete: string[] = [];
+        for (const r of sqliteDb
           .prepare('SELECT league_code, league_name, country, league_url FROM league_standings')
-          .all() as any[];
-        const delStanding = sqliteDb.prepare('DELETE FROM league_standings WHERE league_code = ?');
-        for (const r of standingRows) {
+          .iterate() as IterableIterator<any>) {
           if (isSimulationLeague(r.league_code, r.league_name, r.country, r.league_url)) {
-            delStanding.run(r.league_code);
-            removed++;
+            standingToDelete.push(r.league_code);
           }
         }
+        const delStanding = sqliteDb.prepare('DELETE FROM league_standings WHERE league_code = ?');
+        for (const code of standingToDelete) {
+          delStanding.run(code);
+          removed++;
+        }
 
-        const volRows = sqliteDb
+        const volToDelete: string[] = [];
+        for (const r of sqliteDb
           .prepare('SELECT league_id, league_name FROM league_volatility')
-          .all() as any[];
-        const delVol = sqliteDb.prepare('DELETE FROM league_volatility WHERE league_id = ?');
-        for (const r of volRows) {
+          .iterate() as IterableIterator<any>) {
           if (isSimulationLeague(r.league_id, r.league_name)) {
-            delVol.run(r.league_id);
-            removed++;
+            volToDelete.push(r.league_id);
           }
+        }
+        const delVol = sqliteDb.prepare('DELETE FROM league_volatility WHERE league_id = ?');
+        for (const id of volToDelete) {
+          delVol.run(id);
+          removed++;
         }
       });
 

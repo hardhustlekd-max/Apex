@@ -89,6 +89,7 @@ let rawDbInstance: Database.Database | null = null;
 let isRecoveringDb = false;
 let sqliteManualEnabled = false;
 let isSchemaInitialized = false;
+let isInitializingSchema = false;
 
 export function isSqliteDbFilePresent(): boolean {
   return fs.existsSync(DB_PATH);
@@ -175,13 +176,17 @@ export function disableLoadDataManually(): LoadDataGateState {
   return getLoadDataGateState();
 }
 
-export function restoreLoadDataGateIfPersisted(): LoadDataGateState {
+export function restoreLoadDataGateIfPersisted(options?: {
+  deferSchemaInit?: boolean;
+}): LoadDataGateState {
   const persisted = readPersistedLoadDataGateFile();
   if (persisted?.enabled) {
     sqliteManualEnabled = true;
     setScrapingGateEnabled(persisted.scrapingEnabled !== false);
-    initSqliteSchema();
-    notifyDbMutation();
+    if (!options?.deferSchemaInit) {
+      initSqliteSchema();
+      notifyDbMutation();
+    }
   } else {
     sqliteManualEnabled = false;
     setScrapingGateEnabled(false);
@@ -682,6 +687,9 @@ function wrapStatementWithCorruptionRecovery(sql: string, initialStmt: Database.
  */
 export const sqliteDb: Database.Database = new Proxy({} as any, {
   get(_target, prop, receiver) {
+    if (!isSchemaInitialized && !isInitializingSchema && !isRecoveringDb && sqliteManualEnabled) {
+      initSqliteSchema();
+    }
     const db = getSqliteDb();
     const value = Reflect.get(db, prop, receiver);
 
@@ -1132,7 +1140,8 @@ function initSqliteSchemaInternal(targetDb: Database.Database): void {
  */
 export function initSqliteSchema(): void {
   assertSqliteAllowed();
-  if (isSchemaInitialized && rawDbInstance) return;
+  if ((isSchemaInitialized && rawDbInstance) || isInitializingSchema) return;
+  isInitializingSchema = true;
 
   try {
     let db = getSqliteDb();
@@ -1282,6 +1291,8 @@ export function initSqliteSchema(): void {
       return;
     }
     console.warn('[SQLite] Error during schema init:', err?.message);
+  } finally {
+    isInitializingSchema = false;
   }
 }
 
